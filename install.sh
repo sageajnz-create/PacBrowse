@@ -43,7 +43,18 @@ ensure_runtime_deps() {
     fi
 }
 
-if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/PacBrowse"
+
+if [ -f "$INSTALL_DIR/profiles/browser_data.json" ] && [ -f "$INSTALL_DIR/pacbrowse" ]; then
+    TMP_TAR="/tmp/PacBrowse-linux-x86_64.tar.gz"
+    echo "Existing PacBrowse install detected at $INSTALL_DIR — updating in-place (preserving profiles/)..."
+    curl -fL --progress-bar "$TAR_URL" -o "$TMP_TAR"
+    tar -xzf "$TMP_TAR" -C "$INSTALL_DIR" ./pacbrowse ./icon.png 2>/dev/null || tar -xzf "$TMP_TAR" -C "$INSTALL_DIR" pacbrowse icon.png
+    chmod +x "$INSTALL_DIR/pacbrowse"
+    rm -f "$TMP_TAR"
+    ensure_runtime_deps "$INSTALL_DIR/pacbrowse"
+    echo "Updated PacBrowse! Your claimed profile and bookmarks were preserved."
+elif [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
     TMP_SETUP="/tmp/PacBrowseSetup-linux-x86_64"
     echo "Downloading PacBrowse Setup..."
     curl -fL --progress-bar "$SETUP_URL" -o "$TMP_SETUP"
