@@ -686,6 +686,29 @@
     .update-btn.hidden { display: none; }
     .update-btn:disabled { opacity: 0.65; cursor: wait; }
 
+    .workmode-btn {
+        height: 28px;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 9px;
+        border-radius: 999px;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        background: rgba(30, 41, 59, 0.55);
+        color: #cbd5e1;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: all 0.15s;
+    }
+    .workmode-btn:hover { background: rgba(51, 65, 85, 0.8); color: #fff; }
+    .workmode-btn.on {
+        border-color: rgba(56, 189, 248, 0.55);
+        background: rgba(56, 189, 248, 0.18);
+        color: #38bdf8;
+    }
+
     /* Bookmarks Bar */
     .bookmarks-bar {
         height: 30px;
@@ -1088,6 +1111,8 @@
             <span class="adblock-badge" id="adblock-count">0</span>
         </button>
 
+        <button class="workmode-btn" id="btn-workmode" title="Toggle Work Mode (hides Pac-Man for a clean interactive home screen)">🕹️ Arcade</button>
+
         <button class="update-btn hidden" id="btn-update" title="Click to install update & restart">⬆ Update</button>
 
         <div class="split-pill hidden" id="split-pill" title="Split View Active">
@@ -1265,6 +1290,7 @@
                 </div>
                 <div class="pm-sep"></div>
                 <div class="pm-item"><span class="pm-label">CRT Scanlines</span><label class="sd-switch"><input type="checkbox" id="sd-crt" checked><span class="sd-slider"></span></label></div>
+                <div class="pm-item"><span class="pm-label">Work Mode (No Pac-Man)</span><label class="sd-switch"><input type="checkbox" id="sd-workmode"><span class="sd-slider"></span></label></div>
                 <div class="pm-item" id="pm-appearance-pac"><div class="pm-left"><span>🎨</span><span class="pm-label">Customize Your Pac</span></div></div>
             </div>
         </div>
@@ -1347,6 +1373,7 @@
     document.getElementById('btn-home').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://newtab' }));
     document.getElementById('btn-star').addEventListener('click', () => sendIpc({ type: 'toggle_bookmark' }));
     document.getElementById('btn-adblock').addEventListener('click', () => sendIpc({ type: 'toggle_adblock' }));
+    document.getElementById('btn-workmode').addEventListener('click', () => sendIpc({ type: 'toggle_work_mode' }));
     document.getElementById('btn-bookmarks').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://bookmarks' }));
     document.getElementById('btn-history').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://history' }));
     document.getElementById('btn-downloads').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://downloads' }));
@@ -1450,9 +1477,10 @@
             theme_accent: overrides.theme_accent !== undefined ? overrides.theme_accent : (cachedSettings.theme_accent || 'arcade'),
             theme_mode: overrides.theme_mode !== undefined ? overrides.theme_mode : (cachedSettings.theme_mode || 'dark'),
             crt_enabled: overrides.crt_enabled !== undefined ? overrides.crt_enabled : document.getElementById('sd-crt').checked,
+            work_mode: overrides.work_mode !== undefined ? overrides.work_mode : document.getElementById('sd-workmode').checked,
         });
     }
-    ['sd-adblock', 'sd-cosmetic', 'sd-popups', 'sd-engine', 'sd-crt'].forEach(id => {
+    ['sd-adblock', 'sd-cosmetic', 'sd-popups', 'sd-engine', 'sd-crt', 'sd-workmode'].forEach(id => {
         document.getElementById(id).addEventListener('change', () => pushQuickSettings());
     });
     document.querySelectorAll('.pm-mode-btn').forEach(btn => {
@@ -1907,6 +1935,10 @@
             lbl.textContent = `⫼ ${lPct}|${100 - lPct}`;
         }
     };
+    window.__onAdblockCount = function(cnt) {
+        const el = document.getElementById('adblock-count');
+        if (el) el.textContent = cnt || 0;
+    };
 
     let cachedOtherWindows = [];
     let dragSuppressClick = false;
@@ -1977,6 +2009,14 @@
             btn.classList.toggle('active', btn.getAttribute('data-theme') === theme);
         });
         document.getElementById('sd-crt').checked = cachedSettings.crt_enabled !== false;
+        const isWork = !!cachedSettings.work_mode;
+        const wmEl = document.getElementById('sd-workmode');
+        if (wmEl) wmEl.checked = isWork;
+        const wmBtn = document.getElementById('btn-workmode');
+        if (wmBtn) {
+            wmBtn.classList.toggle('on', isWork);
+            wmBtn.textContent = isWork ? '💼 Work' : '🕹️ Arcade';
+        }
         const uname = state.username || 'Guest';
         document.getElementById('pm-username').textContent = uname;
         document.getElementById('pm-avatar').innerHTML = renderPacSvg(state.pacStyle, 20);

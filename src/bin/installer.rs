@@ -235,6 +235,7 @@ fn main() {
                                         "homepage": "pacbrowse://newtab",
                                         "theme_accent": "arcade",
                                         "crt_enabled": true,
+                                        "work_mode": false,
                                         "block_popups": true,
                                         "cosmetic_filtering": true,
                                         "leaderboard_endpoint": LEADERBOARD_ENDPOINT,

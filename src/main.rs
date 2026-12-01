@@ -123,6 +123,7 @@ enum IpcMsg {
     SaveToDocuments,
     LoadFromDocuments,
     FocusTab,
+    ToggleWorkMode,
     UpdateSettings {
         adblock_enabled: bool,
         cosmetic_filtering: bool,
@@ -137,6 +138,8 @@ enum IpcMsg {
         theme_mode: Option<String>,
         #[serde(default)]
         crt_enabled: Option<bool>,
+        #[serde(default)]
+        work_mode: Option<bool>,
     },
     UpdatePacStyle {
         color: String,
@@ -260,6 +263,27 @@ fn load_app_icon() -> Option<tao::window::Icon> {
     tao::window::Icon::from_rgba(img.into_raw(), w, h).ok()
 }
 
+fn prebaked_offline_base() -> &'static str {
+    static BASE: OnceLock<String> = OnceLock::new();
+    BASE.get_or_init(|| {
+        OFFLINE_HTML
+            .replace("/*PACMAN_CSS*/", PACMAN_CSS)
+            .replace("/*PACMAN_JS*/", PACMAN_JS)
+            .replace("/*ARCADE_BG_DATA_URI*/", arcade_bg_data_uri())
+    })
+}
+
+fn prebaked_newtab_base() -> &'static str {
+    static BASE: OnceLock<String> = OnceLock::new();
+    BASE.get_or_init(|| {
+        NEWTAB_HTML
+            .replace("/*PACMAN_CSS*/", PACMAN_CSS)
+            .replace("/*PACMAN_JS*/", PACMAN_JS)
+            .replace("/*ICON_DATA_URI*/", icon_data_uri())
+            .replace("/*ARCADE_BG_DATA_URI*/", arcade_bg_data_uri())
+    })
+}
+
 fn render_custom_page(
     page: &str,
     data: &BrowserData,
@@ -289,10 +313,7 @@ fn render_custom_page(
     let html = match page {
         "offline" => {
             let retry_json = serde_json::to_string(retry_url).unwrap_or_else(|_| "\"https://www.google.com\"".to_string());
-            OFFLINE_HTML
-                .replace("/*PACMAN_CSS*/", PACMAN_CSS)
-                .replace("/*PACMAN_JS*/", PACMAN_JS)
-                .replace("/*ARCADE_BG_DATA_URI*/", arcade_bg_data_uri())
+            prebaked_offline_base()
                 .replace("/*HIGH_SCORE*/0", &data.pacman.high_score.to_string())
                 .replace("/*RETRY_URL_JSON*/\"https://www.google.com\"", &retry_json)
         }
@@ -325,13 +346,10 @@ fn render_custom_page(
                 "theme_accent": data.settings.theme_accent,
                 "theme_mode": data.settings.theme_mode,
                 "crt_enabled": data.settings.crt_enabled,
+                "work_mode": data.settings.work_mode,
             })
             .to_string();
-            NEWTAB_HTML
-                .replace("/*PACMAN_CSS*/", PACMAN_CSS)
-                .replace("/*PACMAN_JS*/", PACMAN_JS)
-                .replace("/*ICON_DATA_URI*/", icon_data_uri())
-                .replace("/*ARCADE_BG_DATA_URI*/", arcade_bg_data_uri())
+            prebaked_newtab_base()
                 .replace("/*HIGH_SCORE*/0", &data.pacman.high_score.to_string())
                 .replace("/*PACMAN_STATS_JSON*/{}", &pac_json)
                 .replace("/*LEADERBOARD_ENDPOINT_JSON*/\"\"", &endpoint_json)
@@ -896,7 +914,7 @@ fn main() {
                         && let Some(entry) = g.history.iter_mut().find(|h| &h.url == u)
                     {
                         entry.title = clean_title;
-                        g.save();
+                        g.save_debounced();
                     }
                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                     publish_self_window(ipc_port, &tabs, active_tab_id);
@@ -927,13 +945,19 @@ fn main() {
                     }
                 }
                 UserEvent::AdBlocked { tab_id } => {
+                    let mut active_count = None;
                     if let Some(t) = tabs.iter_mut().find(|t| t.id == tab_id) {
                         t.blocked_count += 1;
+                        if tab_id == active_tab_id {
+                            active_count = Some(t.blocked_count);
+                        }
                     }
                     let mut g = data.write().unwrap();
                     g.total_ads_blocked += 1;
-                    if tab_id == active_tab_id {
-                        sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                    g.save_debounced();
+                    if let Some(cnt) = active_count {
+                        let js = format!("window.__onAdblockCount && window.__onAdblockCount({cnt});");
+                        let _ = chrome_webview.evaluate_script(&js);
                     }
                 }
                 UserEvent::NavigationOffline { tab_id, failed_url } => {
@@ -1470,6 +1494,27 @@ fn main() {
                                 }
                             }
                         }
+                        IpcMsg::ToggleWorkMode => {
+                            let theme_json = {
+                                let mut g = data.write().unwrap();
+                                g.settings.work_mode = !g.settings.work_mode;
+                                g.save();
+                                sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                                serde_json::json!({
+                                    "theme_accent": g.settings.theme_accent,
+                                    "theme_mode": g.settings.theme_mode,
+                                    "crt_enabled": g.settings.crt_enabled,
+                                    "work_mode": g.settings.work_mode,
+                                })
+                                .to_string()
+                            };
+                            let js = format!("window.__applyTheme && window.__applyTheme({});", theme_json);
+                            for t in &tabs {
+                                if t.url.starts_with("pacbrowse://") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
                         IpcMsg::UpdateSettings {
                             adblock_enabled,
                             cosmetic_filtering,
@@ -1480,6 +1525,7 @@ fn main() {
                             theme_accent,
                             theme_mode,
                             crt_enabled,
+                            work_mode,
                         } => {
                             let mut g = data.write().unwrap();
                             g.settings.adblock_enabled = adblock_enabled;
@@ -1499,6 +1545,9 @@ fn main() {
                             if let Some(crt) = crt_enabled {
                                 g.settings.crt_enabled = crt;
                             }
+                            if let Some(wm) = work_mode {
+                                g.settings.work_mode = wm;
+                            }
                             g.save();
                             sync_shared_blocker(&shared_blocker, &g);
                             let ch = chrome_height(&g, find_bar_open);
@@ -1508,6 +1557,7 @@ fn main() {
                                 "theme_accent": g.settings.theme_accent,
                                 "theme_mode": g.settings.theme_mode,
                                 "crt_enabled": g.settings.crt_enabled,
+                                "work_mode": g.settings.work_mode,
                             })
                             .to_string();
                             let js = format!("window.__applyTheme && window.__applyTheme({});", theme_json);
@@ -1834,6 +1884,15 @@ fn main() {
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             window.set_visible(true);
                             refresh_other_windows_async(&proxy);
+                            let mut seen_hosts = std::collections::HashSet::new();
+                            for bm in g.bookmarks.iter().take(12) {
+                                if let Ok(u) = url::Url::parse(&bm.url)
+                                    && let Some(h) = u.host_str()
+                                    && seen_hosts.insert(h.to_string())
+                                {
+                                    platform::prefetch_dns(&chrome_webview, h);
+                                }
+                            }
                         }
                         IpcMsg::Shortcut { action } => match action.as_str() {
                             "new_tab" => {

@@ -10,15 +10,21 @@ use std::sync::{
 use tao::event_loop::EventLoopProxy;
 use url::Url;
 use webkit2gtk::{
-    DownloadExt, LoadEvent, NavigationAction, SettingsExt, URIRequestExt,
-    UserContentManagerExt, WebContextExt, WebViewExt,
+    CacheModel, DownloadExt, LoadEvent, MemoryPressureSettings, NavigationAction, SettingsExt,
+    URIRequestExt, UserContentManagerExt, WebContextExt, WebViewExt, WebsiteDataManager,
 };
 use gtk::prelude::*;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use wry::{WebView, WebViewExtUnix};
 
 static DOWNLOAD_HOOKED: AtomicBool = AtomicBool::new(false);
+static CONTEXT_TUNED: AtomicBool = AtomicBool::new(false);
 
 fn is_whitelisted(page_url: &str, whitelisted: &std::collections::HashSet<String>) -> bool {
+    if whitelisted.is_empty() {
+        return false;
+    }
     let Ok(parsed) = Url::parse(page_url) else {
         return false;
     };
@@ -29,9 +35,71 @@ fn is_whitelisted(page_url: &str, whitelisted: &std::collections::HashSet<String
     if whitelisted.contains(&host_lower) {
         return true;
     }
-    whitelisted
-        .iter()
-        .any(|w| host_lower == *w || host_lower.ends_with(&format!(".{w}")))
+    let mut rest = host_lower.as_str();
+    while let Some(pos) = rest.find('.') {
+        rest = &rest[pos + 1..];
+        if whitelisted.contains(rest) {
+            return true;
+        }
+    }
+    false
+}
+
+fn filter_id_for(wl: &std::collections::HashSet<String>, rules: &[String]) -> String {
+    let mut hasher = DefaultHasher::new();
+    let mut wl_sorted: Vec<&str> = wl.iter().map(|s| s.as_str()).collect();
+    wl_sorted.sort_unstable();
+    wl_sorted.hash(&mut hasher);
+    rules.hash(&mut hasher);
+    // Include version/rules salt so built-in rule updates invalidate cached bytecode
+    "v2".hash(&mut hasher);
+    format!("pacbrowse-adblock-{:x}", hasher.finish())
+}
+
+struct FilterLoadCtx {
+    ucm_ptr: *mut webkit2gtk_sys::WebKitUserContentManager,
+    c_id: CString,
+    wl: std::collections::HashSet<String>,
+    rules: Vec<String>,
+}
+
+unsafe extern "C" fn on_filter_loaded(
+    store_obj: *mut glib::gobject_ffi::GObject,
+    res: *mut gio::ffi::GAsyncResult,
+    user_data: glib::ffi::gpointer,
+) {
+    let store = store_obj as *mut webkit2gtk_sys::WebKitUserContentFilterStore;
+    let ctx = unsafe { Box::from_raw(user_data as *mut FilterLoadCtx) };
+    let mut err: *mut glib::ffi::GError = std::ptr::null_mut();
+    let filter = unsafe {
+        webkit2gtk_sys::webkit_user_content_filter_store_load_finish(store, res, &mut err)
+    };
+    if !err.is_null() {
+        unsafe { glib::ffi::g_error_free(err) };
+    }
+    if !filter.is_null() {
+        unsafe {
+            webkit2gtk_sys::webkit_user_content_manager_add_filter(ctx.ucm_ptr, filter);
+            webkit2gtk_sys::webkit_user_content_filter_unref(filter);
+            glib::gobject_ffi::g_object_unref(ctx.ucm_ptr as *mut _);
+            glib::gobject_ffi::g_object_unref(store as *mut _);
+        }
+    } else {
+        // Cache miss: compile JSON bytecode once and cache on disk
+        let json = AdBlocker::content_blocker_json(&ctx.wl, &ctx.rules);
+        let gbytes = glib::Bytes::from(json.as_bytes());
+        let bytes_ptr: *mut glib::ffi::GBytes = gbytes.to_glib_none().0;
+        unsafe {
+            webkit2gtk_sys::webkit_user_content_filter_store_save(
+                store,
+                ctx.c_id.as_ptr(),
+                bytes_ptr,
+                std::ptr::null_mut(),
+                Some(on_filter_saved),
+                ctx.ucm_ptr as glib::ffi::gpointer,
+            );
+        }
+    }
 }
 
 unsafe extern "C" fn on_filter_saved(
@@ -80,7 +148,6 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
         return;
     }
 
-    let json = AdBlocker::content_blocker_json(&wl, &rules);
     let store_dir = dirs::cache_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
         .join("PacBrowse")
@@ -90,10 +157,9 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
     let Ok(c_path) = CString::new(store_dir.to_string_lossy().as_bytes()) else {
         return;
     };
-    let Ok(c_id) = CString::new("pacbrowse-adblock") else {
+    let Ok(c_id) = CString::new(filter_id_for(&wl, &rules)) else {
         return;
     };
-    let gbytes = glib::Bytes::from(json.as_bytes());
     let ucm_ptr: *mut webkit2gtk_sys::WebKitUserContentManager = ucm.to_glib_none().0;
 
     unsafe {
@@ -102,15 +168,43 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
             return;
         }
         glib::gobject_ffi::g_object_ref(ucm_ptr as *mut _);
-        let bytes_ptr: *mut glib::ffi::GBytes = gbytes.to_glib_none().0;
-        webkit2gtk_sys::webkit_user_content_filter_store_save(
+        let ctx = Box::new(FilterLoadCtx {
+            ucm_ptr,
+            c_id: c_id.clone(),
+            wl,
+            rules,
+        });
+        webkit2gtk_sys::webkit_user_content_filter_store_load(
             store,
             c_id.as_ptr(),
-            bytes_ptr,
             std::ptr::null_mut(),
-            Some(on_filter_saved),
-            ucm_ptr as glib::ffi::gpointer,
+            Some(on_filter_loaded),
+            Box::into_raw(ctx) as glib::ffi::gpointer,
         );
+    }
+}
+
+fn tune_web_context(wk: &webkit2gtk::WebView) {
+    if CONTEXT_TUNED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if let Some(ctx) = WebViewExt::context(wk) {
+        ctx.set_cache_model(CacheModel::DocumentBrowser);
+        let mut mp = MemoryPressureSettings::new();
+        mp.set_memory_limit(512);
+        mp.set_strict_threshold(0.85);
+        mp.set_conservative_threshold(0.65);
+        mp.set_poll_interval(5.0);
+        mp.set_kill_threshold(0.0);
+        WebsiteDataManager::set_memory_pressure_settings(&mut mp);
+    }
+}
+
+pub fn prefetch_dns(webview: &WebView, host: &str) {
+    let wk = webview.webview();
+    tune_web_context(&wk);
+    if let Some(ctx) = WebViewExt::context(&wk) {
+        ctx.prefetch_dns(host);
     }
 }
 
@@ -121,6 +215,7 @@ pub fn install_tab_hooks(
     proxy: EventLoopProxy<UserEvent>,
 ) {
     let wk = webview.webview();
+    tune_web_context(&wk);
 
     if let Some(settings) = WebViewExt::settings(&wk) {
         settings.set_enable_smooth_scrolling(true);

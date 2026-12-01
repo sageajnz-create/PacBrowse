@@ -400,6 +400,13 @@
                 </div>
                 <div class="row">
                     <div>
+                        <div class="row-label">Work Mode</div>
+                        <div class="row-desc">Turn off Pac-Man on New Tab and switch to a clean interactive theme-matched ASCII canvas home screen.</div>
+                    </div>
+                    <label class="switch"><input type="checkbox" id="set-workmode" ${s.work_mode ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+                <div class="row">
+                    <div>
                         <div class="row-label">Default Search Engine</div>
                         <div class="row-desc">Used by the address bar and New Tab search.</div>
                     </div>
@@ -474,9 +481,10 @@
                 theme_accent: theme,
                 theme_mode: mode,
                 crt_enabled: document.getElementById('set-crt').checked,
+                work_mode: document.getElementById('set-workmode').checked,
             });
         };
-        ['set-adblock', 'set-cosmetic', 'set-popups', 'set-bmbar', 'set-engine', 'set-lb-endpoint', 'set-theme', 'set-mode', 'set-crt'].forEach(id => {
+        ['set-adblock', 'set-cosmetic', 'set-popups', 'set-bmbar', 'set-engine', 'set-lb-endpoint', 'set-theme', 'set-mode', 'set-crt', 'set-workmode'].forEach(id => {
             document.getElementById(id).addEventListener('change', sendSettings);
         });
 

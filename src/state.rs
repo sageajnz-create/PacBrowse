@@ -42,6 +42,7 @@ pub struct Settings {
     pub theme_accent: String,
     pub theme_mode: String,
     pub crt_enabled: bool,
+    pub work_mode: bool,
     pub block_popups: bool,
     pub cosmetic_filtering: bool,
     pub leaderboard_endpoint: String,
@@ -59,6 +60,7 @@ impl Default for Settings {
             theme_accent: "arcade".to_string(),
             theme_mode: "dark".to_string(),
             crt_enabled: true,
+            work_mode: false,
             block_popups: true,
             cosmetic_filtering: true,
             leaderboard_endpoint: "https://pacbrowse-leaderboard.pacbrowselb.workers.dev".to_string(),
@@ -269,6 +271,45 @@ impl BrowserData {
             let _ = fs::write(&path, json);
         }
         self.auto_backup_claimed_profile();
+    }
+
+    pub fn save_debounced(&self) {
+        if cfg!(test) {
+            return;
+        }
+        use std::sync::{Arc, Condvar, Mutex, OnceLock};
+        struct SaveSlot {
+            pending: Mutex<Option<BrowserData>>,
+            cv: Condvar,
+        }
+        static SAVER: OnceLock<Arc<SaveSlot>> = OnceLock::new();
+        let slot = SAVER.get_or_init(|| {
+            let s = Arc::new(SaveSlot {
+                pending: Mutex::new(None),
+                cv: Condvar::new(),
+            });
+            let worker = s.clone();
+            std::thread::spawn(move || {
+                loop {
+                    let mut guard = worker.pending.lock().unwrap();
+                    while guard.is_none() {
+                        guard = worker.cv.wait(guard).unwrap();
+                    }
+                    drop(guard);
+                    // Coalesce burst updates (e.g. AdBlocked, rapid URL redirects) off the UI thread
+                    std::thread::sleep(std::time::Duration::from_millis(800));
+                    let snap = worker.pending.lock().unwrap().take();
+                    if let Some(data) = snap {
+                        data.save();
+                    }
+                }
+            });
+            s
+        });
+        if let Ok(mut g) = slot.pending.lock() {
+            *g = Some(self.clone());
+            slot.cv.notify_one();
+        }
     }
 
     pub fn add_history(&mut self, title: String, url: String) {

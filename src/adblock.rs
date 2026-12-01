@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::OnceLock;
 use url::Url;
 
 /// Built-in high-confidence ad, tracker, and popup domains.
@@ -145,6 +146,40 @@ fn regex_escape_basic(s: &str) -> String {
     out
 }
 
+static BLOCKED_DOMAIN_SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
+
+fn blocked_domain_set() -> &'static HashSet<&'static str> {
+    BLOCKED_DOMAIN_SET.get_or_init(|| BLOCKED_DOMAINS.iter().copied().collect())
+}
+
+fn domain_matches_set(host: &str, set: &HashSet<&'static str>) -> bool {
+    if set.contains(host) {
+        return true;
+    }
+    let mut rest = host;
+    while let Some(pos) = rest.find('.') {
+        rest = &rest[pos + 1..];
+        if set.contains(rest) {
+            return true;
+        }
+    }
+    false
+}
+
+fn domain_matches_owned(host: &str, set: &HashSet<String>) -> bool {
+    if set.contains(host) {
+        return true;
+    }
+    let mut rest = host;
+    while let Some(pos) = rest.find('.') {
+        rest = &rest[pos + 1..];
+        if set.contains(rest) {
+            return true;
+        }
+    }
+    false
+}
+
 pub struct AdBlocker;
 
 impl AdBlocker {
@@ -168,20 +203,15 @@ impl AdBlocker {
             return false;
         }
 
-        // Check if current top-level page is whitelisted
-        if let Some(top) = page_url
+        // Check if current top-level page is whitelisted (zero-allocation label walk)
+        if !whitelisted_domains.is_empty()
+            && let Some(top) = page_url
             && let Ok(parsed_top) = Url::parse(top)
             && let Some(host) = parsed_top.host_str()
         {
             let host_lower = host.to_ascii_lowercase();
-            if whitelisted_domains.contains(&host_lower) {
+            if domain_matches_owned(&host_lower, whitelisted_domains) {
                 return false;
-            }
-            // Also check root domain (e.g. www.example.com -> example.com)
-            for w in whitelisted_domains {
-                if host_lower == *w || host_lower.ends_with(&format!(".{w}")) {
-                    return false;
-                }
             }
         }
 
@@ -199,19 +229,15 @@ impl AdBlocker {
             return false;
         }
 
-        // Never block main navigation to Google Search / YouTube / GitHub / Wikipedia directly
-        // unless it's an ad subdomain like ads.youtube.com or googleadservices.com
         if let Some(top) = page_url
             && top == request_url
         {
             return false;
         }
 
-        // 1. Domain match (exact or subdomain)
-        for &blocked in BLOCKED_DOMAINS {
-            if host == blocked || host.ends_with(&format!(".{blocked}")) {
-                return true;
-            }
+        // 1. O(1) Domain match (exact or subdomain)
+        if domain_matches_set(&host, blocked_domain_set()) {
+            return true;
         }
 
         // 2. Custom user rules (simple domain or substring match)
@@ -221,7 +247,10 @@ impl AdBlocker {
             if r.is_empty() || r.starts_with('!') || r.starts_with('#') {
                 continue;
             }
-            if host == r || host.ends_with(&format!(".{r}")) || req_lower.contains(&r) {
+            if host == r
+                || (host.len() > r.len() && host.ends_with(&r) && host.as_bytes()[host.len() - r.len() - 1] == b'.')
+                || req_lower.contains(&r)
+            {
                 return true;
             }
         }

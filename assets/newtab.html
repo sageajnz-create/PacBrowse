@@ -197,6 +197,52 @@
         transform: translateX(-50%) translateY(-16px) scale(0.97);
     }
 
+    #work-bg-canvas {
+        display: none;
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 1;
+        touch-action: none;
+    }
+    body.work-mode #work-bg-canvas {
+        display: block;
+    }
+    body.work-mode #pacman-stage,
+    body.work-mode #launch-pacman-btn,
+    body.work-mode #scoreboard-card,
+    body.work-mode .active-topbar,
+    body.work-mode .floating-dpad {
+        display: none !important;
+    }
+    body.work-mode .landing-hub {
+        top: 50%;
+        transform: translate(-50%, -50%);
+        padding: 26px 28px;
+        gap: 16px;
+    }
+    .work-clock-row {
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        font-family: 'Cascadia Mono', 'Consolas', monospace;
+        font-size: 12.5px;
+        color: #94a3b8;
+        padding: 4px 2px 0;
+        border-top: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    body.work-mode .work-clock-row {
+        display: flex;
+    }
+    .work-clock-time {
+        color: var(--accent);
+        font-weight: 800;
+        font-size: 14px;
+        letter-spacing: 0.5px;
+    }
+
     .brand-header {
         display: flex;
         align-items: center;
@@ -651,6 +697,7 @@
 
     <!-- Full-Viewport Interactive Pac-Man Background & Stage -->
     <div class="stage-container">
+        <canvas id="work-bg-canvas"></canvas>
         <div class="landing-hub" id="landing-hub">
             <div class="brand-header">
                 <img class="brand-logo" src="/*ICON_DATA_URI*/" alt="PacBrowse" />
@@ -669,6 +716,11 @@
             </div>
 
             <div class="quick-links" id="quick-links"></div>
+
+            <div class="work-clock-row" id="work-clock-row">
+                <span class="work-clock-time" id="work-clock-time">--:--</span>
+                <span id="work-clock-meta">Work Mode &bull; Click or touch background to ripple</span>
+            </div>
 
             <button class="play-prompt-btn" id="launch-pacman-btn" type="button">
                 <span>▶ Click Background or Press Arrow Keys to Play Pac-Man</span>
@@ -783,6 +835,217 @@
         return mode === 'light' ? 'light' : 'dark';
     }
     let currentThemeCfg = initTheme || {};
+    window.__pacbrowseWorkMode = !!currentThemeCfg.work_mode;
+
+    // Lightweight Interactive Theme-Matched ASCII Canvas for Work Mode
+    const workCanvas = document.getElementById('work-bg-canvas');
+    const workCtx = workCanvas ? workCanvas.getContext('2d') : null;
+    const workClockTime = document.getElementById('work-clock-time');
+    const workClockMeta = document.getElementById('work-clock-meta');
+    let workRafId = null;
+    let workLastFrame = 0;
+    const workPointer = { x: -9999, y: -9999, active: false, vx: 0, vy: 0 };
+    const workRipples = [];
+
+    const WORK_THEMES = {
+        arcade:   { chars: '·•◦◇✦○+*:', c1: '#ffd700', c2: '#38bdf8', light1: '#b45309', light2: '#0284c7', mode: 'wave' },
+        cyber:    { chars: '░▒▓◈△◇╱╲+*·', c1: '#f472b6', c2: '#22d3ee', light1: '#be185d', light2: '#0e7490', mode: 'wave' },
+        emerald:  { chars: '01ｱｲｳｴｶｷｻｼ*:·', c1: '#34d399', c2: '#a7f3d0', light1: '#047857', light2: '#059669', mode: 'rain' },
+        crimson:  { chars: '✦*+~°·^•', c1: '#fb7185', c2: '#fbbf24', light1: '#be123c', light2: '#d97706', mode: 'embers' },
+        midnight: { chars: '+·-|/\\○□', c1: '#38bdf8', c2: '#94a3b8', light1: '#0369a1', light2: '#475569', mode: 'grid' },
+    };
+
+    let rainDrops = [];
+    function resizeWorkCanvas() {
+        if (!workCanvas) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        workCanvas.width = Math.floor(w * dpr);
+        workCanvas.height = Math.floor(h * dpr);
+        if (workCtx) workCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const cols = Math.ceil(w / 24) + 1;
+        rainDrops = Array.from({ length: cols }, (_, i) => ((i * 7) % 35) * 24);
+    }
+    window.addEventListener('resize', () => {
+        if (window.__pacbrowseWorkMode) resizeWorkCanvas();
+    });
+
+    function spawnWorkRipple(x, y) {
+        if (!window.__pacbrowseWorkMode) return;
+        workRipples.push({ x, y, r: 0, alpha: 1.0 });
+        if (workRipples.length > 6) workRipples.shift();
+    }
+    window.addEventListener('pointermove', (e) => {
+        if (!window.__pacbrowseWorkMode) return;
+        workPointer.vx = e.clientX - workPointer.x;
+        workPointer.vy = e.clientY - workPointer.y;
+        workPointer.x = e.clientX;
+        workPointer.y = e.clientY;
+        workPointer.active = true;
+    }, { passive: true });
+    window.addEventListener('pointerdown', (e) => {
+        if (!window.__pacbrowseWorkMode) return;
+        if (e.target.closest('input, button, a, select, textarea, .landing-hub')) return;
+        workPointer.x = e.clientX;
+        workPointer.y = e.clientY;
+        workPointer.active = true;
+        spawnWorkRipple(e.clientX, e.clientY);
+    }, { passive: true });
+
+    function updateWorkClock() {
+        if (!workClockTime) return;
+        const d = new Date();
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mm = String(d.getMinutes()).padStart(2, '0');
+        const ss = String(d.getSeconds()).padStart(2, '0');
+        workClockTime.textContent = `${hh}:${mm}:${ss}`;
+        if (workClockMeta) {
+            const themeName = (currentThemeCfg.theme_accent || 'arcade').toUpperCase();
+            const day = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+            workClockMeta.textContent = `${day} • ${themeName} ASCII`;
+        }
+    }
+    setInterval(() => { if (window.__pacbrowseWorkMode) updateWorkClock(); }, 1000);
+
+    function drawWorkFrame(now) {
+        if (!window.__pacbrowseWorkMode || !workCtx || !workCanvas || document.hidden) {
+            workRafId = null;
+            return;
+        }
+        workRafId = requestAnimationFrame(drawWorkFrame);
+        if (now - workLastFrame < 32) return; // ~30fps for ultra-low CPU
+        workLastFrame = now;
+
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const themeKey = currentThemeCfg.theme_accent || 'arcade';
+        const cfg = WORK_THEMES[themeKey] || WORK_THEMES.arcade;
+        const isLight = document.documentElement.getAttribute('data-mode') === 'light';
+        const col1 = isLight ? cfg.light1 : cfg.c1;
+        const col2 = isLight ? cfg.light2 : cfg.c2;
+
+        workCtx.clearRect(0, 0, w, h);
+
+        // Subtle pointer glow
+        if (workPointer.active) {
+            const grad = workCtx.createRadialGradient(workPointer.x, workPointer.y, 0, workPointer.x, workPointer.y, 170);
+            grad.addColorStop(0, isLight ? 'rgba(56,189,248,0.12)' : 'rgba(56,189,248,0.14)');
+            grad.addColorStop(1, 'transparent');
+            workCtx.fillStyle = grad;
+            workCtx.fillRect(0, 0, w, h);
+        }
+
+        // Advance ripples
+        for (let i = workRipples.length - 1; i >= 0; i--) {
+            workRipples[i].r += 11;
+            workRipples[i].alpha *= 0.94;
+            if (workRipples[i].alpha < 0.04 || workRipples[i].r > Math.max(w, h)) {
+                workRipples.splice(i, 1);
+            }
+        }
+
+        const step = 24;
+        const t = now * 0.0014;
+        workCtx.font = '600 13px "Cascadia Mono", "Fira Code", Consolas, monospace';
+        workCtx.textAlign = 'center';
+        workCtx.textBaseline = 'middle';
+
+        const cols = Math.ceil(w / step);
+        const rows = Math.ceil(h / step);
+        const chars = cfg.chars;
+
+        if (cfg.mode === 'rain') {
+            for (let c = 0; c < cols; c++) {
+                rainDrops[c] = ((rainDrops[c] || 0) + 5.5) % (h + 260);
+            }
+        }
+
+        for (let r = 0; r <= rows; r++) {
+            const baseY = r * step + 12;
+            for (let c = 0; c <= cols; c++) {
+                const baseX = c * step + 12;
+                let wave = 0;
+                let dxOffset = 0;
+                let dyOffset = 0;
+
+                if (cfg.mode === 'rain') {
+                    const head = rainDrops[c] || 0;
+                    const distFromHead = head - baseY;
+                    wave = (distFromHead >= 0 && distFromHead < 220) ? (1 - distFromHead / 220) : 0.08;
+                } else if (cfg.mode === 'embers') {
+                    wave = 0.5 + 0.5 * Math.sin(c * 0.35 + t * 1.4 + Math.cos(r * 0.25 + t * 2.1));
+                    dyOffset = -((t * 14 + c * 9) % 10);
+                } else if (cfg.mode === 'grid') {
+                    wave = 0.35 + 0.35 * Math.sin(c * 0.28 + t) * Math.cos(r * 0.28 - t * 0.8);
+                } else {
+                    wave = 0.5 + 0.5 * Math.sin(c * 0.24 + r * 0.18 + t * 1.6);
+                    dyOffset = Math.sin(c * 0.3 + t * 1.8) * 3;
+                }
+
+                // Interactive pointer deflection + highlight
+                let boost = 0;
+                if (workPointer.active) {
+                    const dx = baseX - workPointer.x;
+                    const dy = baseY - workPointer.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist < 150 && dist > 0.1) {
+                        const f = 1 - dist / 150;
+                        boost = f * 0.85;
+                        dxOffset += (dx / dist) * f * 10;
+                        dyOffset += (dy / dist) * f * 10;
+                    }
+                }
+
+                // Expanding touch/click ripple waves
+                let rippleBoost = 0;
+                for (let k = 0; k < workRipples.length; k++) {
+                    const rp = workRipples[k];
+                    const d = Math.hypot(baseX - rp.x, baseY - rp.y);
+                    const ring = Math.abs(d - rp.r);
+                    if (ring < 38) {
+                        rippleBoost = Math.max(rippleBoost, (1 - ring / 38) * rp.alpha);
+                    }
+                }
+
+                const energy = Math.min(1, wave * 0.45 + boost + rippleBoost);
+                const alpha = isLight ? (0.14 + energy * 0.65) : (0.10 + energy * 0.78);
+                if (alpha < 0.12) continue;
+
+                const idx = Math.floor((wave * 3.5 + energy * (chars.length - 1) + (cfg.mode === 'rain' ? Math.floor(t * 4 + r) : 0))) % chars.length;
+                workCtx.globalAlpha = alpha;
+                workCtx.fillStyle = (boost > 0.25 || rippleBoost > 0.2 || (cfg.mode === 'rain' && wave > 0.82)) ? col2 : col1;
+                workCtx.fillText(chars[Math.abs(idx)], baseX + dxOffset, baseY + dyOffset);
+            }
+        }
+        workCtx.globalAlpha = 1;
+    }
+
+    function syncWorkMode(on) {
+        window.__pacbrowseWorkMode = !!on;
+        document.body.classList.toggle('work-mode', !!on);
+        if (window.__setPacWorkMode) window.__setPacWorkMode(!!on);
+        if (on && !document.hidden) {
+            resizeWorkCanvas();
+            updateWorkClock();
+            if (workRafId === null) {
+                workLastFrame = 0;
+                workRafId = requestAnimationFrame(drawWorkFrame);
+            }
+        } else if (workRafId !== null) {
+            cancelAnimationFrame(workRafId);
+            workRafId = null;
+        }
+    }
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && window.__pacbrowseWorkMode && workRafId === null) {
+            resizeWorkCanvas();
+            updateWorkClock();
+            workLastFrame = 0;
+            workRafId = requestAnimationFrame(drawWorkFrame);
+        }
+    });
+
     window.__applyTheme = (t) => {
         currentThemeCfg = t || currentThemeCfg || {};
         const theme = currentThemeCfg.theme_accent || 'arcade';
@@ -790,6 +1053,7 @@
         document.documentElement.setAttribute('data-theme', theme);
         document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
         document.documentElement.classList.toggle('no-crt', !!(currentThemeCfg.crt_enabled === false));
+        syncWorkMode(!!currentThemeCfg.work_mode);
     };
     window.__applyTheme(initTheme);
     if (window.matchMedia) {

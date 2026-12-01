@@ -102,3 +102,13 @@ pub fn update_split_divider(visible: bool, x: f64, y: f64, h: f64, win_w: f64) {
         let _ = (visible, x, y, h, win_w);
     }
 }
+
+pub fn prefetch_dns(webview: &WebView, host: &str) {
+    #[cfg(target_os = "linux")]
+    linux::prefetch_dns(webview, host);
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (webview, host);
+    }
+}

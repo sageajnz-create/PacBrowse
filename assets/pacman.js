@@ -436,6 +436,7 @@
     }
 
     function startNewGame() {
+        if (hasLanding && window.__pacbrowseWorkMode) return;
         if ((state === 'playing' || state === 'ready' || state === 'paused') && score > 0) {
             submitFinalScore();
         }
@@ -1242,8 +1243,13 @@
 
     let lastTime = 0;
     let accumulator = 0;
+    let pacRafId = null;
 
     function loop(now) {
+        if ((hasLanding && window.__pacbrowseWorkMode) || document.hidden) {
+            pacRafId = null;
+            return;
+        }
         if (!lastTime) lastTime = now;
         const delta = Math.min(100, now - lastTime);
         lastTime = now;
@@ -1262,15 +1268,36 @@
             accumulator -= FIXED_STEP_MS;
         }
         draw();
-        requestAnimationFrame(loop);
+        pacRafId = requestAnimationFrame(loop);
     }
 
+    window.__setPacWorkMode = function(on) {
+        if (!hasLanding) return;
+        if (on) {
+            if (document.body.classList.contains('game-active')) {
+                exitToLanding();
+            }
+            if (pacRafId !== null) {
+                cancelAnimationFrame(pacRafId);
+                pacRafId = null;
+            }
+        } else {
+            resizeCanvas();
+            if (pacRafId === null) {
+                lastTime = 0;
+                pacRafId = requestAnimationFrame(loop);
+            }
+        }
+    };
+
     function setDir(d) {
+        if (hasLanding && window.__pacbrowseWorkMode) return;
         if (state === 'idle' || state === 'attract') startNewGame();
         if (state === 'playing' || state === 'ready') pacman.nextDir = d;
     }
 
     window.addEventListener('keydown', (e) => {
+        if (hasLanding && window.__pacbrowseWorkMode) return;
         const activeTag = document.activeElement && document.activeElement.tagName;
         if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
             if ((state === 'paused' || state === 'playing' || state === 'ready') && (e.key === 'Escape' || (state === 'paused' && e.key === 'ArrowDown'))) {
@@ -1420,5 +1447,13 @@
         showOverlay('PAC-MAN', 'Click anywhere or press any Arrow Key to start!', 'Click to Play');
     }
     resizeCanvas();
-    requestAnimationFrame(loop);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !(hasLanding && window.__pacbrowseWorkMode) && pacRafId === null) {
+            lastTime = 0;
+            pacRafId = requestAnimationFrame(loop);
+        }
+    });
+    if (!(hasLanding && window.__pacbrowseWorkMode) && !document.hidden) {
+        pacRafId = requestAnimationFrame(loop);
+    }
 })();
