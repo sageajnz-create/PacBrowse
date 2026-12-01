@@ -307,10 +307,71 @@ pub fn bring_to_front(webview: &WebView) {
     }
 }
 
+thread_local! {
+    static CHROME_OVERLAY_SIZE: std::cell::Cell<(i32, i32)> = const { std::cell::Cell::new((1280, 114)) };
+    static CHROME_WIDGET_PTR: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+unsafe extern "C" fn on_get_child_position(
+    _overlay: *mut gtk::ffi::GtkOverlay,
+    widget: *mut gtk::ffi::GtkWidget,
+    allocation: *mut gdk::ffi::GdkRectangle,
+    _user_data: glib::ffi::gpointer,
+) -> glib::ffi::gboolean {
+    if widget as usize == CHROME_WIDGET_PTR.with(|c| c.get()) && !allocation.is_null() {
+        let (w, h) = CHROME_OVERLAY_SIZE.with(|c| c.get());
+        unsafe {
+            (*allocation).x = 0;
+            (*allocation).y = 0;
+            (*allocation).width = w.max(1);
+            (*allocation).height = h.max(1);
+        }
+        return 1;
+    }
+    0
+}
+
+pub fn setup_overlay_containers(vbox: &gtk::Box) -> (gtk::Container, gtk::Container) {
+    let overlay = gtk::Overlay::new();
+    let tab_fixed = gtk::Fixed::new();
+    let chrome_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    CHROME_WIDGET_PTR.with(|c| c.set(chrome_box.as_ptr() as usize));
+
+    overlay.add(&tab_fixed);
+    overlay.add_overlay(&chrome_box);
+    vbox.pack_start(&overlay, true, true, 0);
+
+    let sig = CString::new("get-child-position").unwrap();
+    let overlay_ptr: *mut gtk::ffi::GtkOverlay = overlay.to_glib_none().0;
+    unsafe {
+        let cb: unsafe extern "C" fn(
+            *mut gtk::ffi::GtkOverlay,
+            *mut gtk::ffi::GtkWidget,
+            *mut gdk::ffi::GdkRectangle,
+            glib::ffi::gpointer,
+        ) -> glib::ffi::gboolean = on_get_child_position;
+        glib::gobject_ffi::g_signal_connect_data(
+            overlay_ptr as *mut glib::gobject_ffi::GObject,
+            sig.as_ptr(),
+            Some(std::mem::transmute::<_, unsafe extern "C" fn()>(cb)),
+            std::ptr::null_mut(),
+            None,
+            0,
+        );
+    }
+
+    overlay.show_all();
+    (
+        chrome_box.upcast::<gtk::Container>(),
+        tab_fixed.upcast::<gtk::Container>(),
+    )
+}
+
 pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {
     let wk = chrome.webview();
     let w = width.round().max(1.0) as i32;
     let h = height.round().max(1.0) as i32;
+    CHROME_OVERLAY_SIZE.with(|c| c.set((w, h)));
     wk.set_size_request(w, h);
     if let Some(parent) = wk.parent() {
         parent.set_size_request(w, h);

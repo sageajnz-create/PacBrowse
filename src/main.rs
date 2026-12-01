@@ -329,7 +329,7 @@ struct WebViewHost<'a> {
     #[allow(dead_code)]
     window: &'a Window,
     #[cfg(target_os = "linux")]
-    gtk_fixed: &'a gtk::Fixed,
+    gtk_container: &'a gtk::Container,
 }
 
 impl<'a> WebViewHost<'a> {
@@ -337,7 +337,7 @@ impl<'a> WebViewHost<'a> {
         #[cfg(target_os = "linux")]
         {
             use wry::WebViewBuilderExtUnix;
-            builder.build_gtk(self.gtk_fixed)
+            builder.build_gtk(self.gtk_container)
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -671,31 +671,21 @@ fn main() {
     };
 
     #[cfg(target_os = "linux")]
-    let (chrome_fixed, tab_fixed) = {
-        use gtk::prelude::*;
+    let (chrome_container, tab_container) = {
         use tao::platform::unix::WindowExtUnix;
         let vbox = window.default_vbox().expect("Failed to get GTK vbox");
-        let overlay = gtk::Overlay::new();
-        let tab_fixed = gtk::Fixed::new();
-        let chrome_fixed = gtk::Fixed::new();
-        chrome_fixed.set_halign(gtk::Align::Start);
-        chrome_fixed.set_valign(gtk::Align::Start);
-        overlay.add(&tab_fixed);
-        overlay.add_overlay(&chrome_fixed);
-        vbox.pack_start(&overlay, true, true, 0);
-        overlay.show_all();
-        (chrome_fixed, tab_fixed)
+        platform::linux::setup_overlay_containers(vbox)
     };
 
     let chrome_host = WebViewHost {
         window: &window,
         #[cfg(target_os = "linux")]
-        gtk_fixed: &chrome_fixed,
+        gtk_container: &chrome_container,
     };
     let init_host = WebViewHost {
         window: &window,
         #[cfg(target_os = "linux")]
-        gtk_fixed: &tab_fixed,
+        gtk_container: &tab_container,
     };
 
     let proxy_chrome = proxy.clone();
@@ -868,7 +858,7 @@ fn main() {
                     let tab_host = WebViewHost {
                         window: &window,
                         #[cfg(target_os = "linux")]
-                        gtk_fixed: &tab_fixed,
+                        gtk_container: &tab_container,
                     };
                     let wv = build_tab_webview(
                         &tab_host,
