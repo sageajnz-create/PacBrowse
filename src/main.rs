@@ -670,20 +670,31 @@ fn main() {
     };
 
     #[cfg(target_os = "linux")]
-    let gtk_fixed = {
+    let (chrome_fixed, tab_fixed) = {
         use gtk::prelude::*;
         use tao::platform::unix::WindowExtUnix;
         let vbox = window.default_vbox().expect("Failed to get GTK vbox");
-        let fixed = gtk::Fixed::new();
-        vbox.pack_start(&fixed, true, true, 0);
-        fixed.show();
-        fixed
+        let overlay = gtk::Overlay::new();
+        let tab_fixed = gtk::Fixed::new();
+        let chrome_fixed = gtk::Fixed::new();
+        chrome_fixed.set_halign(gtk::Align::Start);
+        chrome_fixed.set_valign(gtk::Align::Start);
+        overlay.add(&tab_fixed);
+        overlay.add_overlay(&chrome_fixed);
+        vbox.pack_start(&overlay, true, true, 0);
+        overlay.show_all();
+        (chrome_fixed, tab_fixed)
     };
 
+    let chrome_host = WebViewHost {
+        window: &window,
+        #[cfg(target_os = "linux")]
+        gtk_fixed: &chrome_fixed,
+    };
     let init_host = WebViewHost {
         window: &window,
         #[cfg(target_os = "linux")]
-        gtk_fixed: &gtk_fixed,
+        gtk_fixed: &tab_fixed,
     };
 
     let proxy_chrome = proxy.clone();
@@ -705,7 +716,7 @@ fn main() {
         .with_ipc_handler(move |req| {
             let _ = proxy_chrome.send_event(UserEvent::ChromeIpc(req.body().to_string()));
         });
-    let chrome_webview = init_host
+    let chrome_webview = chrome_host
         .build(chrome_builder)
         .expect("Failed to build chrome WebView");
 
@@ -856,7 +867,7 @@ fn main() {
                     let tab_host = WebViewHost {
                         window: &window,
                         #[cfg(target_os = "linux")]
-                        gtk_fixed: &gtk_fixed,
+                        gtk_fixed: &tab_fixed,
                     };
                     let wv = build_tab_webview(
                         &tab_host,
