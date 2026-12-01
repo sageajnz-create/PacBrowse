@@ -450,6 +450,7 @@ fn layout_views(
         position: LogicalPosition::new(0.0, 0.0).into(),
         size: LogicalSize::new(win_w, chrome_total_h).into(),
     });
+    platform::sync_chrome_overlay_size(chrome, win_w, chrome_total_h);
 
     for tab in tabs {
         let is_active = tab.id == active_tab_id;

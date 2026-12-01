@@ -306,3 +306,18 @@ pub fn bring_to_front(webview: &WebView) {
         gdk_win.raise();
     }
 }
+
+pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {
+    let wk = chrome.webview();
+    let w = width.round().max(1.0) as i32;
+    let h = height.round().max(1.0) as i32;
+    wk.set_size_request(w, h);
+    if let Some(parent) = wk.parent() {
+        parent.set_size_request(w, h);
+        parent.queue_resize();
+        if let Some(overlay) = parent.parent() {
+            overlay.queue_resize();
+        }
+    }
+    wk.queue_resize();
+}

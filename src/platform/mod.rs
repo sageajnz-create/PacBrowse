@@ -82,3 +82,13 @@ pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState
         let _ = (webview, shared);
     }
 }
+
+pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {
+    #[cfg(target_os = "linux")]
+    linux::sync_chrome_overlay_size(chrome, width, height);
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (chrome, width, height);
+    }
+}
