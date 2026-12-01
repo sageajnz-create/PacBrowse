@@ -283,6 +283,85 @@
         font-weight: 600;
         box-shadow: inset 0 2px 0 var(--accent);
     }
+    .tab.tab-dragging {
+        opacity: 0.55;
+        transform: scale(0.97);
+    }
+    .tab.split-target {
+        border-color: #38bdf8 !important;
+        background: rgba(56, 189, 248, 0.22) !important;
+        box-shadow: 0 0 14px rgba(56, 189, 248, 0.45), inset 0 2px 0 #38bdf8 !important;
+    }
+    .tab.split-target::after {
+        content: "⫼ Split";
+        font-size: 10px;
+        font-weight: 800;
+        color: #38bdf8;
+        background: rgba(7, 11, 20, 0.9);
+        padding: 1px 6px;
+        border-radius: 999px;
+        margin-left: 4px;
+        flex-shrink: 0;
+    }
+    .tab-split-group {
+        display: flex;
+        align-items: stretch;
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        border-bottom: none;
+        border-radius: 10px 10px 0 0;
+        background: rgba(56, 189, 248, 0.08);
+        padding: 0 2px;
+        gap: 2px;
+        flex: 2;
+        min-width: 210px;
+        max-width: 420px;
+    }
+    .tab-split-group .tab {
+        min-width: 85px;
+        border-radius: 8px 8px 0 0;
+    }
+    .split-pill {
+        height: 28px;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 8px;
+        border-radius: 999px;
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        background: rgba(56, 189, 248, 0.14);
+        color: #38bdf8;
+        font-size: 11px;
+        font-weight: 700;
+        flex-shrink: 0;
+    }
+    .split-pill.hidden { display: none; }
+    .split-pill button {
+        background: transparent;
+        border: none;
+        color: #e2e8f0;
+        cursor: pointer;
+        font-size: 12px;
+        padding: 0 3px;
+        border-radius: 4px;
+    }
+    .split-pill button:hover { background: rgba(255,255,255,0.14); color: #ffd700; }
+    .detach-hint {
+        position: fixed;
+        top: 6px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(7, 11, 20, 0.94);
+        border: 1px solid #ffd700;
+        color: #ffd700;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 800;
+        z-index: 999;
+        pointer-events: none;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+    }
+    .detach-hint.hidden { display: none; }
     .tab-title {
         flex: 1;
         overflow: hidden;
@@ -888,6 +967,12 @@
 
         <button class="update-btn hidden" id="btn-update" title="Click to install update & restart">⬆ Update</button>
 
+        <div class="split-pill hidden" id="split-pill" title="Split View Active">
+            <span id="split-ratio-label">⫼ 50|50</span>
+            <button id="btn-split-swap" type="button" title="Swap Left/Right Panes">⇄</button>
+            <button id="btn-split-unsplit" type="button" title="Unsplit Tabs">✕</button>
+        </div>
+
         <button class="icon-btn" id="btn-find" title="Find in page (Ctrl+F)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         </button>
@@ -920,6 +1005,7 @@
     <div class="omnibox-dropdown" id="omnibox-dropdown"></div>
     <div class="bm-overflow-menu" id="bm-overflow-menu"></div>
     <div class="bm-ctx-menu" id="bm-ctx-menu"></div>
+    <div class="detach-hint hidden" id="detach-hint">↗ Release to open in new window</div>
     <div class="pm-prompt-backdrop" id="pm-prompt-backdrop">
         <div class="pm-prompt-box">
             <div class="pm-prompt-title" id="pm-prompt-title">Rename</div>
@@ -1673,6 +1759,25 @@
         }
     };
 
+    document.getElementById('btn-split-swap').addEventListener('click', () => {
+        sendIpc({ type: 'swap_split', id: cachedActiveTabId });
+    });
+    document.getElementById('btn-split-unsplit').addEventListener('click', () => {
+        sendIpc({ type: 'unsplit_tab', id: cachedActiveTabId });
+    });
+    document.getElementById('split-ratio-label').addEventListener('click', () => {
+        sendIpc({ type: 'set_split_ratio', ratio: 0.5 });
+        const lbl = document.getElementById('split-ratio-label');
+        if (lbl) lbl.textContent = '⫼ 50|50';
+    });
+    window.__onSplitRatio = function(ratio) {
+        const lbl = document.getElementById('split-ratio-label');
+        if (lbl) {
+            const lPct = Math.round((ratio || 0.5) * 100);
+            lbl.textContent = `⫼ ${lPct}|${100 - lPct}`;
+        }
+    };
+
     window.renderChrome = function(state) {
         if (state.appVersion) {
             currentAppVersion = state.appVersion;
@@ -1767,10 +1872,15 @@
                 pmHistList.appendChild(item);
             });
         }
-        tabBar.innerHTML = '';
-        state.tabs.forEach(t => {
+        let dragSuppressClick = false;
+        let activeDrag = null;
+        const detachHint = document.getElementById('detach-hint');
+        const splitGroups = Array.isArray(state.splitGroups) ? state.splitGroups : [];
+
+        function makeTabEl(t) {
             const el = document.createElement('div');
             el.className = 'tab' + (t.id === state.activeTabId ? ' active' : '');
+            el.dataset.tabId = String(t.id);
             const fav = faviconUrl(t.url);
             const favHtml = fav
                 ? `<img src="${fav}" width="14" height="14" style="border-radius:3px;flex-shrink:0" onerror="this.style.display='none'">`
@@ -1781,16 +1891,117 @@
                 <button class="tab-close" title="Close tab (Ctrl+W)">×</button>
             `;
             el.querySelector('.tab-title').textContent = displayTitle(t.title, t.url);
+            el.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0 || e.target.closest('.tab-close')) return;
+                activeDrag = {
+                    tabId: t.id,
+                    el,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    moved: false,
+                    mode: null,
+                    targetId: null,
+                };
+                try { el.setPointerCapture(e.pointerId); } catch (_) {}
+            });
+            el.addEventListener('pointermove', (e) => {
+                if (!activeDrag || activeDrag.tabId !== t.id) return;
+                const dx = e.clientX - activeDrag.startX;
+                const dy = e.clientY - activeDrag.startY;
+                if (!activeDrag.moved && Math.hypot(dx, dy) > 8) {
+                    activeDrag.moved = true;
+                    el.classList.add('tab-dragging');
+                }
+                if (!activeDrag.moved) return;
+
+                const barRect = tabBar.getBoundingClientRect();
+                tabBar.querySelectorAll('.tab.split-target').forEach(n => n.classList.remove('split-target'));
+                if ((e.clientY > barRect.bottom + 18 || e.clientY < -8) && state.tabs.length > 1) {
+                    activeDrag.mode = 'detach';
+                    activeDrag.targetId = null;
+                    if (detachHint) detachHint.classList.remove('hidden');
+                } else {
+                    if (detachHint) detachHint.classList.add('hidden');
+                    activeDrag.mode = null;
+                    activeDrag.targetId = null;
+                    const candidates = tabBar.querySelectorAll('.tab[data-tab-id]');
+                    for (const c of candidates) {
+                        const cid = Number(c.dataset.tabId);
+                        if (cid === t.id) continue;
+                        const r = c.getBoundingClientRect();
+                        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 12 && e.clientY <= r.bottom + 18) {
+                            c.classList.add('split-target');
+                            activeDrag.mode = 'split';
+                            activeDrag.targetId = cid;
+                            break;
+                        }
+                    }
+                }
+            });
+            const finishDrag = (e) => {
+                if (!activeDrag || activeDrag.tabId !== t.id) return;
+                const d = activeDrag;
+                activeDrag = null;
+                el.classList.remove('tab-dragging');
+                tabBar.querySelectorAll('.tab.split-target').forEach(n => n.classList.remove('split-target'));
+                if (detachHint) detachHint.classList.add('hidden');
+                try { if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId); } catch (_) {}
+                if (d.moved) {
+                    dragSuppressClick = true;
+                    setTimeout(() => { dragSuppressClick = false; }, 60);
+                    if (d.mode === 'detach') {
+                        sendIpc({ type: 'detach_tab', id: d.tabId });
+                    } else if (d.mode === 'split' && d.targetId) {
+                        sendIpc({ type: 'split_tabs', source_id: d.tabId, target_id: d.targetId });
+                    }
+                }
+            };
+            el.addEventListener('pointerup', finishDrag);
+            el.addEventListener('pointercancel', finishDrag);
             el.addEventListener('click', (e) => {
-                if (e.target.closest('.tab-close')) return;
+                if (dragSuppressClick || e.target.closest('.tab-close')) return;
                 sendIpc({ type: 'switch_tab', id: t.id });
             });
             el.querySelector('.tab-close').addEventListener('click', (e) => {
                 e.stopPropagation();
                 sendIpc({ type: 'close_tab', id: t.id });
             });
-            tabBar.appendChild(el);
+            return el;
+        }
+
+        tabBar.innerHTML = '';
+        const renderedIds = new Set();
+        state.tabs.forEach(t => {
+            if (renderedIds.has(t.id)) return;
+            const sg = splitGroups.find(g => g.left_id === t.id || g.right_id === t.id);
+            if (sg) {
+                const leftTab = state.tabs.find(x => x.id === sg.left_id);
+                const rightTab = state.tabs.find(x => x.id === sg.right_id);
+                if (leftTab && rightTab) {
+                    renderedIds.add(leftTab.id);
+                    renderedIds.add(rightTab.id);
+                    const grp = document.createElement('div');
+                    grp.className = 'tab-split-group';
+                    grp.appendChild(makeTabEl(leftTab));
+                    grp.appendChild(makeTabEl(rightTab));
+                    tabBar.appendChild(grp);
+                    return;
+                }
+            }
+            renderedIds.add(t.id);
+            tabBar.appendChild(makeTabEl(t));
         });
+
+        const activeSplit = splitGroups.find(g => g.left_id === state.activeTabId || g.right_id === state.activeTabId);
+        const splitPill = document.getElementById('split-pill');
+        const splitRatioLbl = document.getElementById('split-ratio-label');
+        if (splitPill) {
+            splitPill.classList.toggle('hidden', !activeSplit);
+            if (activeSplit && splitRatioLbl) {
+                const lPct = Math.round((activeSplit.ratio || 0.5) * 100);
+                splitRatioLbl.textContent = `⫼ ${lPct}|${100 - lPct}`;
+            }
+        }
         const plus = document.createElement('button');
         plus.className = 'new-tab-btn';
         plus.title = 'New Tab (Ctrl+T)';

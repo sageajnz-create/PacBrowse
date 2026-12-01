@@ -92,3 +92,13 @@ pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {
         let _ = (chrome, width, height);
     }
 }
+
+pub fn update_split_divider(visible: bool, x: f64, y: f64, h: f64, win_w: f64) {
+    #[cfg(target_os = "linux")]
+    linux::update_split_divider(visible, x, y, h, win_w);
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (visible, x, y, h, win_w);
+    }
+}

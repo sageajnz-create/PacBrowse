@@ -310,6 +310,8 @@ pub fn bring_to_front(webview: &WebView) {
 thread_local! {
     static CHROME_OVERLAY_SIZE: std::cell::Cell<(i32, i32)> = const { std::cell::Cell::new((1280, 114)) };
     static CHROME_WIDGET_PTR: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static SPLIT_DIVIDER: std::cell::RefCell<Option<(gtk::EventBox, gtk::Fixed)>> = const { std::cell::RefCell::new(None) };
+    static SPLIT_WIN_W: std::cell::Cell<f64> = const { std::cell::Cell::new(1280.0) };
 }
 
 unsafe extern "C" fn on_get_child_position(
@@ -331,7 +333,10 @@ unsafe extern "C" fn on_get_child_position(
     0
 }
 
-pub fn setup_overlay_containers(vbox: &gtk::Box) -> (gtk::Container, gtk::Container) {
+pub fn setup_overlay_containers(
+    vbox: &gtk::Box,
+    proxy: EventLoopProxy<UserEvent>,
+) -> (gtk::Container, gtk::Container) {
     let overlay = gtk::Overlay::new();
     let tab_fixed = gtk::Fixed::new();
     let chrome_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -340,6 +345,59 @@ pub fn setup_overlay_containers(vbox: &gtk::Box) -> (gtk::Container, gtk::Contai
     overlay.add(&tab_fixed);
     overlay.add_overlay(&chrome_box);
     vbox.pack_start(&overlay, true, true, 0);
+
+    // Draggable 6px vertical split-screen divider inside tab_fixed
+    let divider = gtk::EventBox::new();
+    divider.set_visible_window(true);
+    divider.add_events(
+        gdk::EventMask::BUTTON_PRESS_MASK
+            | gdk::EventMask::BUTTON_RELEASE_MASK
+            | gdk::EventMask::POINTER_MOTION_MASK,
+    );
+    let css = gtk::CssProvider::new();
+    let _ = css.load_from_data(
+        b"eventbox { background: #1e293b; border-left: 1px solid #334155; border-right: 1px solid #334155; } eventbox:hover { background: #ffd700; }",
+    );
+    divider
+        .style_context()
+        .add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    divider.connect_realize(|w| {
+        if let Some(gw) = w.window() {
+            let disp = gw.display();
+            if let Some(cur) = gdk::Cursor::from_name(&disp, "col-resize") {
+                gw.set_cursor(Some(&cur));
+            }
+        }
+    });
+    let dragging = std::rc::Rc::new(std::cell::Cell::new(false));
+    let drag_press = dragging.clone();
+    divider.connect_button_press_event(move |_w, _ev| {
+        drag_press.set(true);
+        glib::Propagation::Stop
+    });
+    let drag_rel = dragging.clone();
+    divider.connect_button_release_event(move |_w, _ev| {
+        drag_rel.set(false);
+        glib::Propagation::Stop
+    });
+    let tab_fixed_ref = tab_fixed.clone();
+    divider.connect_motion_notify_event(move |_w, ev| {
+        if !dragging.get() {
+            return glib::Propagation::Proceed;
+        }
+        let win_w = SPLIT_WIN_W.with(|c| c.get()).max(320.0);
+        let win_x = tab_fixed_ref
+            .toplevel()
+            .and_then(|t| t.window())
+            .map(|gw| gw.origin().1 as f64)
+            .unwrap_or(0.0);
+        let rel_x = ev.root().0 - win_x;
+        let ratio = (rel_x / win_w).clamp(0.2, 0.8);
+        let _ = proxy.send_event(UserEvent::ResizeSplit { ratio });
+        glib::Propagation::Stop
+    });
+    divider.set_size_request(6, 100);
+    tab_fixed.put(&divider, 0, 0);
 
     let sig = CString::new("get-child-position").unwrap();
     let overlay_ptr: *mut gtk::ffi::GtkOverlay = overlay.to_glib_none().0;
@@ -361,10 +419,29 @@ pub fn setup_overlay_containers(vbox: &gtk::Box) -> (gtk::Container, gtk::Contai
     }
 
     overlay.show_all();
+    divider.hide();
+    SPLIT_DIVIDER.with(|cell| {
+        *cell.borrow_mut() = Some((divider, tab_fixed.clone()));
+    });
     (
         chrome_box.upcast::<gtk::Container>(),
         tab_fixed.upcast::<gtk::Container>(),
     )
+}
+
+pub fn update_split_divider(visible: bool, x: f64, y: f64, h: f64, win_w: f64) {
+    SPLIT_WIN_W.with(|c| c.set(win_w));
+    SPLIT_DIVIDER.with(|cell| {
+        if let Some((ref divider, ref tab_fixed)) = *cell.borrow() {
+            if visible {
+                divider.set_size_request(6, h.round().max(40.0) as i32);
+                tab_fixed.move_(divider, x.round() as i32, y.round() as i32);
+                divider.show();
+            } else {
+                divider.hide();
+            }
+        }
+    });
 }
 
 pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {

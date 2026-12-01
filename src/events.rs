@@ -9,4 +9,5 @@ pub enum UserEvent {
     OpenNewTab { url: String },
     DownloadStarted { filename: String, url: String, path: String },
     UpdateStatus { ok: bool, message: String },
+    ResizeSplit { ratio: f64 },
 }
