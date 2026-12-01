@@ -9,26 +9,30 @@ echo "=== PacBrowse One-Step Installer (Linux / Bazzite) ==="
 
 ensure_runtime_deps() {
     local bin_path="$1"
-    if ! command -v ldd >/dev/null 2>&1; then
-        return 0
+    local need_deps=0
+    if command -v ldd >/dev/null 2>&1 && ldd "$bin_path" 2>/dev/null | grep -q "not found"; then
+        echo "Missing required GTK3 / WebKit2GTK 4.1 runtime libraries:"
+        ldd "$bin_path" 2>/dev/null | grep "not found" || true
+        need_deps=1
+    elif command -v gst-inspect-1.0 >/dev/null 2>&1 && ! gst-inspect-1.0 fakevideosink >/dev/null 2>&1; then
+        echo "Missing GStreamer media/audio plugins for WebKit2GTK..."
+        need_deps=1
     fi
-    if ! ldd "$bin_path" 2>/dev/null | grep -q "not found"; then
+    if [ "$need_deps" -eq 0 ]; then
         return 0
     fi
 
-    echo "Missing required GTK3 / WebKit2GTK 4.1 runtime libraries:"
-    ldd "$bin_path" 2>/dev/null | grep "not found" || true
     echo "Installing runtime prerequisites..."
 
     if command -v apt-get >/dev/null 2>&1; then
         sudo apt-get update
-        sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0 libsoup-3.0-0
+        sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0 libsoup-3.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
     elif command -v pacman >/dev/null 2>&1; then
-        sudo pacman -S --needed --noconfirm webkit2gtk-4.1 gtk3 libsoup3
+        sudo pacman -S --needed --noconfirm webkit2gtk-4.1 gtk3 libsoup3 gst-plugins-base gst-plugins-good gst-plugins-bad
     elif command -v zypper >/dev/null 2>&1; then
-        sudo zypper install -y libwebkit2gtk-4_1-0 libgtk-3-0 libsoup-3_0-0
+        sudo zypper install -y libwebkit2gtk-4_1-0 libgtk-3-0 libsoup-3_0-0 gstreamer-plugins-base gstreamer-plugins-good gstreamer-plugins-bad
     elif command -v dnf >/dev/null 2>&1 && ! command -v rpm-ostree >/dev/null 2>&1; then
-        sudo dnf install -y webkit2gtk4.1 gtk3 libsoup3
+        sudo dnf install -y webkit2gtk4.1 gtk3 libsoup3 gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free
     elif command -v rpm-ostree >/dev/null 2>&1; then
         echo "Immutable Fedora/OSTree detected. Install missing runtime libraries with:"
         echo "  rpm-ostree install webkit2gtk4.1 gtk3 libsoup3"
