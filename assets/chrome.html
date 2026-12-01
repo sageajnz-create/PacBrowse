@@ -2164,7 +2164,7 @@
                     document.body.classList.add('tab-dragging-active');
                     try { window.getSelection()?.removeAllRanges(); } catch (_) {}
                     sendIpc({ type: 'query_windows' });
-                    sendIpc({ type: 'omnibox_dropdown', extra_height: 150 });
+                    sendIpc({ type: 'omnibox_dropdown', extra_height: 2400 });
                     if (ghostEl) {
                         ghostTitle.textContent = activeDrag.title;
                         if (activeDrag.fav) {

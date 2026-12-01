@@ -486,7 +486,7 @@ fn layout_views(
     let win_w = (phys.width as f64 / scale).max(320.0);
     let win_h = (phys.height as f64 / scale).max(240.0);
     let ch = chrome_h as f64;
-    let chrome_total_h = (chrome_h + dropdown_extra) as f64;
+    let chrome_total_h = ((chrome_h + dropdown_extra) as f64).min(win_h);
     let content_h = (win_h - ch).max(100.0);
 
     let _ = chrome.set_bounds(Rect {
@@ -1356,7 +1356,7 @@ fn main() {
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                         }
                         IpcMsg::OmniboxDropdown { extra_height } => {
-                            dropdown_extra = extra_height.min(660);
+                            dropdown_extra = extra_height.min(4000);
                             let g = data.read().unwrap();
                             let ch = chrome_height(&g, find_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
