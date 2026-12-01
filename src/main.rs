@@ -124,6 +124,11 @@ enum IpcMsg {
     SaveCustomRules { rules: Vec<String> },
     AddBookmark { title: String, url: String },
     DeleteBookmark { id: String },
+    InstallUpdate {
+        url: String,
+        #[serde(default)]
+        is_setup_exe: bool,
+    },
     MoveBookmark {
         source_id: String,
         target_id: String,
@@ -484,6 +489,8 @@ fn sync_chrome_ui(
         .collect();
 
     let payload = serde_json::json!({
+        "appVersion": env!("CARGO_PKG_VERSION"),
+        "platform": std::env::consts::OS,
         "tabs": tab_summaries,
         "activeTabId": active_tab_id,
         "activeUrl": active_url,
@@ -510,6 +517,116 @@ fn sync_shared_blocker(shared: &Arc<RwLock<SharedBlockerState>>, data: &BrowserD
         g.cosmetic_filtering = data.settings.cosmetic_filtering;
         g.whitelisted_domains = data.settings.whitelisted_domains.clone();
         g.custom_block_rules = data.settings.custom_block_rules.clone();
+    }
+}
+
+fn perform_self_update(url: &str, is_setup_exe: bool) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = is_setup_exe;
+        use std::os::unix::fs::PermissionsExt;
+        let exe_path = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe_dir = exe_path
+            .parent()
+            .ok_or_else(|| "Missing executable parent directory".to_string())?;
+        let tmp_tar = std::env::temp_dir().join("pacbrowse-update.tar.gz");
+        let tmp_dir = std::env::temp_dir().join("pacbrowse-update-extract");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
+
+        let status = std::process::Command::new("curl")
+            .args(["-fL", "-sS", url, "-o"])
+            .arg(&tmp_tar)
+            .status()
+            .map_err(|e| format!("Failed to run curl: {e}"))?;
+        if !status.success() {
+            return Err("Failed to download update archive".to_string());
+        }
+
+        let untar = std::process::Command::new("tar")
+            .arg("-xzf")
+            .arg(&tmp_tar)
+            .arg("-C")
+            .arg(&tmp_dir)
+            .status()
+            .map_err(|e| format!("Failed to extract update: {e}"))?;
+        if !untar.success() {
+            return Err("Failed to extract update archive".to_string());
+        }
+
+        let new_bin = tmp_dir.join("pacbrowse");
+        if !new_bin.exists() {
+            return Err("Update archive missing pacbrowse binary".to_string());
+        }
+        let staged_bin = exe_dir.join("pacbrowse.new");
+        std::fs::copy(&new_bin, &staged_bin).map_err(|e| format!("Failed to stage binary: {e}"))?;
+        std::fs::set_permissions(&staged_bin, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("Failed to chmod binary: {e}"))?;
+        std::fs::rename(&staged_bin, &exe_path)
+            .map_err(|e| format!("Failed to replace binary: {e}"))?;
+
+        let new_icon = tmp_dir.join("icon.png");
+        if new_icon.exists() {
+            let _ = std::fs::copy(&new_icon, exe_dir.join("icon.png"));
+        }
+        let _ = std::fs::remove_file(&tmp_tar);
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+
+        std::process::Command::new(&exe_path)
+            .spawn()
+            .map_err(|e| format!("Updated, but failed to relaunch: {e}"))?;
+        Ok(())
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let exe_path = std::env::current_exe().map_err(|e| e.to_string())?;
+        let tmp_file = std::env::temp_dir().join(if is_setup_exe {
+            "PacBrowseSetup-update.exe"
+        } else {
+            "pacbrowse-update.exe"
+        });
+        let dl_cmd = format!(
+            "Invoke-WebRequest -Uri '{}' -OutFile '{}' -UseBasicParsing",
+            url.replace('\'', "''"),
+            tmp_file.display().to_string().replace('\'', "''")
+        );
+        let status = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &dl_cmd])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("Download failed: {e}"))?;
+        if !status.success() || !tmp_file.exists() {
+            return Err("Failed to download Windows update".to_string());
+        }
+        if is_setup_exe {
+            std::process::Command::new(&tmp_file)
+                .spawn()
+                .map_err(|e| format!("Failed to launch setup: {e}"))?;
+            return Ok(());
+        }
+        let pid = std::process::id();
+        let swap_cmd = format!(
+            "while (Get-Process -Id {} -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 150 }}; Move-Item -Force '{}' '{}'; Start-Process '{}'",
+            pid,
+            tmp_file.display().to_string().replace('\'', "''"),
+            exe_path.display().to_string().replace('\'', "''"),
+            exe_path.display().to_string().replace('\'', "''"),
+        );
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &swap_cmd])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Failed to schedule update swap: {e}"))?;
+        Ok(())
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        let _ = (url, is_setup_exe);
+        Err("Auto-update is not supported on this OS".to_string())
     }
 }
 
@@ -790,6 +907,17 @@ fn main() {
                         },
                     );
                     g.save();
+                }
+                UserEvent::UpdateStatus { ok, message } => {
+                    if ok {
+                        window.set_visible(false);
+                        *control_flow = ControlFlow::Exit;
+                    } else {
+                        let msg_json = serde_json::to_string(&message)
+                            .unwrap_or_else(|_| "\"Update failed\"".to_string());
+                        let js = format!("window.__onUpdateStatus && window.__onUpdateStatus(false, {msg_json});");
+                        let _ = chrome_webview.evaluate_script(&js);
+                    }
                 }
                 UserEvent::ChromeIpc(raw) | UserEvent::PageIpc(raw) => {
                     let Ok(msg) = serde_json::from_str::<IpcMsg>(&raw) else {
@@ -1365,6 +1493,35 @@ fn main() {
                         IpcMsg::CloseWindow => {
                             window.set_visible(false);
                             *control_flow = ControlFlow::Exit;
+                        }
+                        IpcMsg::InstallUpdate { url, is_setup_exe } => {
+                            let valid = url.starts_with("https://github.com/sageajnz-create/PacBrowse/")
+                                || url.starts_with("https://objects.githubusercontent.com/");
+                            if !valid {
+                                let _ = proxy.send_event(UserEvent::UpdateStatus {
+                                    ok: false,
+                                    message: "Invalid update URL".to_string(),
+                                });
+                            } else {
+                                let proxy_upd = proxy.clone();
+                                std::thread::spawn(move || {
+                                    let res = perform_self_update(&url, is_setup_exe);
+                                    match res {
+                                        Ok(()) => {
+                                            let _ = proxy_upd.send_event(UserEvent::UpdateStatus {
+                                                ok: true,
+                                                message: "Restarting...".to_string(),
+                                            });
+                                        }
+                                        Err(e) => {
+                                            let _ = proxy_upd.send_event(UserEvent::UpdateStatus {
+                                                ok: false,
+                                                message: e,
+                                            });
+                                        }
+                                    }
+                                });
+                            }
                         }
                         IpcMsg::ChromeReady => {
                             let g = data.read().unwrap();

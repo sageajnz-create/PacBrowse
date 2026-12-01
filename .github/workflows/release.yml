@@ -26,10 +26,13 @@ jobs:
         run: |
           mkdir dist
           Copy-Item target\release\pacbrowse-setup.exe dist\PacBrowseSetup.exe
+          Copy-Item target\release\pacbrowse.exe dist\pacbrowse-windows-x86_64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows-dist
-          path: dist/PacBrowseSetup.exe
+          path: |
+            dist/PacBrowseSetup.exe
+            dist/pacbrowse-windows-x86_64.exe
 
   build-linux:
     runs-on: ubuntu-24.04
@@ -67,5 +70,6 @@ jobs:
           generate_release_notes: true
           files: |
             artifacts/PacBrowseSetup.exe
+            artifacts/pacbrowse-windows-x86_64.exe
             artifacts/PacBrowseSetup-linux-x86_64
             artifacts/PacBrowse-linux-x86_64.tar.gz

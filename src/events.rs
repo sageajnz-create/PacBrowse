@@ -8,4 +8,5 @@ pub enum UserEvent {
     NavigationOffline { tab_id: u64, failed_url: String },
     OpenNewTab { url: String },
     DownloadStarted { filename: String, url: String, path: String },
+    UpdateStatus { ok: bool, message: String },
 }
