@@ -893,6 +893,7 @@ fn main() {
                     });
                     active_tab_id = id;
                     active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
+                    dropdown_extra = 0;
                     let g = data.read().unwrap();
                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, ch, 0);
                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &g);
@@ -959,6 +960,10 @@ fn main() {
                             }
                         }
                         IpcMsg::NavReload => {
+                            dropdown_extra = 0;
+                            let g = data.read().unwrap();
+                            let ch = chrome_height(&g, find_bar_open);
+                            layout_views(&window, &chrome_webview, &tabs, active_tab_id, ch, 0);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                 let _ = t.webview.evaluate_script("location.reload()");
                             }
@@ -1102,6 +1107,10 @@ fn main() {
                             }
                         }
                         IpcMsg::FocusTab => {
+                            dropdown_extra = 0;
+                            let g = data.read().unwrap();
+                            let ch = chrome_height(&g, find_bar_open);
+                            layout_views(&window, &chrome_webview, &tabs, active_tab_id, ch, 0);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                 let _ = t.webview.focus();
                             }
@@ -1577,6 +1586,10 @@ fn main() {
                                 let _ = chrome_webview.evaluate_script("window.openFindBar && window.openFindBar()");
                             }
                             "reload" => {
+                                dropdown_extra = 0;
+                                let g = data.read().unwrap();
+                                let ch = chrome_height(&g, find_bar_open);
+                                layout_views(&window, &chrome_webview, &tabs, active_tab_id, ch, 0);
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                     let _ = t.webview.evaluate_script("location.reload()");
                                 }

@@ -2192,6 +2192,20 @@
         omnibox.select();
         setTimeout(() => { omnibox.focus(); omnibox.select(); }, 15);
     };
+    window.closeAllPopups = function() {
+        closeOmniDropdown();
+        closeSettingsDropdown();
+        const om = document.getElementById('bm-overflow-menu');
+        if (om && om.classList.contains('visible')) om.classList.remove('visible');
+        const cm = document.getElementById('bm-ctx-menu');
+        if (cm && cm.classList.contains('visible')) cm.classList.remove('visible');
+        sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+    };
+    window.addEventListener('blur', () => {
+        if (!document.getElementById('pm-prompt-backdrop').classList.contains('visible')) {
+            window.closeAllPopups();
+        }
+    });
     window.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey) return;
         if (document.getElementById('pm-prompt-backdrop').classList.contains('visible')) return;
