@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PacBrowse</title>
+<style>
+    :root {
+        --bg-page: #090d16;
+        --bg-sidebar: #0d1322;
+        --bg-card: #111827;
+        --accent: #ffd700;
+        --accent-2: #60a5fa;
+    }
+    html[data-theme="cyber"] {
+        --bg-page: #090517;
+        --bg-sidebar: #100924;
+        --bg-card: #150c30;
+        --accent: #f472b6;
+        --accent-2: #22d3ee;
+    }
+    html[data-theme="emerald"] {
+        --bg-page: #040c08;
+        --bg-sidebar: #071710;
+        --bg-card: #0b2117;
+        --accent: #34d399;
+        --accent-2: #a3e635;
+    }
+    html[data-theme="crimson"] {
+        --bg-page: #100508;
+        --bg-sidebar: #18080e;
+        --bg-card: #210b13;
+        --accent: #fb7185;
+        --accent-2: #fbbf24;
+    }
+    html[data-theme="midnight"] {
+        --bg-page: #09090b;
+        --bg-sidebar: #111115;
+        --bg-card: #18181d;
+        --accent: #38bdf8;
+        --accent-2: #cbd5e1;
+    }
+    html[data-mode="light"] {
+        --bg-page: #fefce8;
+        --bg-sidebar: #fef3c7;
+        --bg-card: #fffbeb;
+        --accent: #d97706;
+    }
+    html[data-mode="light"][data-theme="cyber"] {
+        --bg-page: #faf5ff;
+        --bg-sidebar: #f3e8ff;
+        --bg-card: #fdf4ff;
+        --accent: #db2777;
+    }
+    html[data-mode="light"][data-theme="emerald"] {
+        --bg-page: #ecfdf5;
+        --bg-sidebar: #d1fae5;
+        --bg-card: #f0fdf4;
+        --accent: #059669;
+    }
+    html[data-mode="light"][data-theme="crimson"] {
+        --bg-page: #fff1f2;
+        --bg-sidebar: #ffe4e6;
+        --bg-card: #fff5f5;
+        --accent: #e11d48;
+    }
+    html[data-mode="light"][data-theme="midnight"] {
+        --bg-page: #f0f9ff;
+        --bg-sidebar: #e0f2fe;
+        --bg-card: #f8fafc;
+        --accent: #0284c7;
+    }
+    html[data-mode="light"] body,
+    html[data-mode="light"] h1,
+    html[data-mode="light"] .card-title,
+    html[data-mode="light"] .row-label,
+    html[data-mode="light"] .nav-item {
+        color: #0f172a;
+    }
+    html[data-mode="light"] .subtitle,
+    html[data-mode="light"] .row-desc {
+        color: #475569;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+        background: rgba(148, 163, 184, 0.28);
+        border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+    body {
+        min-height: 100vh;
+        background: var(--bg-page);
+        color: #e2e8f0;
+        font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+        display: flex;
+    }
+    .sidebar {
+        width: 230px;
+        background: var(--bg-sidebar);
+        border-right: 1px solid rgba(148, 163, 184, 0.14);
+        padding: 22px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+    .side-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 4px 10px 18px;
+        font-size: 18px;
+        font-weight: 800;
+        color: var(--accent);
+    }
+    .nav-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        color: #94a3b8;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+        border: none;
+        background: transparent;
+        text-align: left;
+        transition: all 0.15s;
+    }
+    .nav-item:hover {
+        background: rgba(59, 130, 246, 0.12);
+        color: #f8fafc;
+    }
+    .nav-item.active {
+        background: rgba(37, 99, 235, 0.25);
+        color: #60a5fa;
+        border: 1px solid rgba(96, 165, 250, 0.3);
+    }
+    .main {
+        flex: 1;
+        padding: 30px 38px;
+        max-width: 860px;
+    }
+    h1 {
+        font-size: 24px;
+        font-weight: 800;
+        margin-bottom: 6px;
+        color: #f8fafc;
+    }
+    .subtitle {
+        font-size: 13.5px;
+        color: #94a3b8;
+        margin-bottom: 24px;
+    }
+    .card {
+        background: var(--bg-card);
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        border-radius: 14px;
+        padding: 18px 20px;
+        margin-bottom: 16px;
+    }
+    .card-title {
+        font-size: 15px;
+        font-weight: 700;
+        color: #f1f5f9;
+        margin-bottom: 12px;
+    }
+    .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 0;
+        border-top: 1px solid rgba(148, 163, 184, 0.1);
+        gap: 16px;
+    }
+    .row:first-of-type { border-top: none; padding-top: 0; }
+    .row-label { font-size: 14px; font-weight: 600; color: #e2e8f0; }
+    .row-desc { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .switch {
+        position: relative;
+        width: 44px;
+        height: 24px;
+        flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+        position: absolute;
+        inset: 0;
+        background: #334155;
+        border-radius: 999px;
+        cursor: pointer;
+        transition: 0.2s;
+    }
+    .slider:before {
+        content: "";
+        position: absolute;
+        height: 18px;
+        width: 18px;
+        left: 3px;
+        bottom: 3px;
+        background: #fff;
+        border-radius: 50%;
+        transition: 0.2s;
+    }
+    input:checked + .slider { background: #10b981; }
+    input:checked + .slider:before { transform: translateX(20px); }
+
+    select, input[type="text"], textarea {
+        background: #090d16;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        color: #f1f5f9;
+        border-radius: 8px;
+        padding: 8px 12px;
+        font-size: 13px;
+        outline: none;
+    }
+    select:focus, input[type="text"]:focus, textarea:focus {
+        border-color: #60a5fa;
+    }
+    .btn {
+        background: #2563eb;
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        padding: 8px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .btn:hover { background: #3b82f6; }
+    .btn-danger { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.35); }
+    .list-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.7);
+        border: 1px solid rgba(148, 163, 184, 0.12);
+        margin-bottom: 8px;
+        gap: 12px;
+    }
+    .list-link {
+        color: #93c5fd;
+        font-weight: 600;
+        font-size: 13.5px;
+        cursor: pointer;
+        text-decoration: none;
+        word-break: break-all;
+    }
+    .list-link:hover { text-decoration: underline; }
+    .list-meta { font-size: 11.5px; color: #64748b; margin-top: 2px; word-break: break-all; }
+    .toolbar-row {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+    }
+    .stat-badge {
+        display: inline-block;
+        background: rgba(16, 185, 129, 0.15);
+        color: #6ee7b7;
+        border: 1px solid rgba(16, 185, 129, 0.35);
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 700;
+    }
+</style>
+</head>
+<body>
+    <aside class="sidebar">
+        <div class="side-brand">
+            <svg width="24" height="24" viewBox="0 0 38 38" fill="none">
+                <circle cx="19" cy="19" r="17" fill="#FFD700"/>
+                <path d="M19 19 L36 10 L36 28 Z" fill="#0D1322"/>
+            </svg>
+            PacBrowse
+        </div>
+        <button class="nav-item" data-page="settings">⚙ Settings & AdBlock</button>
+        <button class="nav-item" data-page="bookmarks">★ Bookmarks</button>
+        <button class="nav-item" data-page="history">🕒 History</button>
+        <button class="nav-item" data-page="downloads">⬇ Downloads</button>
+        <button class="nav-item" data-page="newtab">🎮 Pac-Man Home</button>
+    </aside>
+
+    <main class="main" id="content"></main>
+
+<script>
+    const PAGE = /*PAGE_NAME_JSON*/"settings";
+    const DATA = /*BROWSER_DATA_JSON*/{};
+    const DETECTED_BROWSERS = /*DETECTED_BROWSERS_JSON*/[];
+    function resolveColorMode(mode) {
+        if (mode === 'system') {
+            return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        return mode === 'light' ? 'light' : 'dark';
+    }
+    window.__applyTheme = (t) => {
+        const theme = (t && t.theme_accent) || 'arcade';
+        const mode = (t && t.theme_mode) || 'dark';
+        document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
+        const sel = document.getElementById('set-theme');
+        if (sel) sel.value = theme;
+        const mSel = document.getElementById('set-mode');
+        if (mSel) mSel.value = mode;
+        const crt = document.getElementById('set-crt');
+        if (crt && t && t.crt_enabled !== undefined) crt.checked = t.crt_enabled !== false;
+    };
+    window.__applyTheme(DATA.settings || {});
+
+    function sendIpc(msg) {
+        window.ipc.postMessage(JSON.stringify(msg));
+    }
+
+    document.querySelectorAll('.nav-item').forEach(btn => {
+        const p = btn.getAttribute('data-page');
+        if (p === PAGE) btn.classList.add('active');
+        btn.addEventListener('click', () => {
+            sendIpc({ type: 'navigate', url: `pacbrowse://${p}` });
+        });
+    });
+
+    const content = document.getElementById('content');
+
+    function esc(s) {
+        return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    if (PAGE === 'settings') {
+        const s = DATA.settings || {};
+        const wl = Array.isArray(s.whitelisted_domains) ? s.whitelisted_domains : [];
+        const rules = Array.isArray(s.custom_block_rules) ? s.custom_block_rules : [];
+        content.innerHTML = `
+            <h1>Settings & AdBlock</h1>
+            <p class="subtitle">Customize PacBrowse, search engine, and your built-in AdBlocker.</p>
+
+            <div class="card">
+                <div class="card-title">Built-in AdBlock <span class="stat-badge">${DATA.total_ads_blocked || 0} total blocked</span></div>
+                <div class="row">
+                    <div>
+                        <div class="row-label">Enable AdBlock</div>
+                        <div class="row-desc">Blocks ads, trackers, telemetry, and aggressive ad scripts at the network level.</div>
+                    </div>
+                    <label class="switch"><input type="checkbox" id="set-adblock" ${s.adblock_enabled ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+                <div class="row">
+                    <div>
+                        <div class="row-label">Cosmetic Filtering</div>
+                        <div class="row-desc">Hide leftover empty ad containers on web pages.</div>
+                    </div>
+                    <label class="switch"><input type="checkbox" id="set-cosmetic" ${s.cosmetic_filtering ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+                <div class="row">
+                    <div>
+                        <div class="row-label">Block Ad Popups</div>
+                        <div class="row-desc">Prevent intrusive popup windows from opening automatically.</div>
+                    </div>
+                    <label class="switch"><input type="checkbox" id="set-popups" ${s.block_popups ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">General & Appearance</div>
+                <div class="row">
+                    <div>
+                        <div class="row-label">Color Mode</div>
+                        <div class="row-desc">Choose Dark, Light, or follow your Windows system theme.</div>
+                    </div>
+                    <select id="set-mode">
+                        <option value="dark" ${(s.theme_mode || 'dark') === 'dark' ? 'selected' : ''}>Dark</option>
+                        <option value="light" ${s.theme_mode === 'light' ? 'selected' : ''}>Light</option>
+                        <option value="system" ${s.theme_mode === 'system' ? 'selected' : ''}>System</option>
+                    </select>
+                </div>
+                <div class="row">
+                    <div>
+                        <div class="row-label">App Theme</div>
+                        <div class="row-desc">Customize the color palette across the browser chrome and internal pages.</div>
+                    </div>
+                    <select id="set-theme">
+                        <option value="arcade" ${(s.theme_accent || 'arcade') === 'arcade' ? 'selected' : ''}>Classic Arcade</option>
+                        <option value="cyber" ${s.theme_accent === 'cyber' ? 'selected' : ''}>Cyber Neon</option>
+                        <option value="emerald" ${s.theme_accent === 'emerald' ? 'selected' : ''}>Retro Matrix</option>
+                        <option value="crimson" ${s.theme_accent === 'crimson' ? 'selected' : ''}>Ghost Crimson</option>
+                        <option value="midnight" ${s.theme_accent === 'midnight' ? 'selected' : ''}>Stealth Slate</option>
+                    </select>
+                </div>
+                <div class="row">
+                    <div>
+                        <div class="row-label">CRT Scanlines</div>
+                        <div class="row-desc">Enable retro arcade scanlines over the Pac-Man game screen.</div>
+                    </div>
+                    <label class="switch"><input type="checkbox" id="set-crt" ${s.crt_enabled !== false ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+                <div class="row">
+                    <div>
+                        <div class="row-label">Default Search Engine</div>
+                        <div class="row-desc">Used by the address bar and New Tab search.</div>
+                    </div>
+                    <select id="set-engine">
+                        <option value="google" ${s.search_engine === 'google' ? 'selected' : ''}>Google</option>
+                        <option value="duckduckgo" ${s.search_engine === 'duckduckgo' ? 'selected' : ''}>DuckDuckGo</option>
+                        <option value="bing" ${s.search_engine === 'bing' ? 'selected' : ''}>Bing</option>
+                        <option value="brave" ${s.search_engine === 'brave' ? 'selected' : ''}>Brave Search</option>
+                    </select>
+                </div>
+                <div class="row">
+                    <div>
+                        <div class="row-label">Show Bookmarks Bar</div>
+                        <div class="row-desc">Display your favorite sites directly below the address bar.</div>
+                    </div>
+                    <label class="switch"><input type="checkbox" id="set-bmbar" ${s.show_bookmarks_bar ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+                <div class="row">
+                    <div style="flex:1">
+                        <div class="row-label">Global Leaderboard Server URL</div>
+                        <div class="row-desc">Optional Cloudflare Worker URL for the worldwide Pac-Man leaderboard.</div>
+                    </div>
+                    <input type="text" id="set-lb-endpoint" value="${esc(s.leaderboard_endpoint || '')}" placeholder="https://pacbrowse-lb.your-name.workers.dev" style="width:270px">
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Arcade Profile & Save Backup</div>
+                <div class="row">
+                    <div>
+                        <div class="row-label">Arcade Tag: <span style="color:var(--accent)">${esc((DATA.pacman && DATA.pacman.username) || 'Guest')}</span></div>
+                        <div class="row-desc">Player ID: ${esc((DATA.pacman && DATA.pacman.player_id) || '')} • High Score: ${(DATA.pacman && DATA.pacman.high_score) || 0}</div>
+                    </div>
+                    <div style="display:flex;gap:8px">
+                        <button class="btn" id="settings-customize-pac" style="background:#7c3aed">🎨 Customize Pac</button>
+                        <button class="btn" id="settings-export-save">💾 Save</button>
+                        <button class="btn" id="settings-import-btn" style="background:#334155">📂 Load</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Whitelisted Domains (AdBlock Paused)</div>
+                <div class="toolbar-row">
+                    <input type="text" id="wl-input" placeholder="e.g. example.com" style="flex:1">
+                    <button class="btn" id="wl-add">Add Domain</button>
+                </div>
+                <div id="wl-list"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Custom Block Rules</div>
+                <p class="row-desc" style="margin-bottom:10px">One domain or URL pattern per line.</p>
+                <textarea id="custom-rules" rows="4" style="width:100%;margin-bottom:10px">${esc(rules.join('\n'))}</textarea>
+                <button class="btn" id="save-rules">Save Custom Rules</button>
+            </div>
+        `;
+
+        const sendSettings = () => {
+            const theme = document.getElementById('set-theme').value;
+            const mode = document.getElementById('set-mode').value;
+            document.documentElement.setAttribute('data-theme', theme);
+            document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
+            sendIpc({
+                type: 'update_settings',
+                adblock_enabled: document.getElementById('set-adblock').checked,
+                cosmetic_filtering: document.getElementById('set-cosmetic').checked,
+                block_popups: document.getElementById('set-popups').checked,
+                show_bookmarks_bar: document.getElementById('set-bmbar').checked,
+                search_engine: document.getElementById('set-engine').value,
+                leaderboard_endpoint: document.getElementById('set-lb-endpoint').value.trim(),
+                theme_accent: theme,
+                theme_mode: mode,
+                crt_enabled: document.getElementById('set-crt').checked,
+            });
+        };
+        ['set-adblock', 'set-cosmetic', 'set-popups', 'set-bmbar', 'set-engine', 'set-lb-endpoint', 'set-theme', 'set-mode', 'set-crt'].forEach(id => {
+            document.getElementById(id).addEventListener('change', sendSettings);
+        });
+
+        window.__onSaveStatus = (msg) => alert(msg);
+        document.getElementById('settings-customize-pac').addEventListener('click', () => {
+            sendIpc({ type: 'navigate', url: 'pacbrowse://newtab?customize=pac' });
+        });
+        document.getElementById('settings-export-save').addEventListener('click', () => sendIpc({ type: 'save_to_documents' }));
+        document.getElementById('settings-import-btn').addEventListener('click', () => sendIpc({ type: 'load_from_documents' }));
+
+        const wlList = document.getElementById('wl-list');
+        if (wl.length === 0) {
+            wlList.innerHTML = '<div class="row-desc">No whitelisted domains.</div>';
+        } else {
+            wl.forEach(d => {
+                const div = document.createElement('div');
+                div.className = 'list-item';
+                div.innerHTML = `<span>${esc(d)}</span><button class="btn btn-danger">Remove</button>`;
+                div.querySelector('button').addEventListener('click', () => {
+                    sendIpc({ type: 'whitelist_remove', domain: d });
+                });
+                wlList.appendChild(div);
+            });
+        }
+        document.getElementById('wl-add').addEventListener('click', () => {
+            const val = document.getElementById('wl-input').value.trim();
+            if (val) sendIpc({ type: 'whitelist_add', domain: val });
+        });
+        document.getElementById('save-rules').addEventListener('click', () => {
+            const lines = document.getElementById('custom-rules').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+            sendIpc({ type: 'save_custom_rules', rules: lines });
+        });
+    } else if (PAGE === 'bookmarks') {
+        const bms = DATA.bookmarks || [];
+        content.innerHTML = `
+            <h1>Bookmarks</h1>
+            <p class="subtitle">Manage your saved sites and quick links.</p>
+            <div class="toolbar-row">
+                <input type="text" id="bm-title" placeholder="Title" style="flex:1">
+                <input type="text" id="bm-url" placeholder="https://..." style="flex:2">
+                <button class="btn" id="bm-add">Add Bookmark</button>
+            </div>
+            <div class="card" id="bm-import-card">
+                <div class="card-title">Import Bookmarks from Installed Browsers</div>
+                <div id="bm-browsers-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px"></div>
+                <div style="display:flex;align-items:center;gap:12px">
+                    <button class="btn" id="bm-import-btn">📥 Import Selected</button>
+                    <span id="bm-import-status" style="font-size:12.5px;color:#6ee7b7"></span>
+                </div>
+            </div>
+            <div id="bm-list"></div>
+        `;
+        const bListEl = document.getElementById('bm-browsers-list');
+        if (!Array.isArray(DETECTED_BROWSERS) || DETECTED_BROWSERS.length === 0) {
+            bListEl.innerHTML = '<div class="row-desc">No compatible browser bookmark stores detected on this PC.</div>';
+            document.getElementById('bm-import-btn').disabled = true;
+        } else {
+            DETECTED_BROWSERS.forEach(b => {
+                const label = document.createElement('label');
+                label.className = 'list-item';
+                label.style.cursor = 'pointer';
+                label.innerHTML = `
+                    <div style="display:flex;align-items:center;gap:10px">
+                        <input type="checkbox" class="bm-browser-cb" value="${esc(b.id)}" ${b.count > 0 ? 'checked' : ''}>
+                        <span style="font-weight:600">${esc(b.name)}</span>
+                    </div>
+                    <span class="list-meta">${b.count} bookmarks</span>
+                `;
+                bListEl.appendChild(label);
+            });
+        }
+        window.__onImportResult = (added) => {
+            const st = document.getElementById('bm-import-status');
+            if (st) st.textContent = added > 0 ? `Imported ${added} new bookmarks!` : 'All selected bookmarks are already in PacBrowse.';
+            if (added > 0) setTimeout(() => location.reload(), 650);
+        };
+        document.getElementById('bm-import-btn').addEventListener('click', () => {
+            const ids = Array.from(document.querySelectorAll('.bm-browser-cb:checked')).map(c => c.value);
+            if (ids.length === 0) return;
+            sendIpc({ type: 'import_browser_bookmarks', browser_ids: ids });
+        });
+        const list = document.getElementById('bm-list');
+        let bmDragId = null;
+        bms.forEach(b => {
+            const div = document.createElement('div');
+            div.className = 'list-item';
+            div.draggable = true;
+            const folderBadge = b.folder
+                ? `<span class="badge" style="cursor:pointer;margin-right:6px" title="Click to change or clear folder">📁 ${esc(b.folder)}</span>`
+                : `<button class="btn" style="padding:4px 9px;font-size:11.5px;background:#1e293b;margin-right:6px" title="Assign to a folder">📁 +</button>`;
+            div.innerHTML = `
+                <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">
+                    <span style="cursor:grab;color:#64748b;font-size:14px" title="Drag to reorder or drop onto another bookmark to group">⋮⋮</span>
+                    <div style="min-width:0;flex:1">
+                        <a class="list-link">${esc(b.title)}</a>
+                        <div class="list-meta" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b.url)}</div>
+                    </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+                    ${folderBadge}
+                    <button class="btn btn-danger bm-del">Delete</button>
+                </div>
+            `;
+            div.querySelector('a').addEventListener('click', () => sendIpc({ type: 'navigate', url: b.url }));
+            div.querySelector('.bm-del').addEventListener('click', () => sendIpc({ type: 'delete_bookmark', id: b.id }));
+            const folderEl = div.querySelector('.badge, button[title="Assign to a folder"]');
+            if (folderEl) {
+                folderEl.addEventListener('click', () => {
+                    const next = prompt('Folder name (leave blank to remove from folder):', b.folder || '');
+                    if (next === null) return;
+                    sendIpc({ type: 'set_bookmark_folder', id: b.id, folder: next.trim() || null });
+                });
+            }
+            div.addEventListener('dragstart', (e) => {
+                bmDragId = b.id;
+                div.style.opacity = '0.45';
+                e.dataTransfer.effectAllowed = 'move';
+            });
+            div.addEventListener('dragend', () => {
+                bmDragId = null;
+                div.style.opacity = '1';
+                list.querySelectorAll('.list-item').forEach(el => { el.style.borderColor = ''; });
+            });
+            div.addEventListener('dragover', (e) => {
+                if (!bmDragId || bmDragId === b.id) return;
+                e.preventDefault();
+                div.style.borderColor = 'var(--accent)';
+            });
+            div.addEventListener('dragleave', () => { div.style.borderColor = ''; });
+            div.addEventListener('drop', (e) => {
+                e.preventDefault();
+                div.style.borderColor = '';
+                if (!bmDragId || bmDragId === b.id) return;
+                const rect = div.getBoundingClientRect();
+                const rel = (e.clientY - rect.top) / Math.max(1, rect.height);
+                if (rel > 0.3 && rel < 0.7) {
+                    const fname = b.folder || prompt('Create folder name:', 'New Folder');
+                    if (!fname || !fname.trim()) return;
+                    sendIpc({ type: 'move_bookmark', source_id: bmDragId, target_id: b.id, mode: 'group', folder_name: fname.trim() });
+                } else {
+                    sendIpc({ type: 'move_bookmark', source_id: bmDragId, target_id: b.id, mode: rel >= 0.7 ? 'after' : 'before' });
+                }
+            });
+            list.appendChild(div);
+        });
+        document.getElementById('bm-add').addEventListener('click', () => {
+            const title = document.getElementById('bm-title').value.trim();
+            const url = document.getElementById('bm-url').value.trim();
+            if (url) sendIpc({ type: 'add_bookmark', title: title || url, url });
+        });
+    } else if (PAGE === 'history') {
+        const hist = DATA.history || [];
+        content.innerHTML = `
+            <h1>History</h1>
+            <p class="subtitle">Recently visited pages.</p>
+            <div class="toolbar-row">
+                <input type="text" id="hist-filter" placeholder="Search history..." style="flex:1">
+                <button class="btn btn-danger" id="hist-clear">Clear History</button>
+            </div>
+            <div id="hist-list"></div>
+        `;
+        const list = document.getElementById('hist-list');
+        const render = (q = '') => {
+            list.innerHTML = '';
+            const ql = q.toLowerCase();
+            const items = hist.filter(h => !ql || h.title.toLowerCase().includes(ql) || h.url.toLowerCase().includes(ql));
+            if (items.length === 0) {
+                list.innerHTML = '<div class="row-desc">No history entries found.</div>';
+                return;
+            }
+            items.slice(0, 150).forEach(h => {
+                const div = document.createElement('div');
+                div.className = 'list-item';
+                div.innerHTML = `
+                    <div>
+                        <a class="list-link">${esc(h.title)}</a>
+                        <div class="list-meta">${esc(h.url)}</div>
+                    </div>
+                    <span class="list-meta">${new Date(h.visited_at).toLocaleString()}</span>
+                `;
+                div.querySelector('a').addEventListener('click', () => sendIpc({ type: 'navigate', url: h.url }));
+                list.appendChild(div);
+            });
+        };
+        render();
+        document.getElementById('hist-filter').addEventListener('input', (e) => render(e.target.value));
+        document.getElementById('hist-clear').addEventListener('click', () => sendIpc({ type: 'clear_history' }));
+    } else if (PAGE === 'downloads') {
+        const dls = DATA.downloads || [];
+        content.innerHTML = `
+            <h1>Downloads</h1>
+            <p class="subtitle">Files downloaded during your browsing sessions.</p>
+            <div class="toolbar-row">
+                <button class="btn btn-danger" id="dl-clear">Clear List</button>
+            </div>
+            <div id="dl-list"></div>
+        `;
+        const list = document.getElementById('dl-list');
+        if (dls.length === 0) {
+            list.innerHTML = '<div class="row-desc">No downloads yet.</div>';
+        } else {
+            dls.forEach(d => {
+                const div = document.createElement('div');
+                div.className = 'list-item';
+                div.innerHTML = `
+                    <div>
+                        <div class="row-label">${esc(d.filename)}</div>
+                        <div class="list-meta">${esc(d.path)}</div>
+                    </div>
+                    <span class="stat-badge">${esc(d.status)}</span>
+                `;
+                list.appendChild(div);
+            });
+        }
+        document.getElementById('dl-clear').addEventListener('click', () => sendIpc({ type: 'clear_downloads' }));
+    }
+</script>
+</body>
+</html>

@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PacBrowse — Fast Native Browser with Built-In Pac-Man &amp; Ghost-Shield AdBlock</title>
+<link rel="icon" type="image/png" href="icon.png">
+<style>
+  :root {
+    --bg: #070b14;
+    --bg-card: #0d1424;
+    --border: rgba(255, 215, 0, 0.22);
+    --gold: #ffd700;
+    --cyan: #38bdf8;
+    --pink: #fb7185;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: radial-gradient(circle at 50% 0%, #131f3a 0%, var(--bg) 60%);
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(255,255,255,0.015) 0px,
+      rgba(255,255,255,0.015) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+    z-index: 999;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 20px 64px; }
+  nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 0 36px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-weight: 800;
+    font-size: 1.25rem;
+    letter-spacing: 0.03em;
+    color: var(--gold);
+    text-decoration: none;
+  }
+  .brand img { width: 34px; height: 34px; border-radius: 8px; }
+  .nav-links { display: flex; gap: 18px; align-items: center; }
+  .nav-links a {
+    color: var(--muted);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 0.95rem;
+    transition: color 0.15s;
+  }
+  .nav-links a:hover { color: var(--gold); }
+
+  .hero {
+    text-align: center;
+    padding: 28px 16px 36px;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255, 215, 0, 0.1);
+    border: 1px solid rgba(255, 215, 0, 0.35);
+    color: var(--gold);
+    padding: 5px 14px;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    margin-bottom: 18px;
+  }
+  h1 {
+    font-size: clamp(2.2rem, 5vw, 3.6rem);
+    font-weight: 900;
+    line-height: 1.1;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #ffffff 20%, var(--gold) 70%, var(--cyan) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .subtitle {
+    max-width: 680px;
+    margin: 0 auto 28px;
+    color: var(--muted);
+    font-size: 1.12rem;
+  }
+
+  .arcade-strip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin: 18px auto 30px;
+    height: 28px;
+  }
+  .pac {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: conic-gradient(transparent 35deg, var(--gold) 35deg 325deg, transparent 325deg);
+    animation: chomp 0.4s infinite alternate;
+  }
+  @keyframes chomp {
+    from { background: conic-gradient(transparent 35deg, var(--gold) 35deg 325deg, transparent 325deg); }
+    to   { background: conic-gradient(transparent 5deg,  var(--gold) 5deg  355deg, transparent 355deg); }
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #fde68a;
+    opacity: 0.75;
+  }
+  .dot.power {
+    width: 12px;
+    height: 12px;
+    background: var(--cyan);
+    box-shadow: 0 0 10px var(--cyan);
+  }
+
+  .install-card {
+    background: linear-gradient(180deg, rgba(16, 26, 46, 0.95), rgba(10, 16, 30, 0.98));
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 26px;
+    max-width: 820px;
+    margin: 0 auto 44px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.55), 0 0 40px rgba(255,215,0,0.06);
+  }
+  .os-tabs {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+  .os-tab {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: var(--muted);
+    padding: 9px 18px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 0.95rem;
+    transition: all 0.15s;
+  }
+  .os-tab.active {
+    background: rgba(255, 215, 0, 0.14);
+    border-color: var(--gold);
+    color: var(--gold);
+  }
+  .os-panel { display: none; text-align: left; }
+  .os-panel.active { display: block; }
+
+  .cta-row {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    background: var(--gold);
+    color: #070b14;
+    padding: 12px 22px;
+    border-radius: 10px;
+    font-weight: 800;
+    text-decoration: none;
+    font-size: 0.98rem;
+    box-shadow: 0 6px 20px rgba(255,215,0,0.28);
+    transition: transform 0.12s;
+  }
+  .btn-primary:hover { transform: translateY(-1px); }
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: var(--cyan);
+    padding: 12px 18px;
+    border-radius: 10px;
+    font-weight: 700;
+    text-decoration: none;
+    font-size: 0.95rem;
+  }
+
+  .cmd-label {
+    font-size: 0.84rem;
+    color: var(--muted);
+    font-weight: 600;
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .cmd-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: #04070e;
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.88rem;
+    color: #e2e8f0;
+    overflow-x: auto;
+  }
+  .cmd-box code { white-space: nowrap; }
+  .copy-btn {
+    background: rgba(255,215,0,0.15);
+    border: 1px solid rgba(255,215,0,0.4);
+    color: var(--gold);
+    padding: 6px 12px;
+    border-radius: 7px;
+    font-weight: 700;
+    font-size: 0.8rem;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .copy-btn:hover { background: rgba(255,215,0,0.25); }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 18px;
+    margin-bottom: 44px;
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 14px;
+    padding: 20px;
+  }
+  .card-icon { font-size: 1.5rem; margin-bottom: 10px; }
+  .card h3 { color: #fff; font-size: 1.06rem; margin-bottom: 6px; }
+  .card p { color: var(--muted); font-size: 0.92rem; }
+
+  .shortcuts {
+    background: var(--bg-card);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 14px;
+    padding: 22px;
+  }
+  .shortcuts h2 { font-size: 1.2rem; color: var(--gold); margin-bottom: 14px; }
+  .sc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px 18px;
+    font-size: 0.9rem;
+  }
+  .sc-item { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); }
+  kbd {
+    background: #04070e;
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 5px;
+    padding: 1px 7px;
+    font-family: ui-monospace, monospace;
+    font-size: 0.82rem;
+    color: #fff;
+  }
+  footer {
+    text-align: center;
+    margin-top: 44px;
+    color: var(--muted);
+    font-size: 0.88rem;
+  }
+  footer a { color: var(--cyan); text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="#">
+      <img src="icon.png" alt="PacBrowse">
+      <span>PacBrowse</span>
+    </a>
+    <div class="nav-links">
+      <a href="https://github.com/sageajnz-create/PacBrowse/releases/latest">Releases</a>
+      <a href="https://github.com/sageajnz-create/PacBrowse">GitHub</a>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <div class="badge">Rust Native &bull; Windows &amp; Linux / Bazzite</div>
+    <h1>Browse Fast. Block Ads.<br>Play Pac-Man Anywhere.</h1>
+    <p class="subtitle">
+      A lightweight native web browser built in Rust with WebView2 on Windows and Wayland/X11 WebKit2GTK on Linux — featuring Ghost-Shield AdBlock and a full old-school Pac-Man arcade on every New Tab &amp; Offline page.
+    </p>
+
+    <div class="arcade-strip" aria-hidden="true">
+      <div class="pac"></div>
+      <div class="dot"></div>
+      <div class="dot"></div>
+      <div class="dot power"></div>
+      <div class="dot"></div>
+      <div class="dot"></div>
+    </div>
+
+    <div class="install-card">
+      <div class="os-tabs">
+        <button class="os-tab active" data-os="linux">Linux / Bazzite (x86_64)</button>
+        <button class="os-tab" data-os="windows">Windows 10 / 11 (x64)</button>
+      </div>
+
+      <div class="os-panel active" id="panel-linux">
+        <div class="cta-row">
+          <a class="btn-primary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowseSetup-linux-x86_64">
+            Download PacBrowseSetup (Linux)
+          </a>
+          <a class="btn-secondary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-linux-x86_64.tar.gz">
+            Portable .tar.gz
+          </a>
+        </div>
+        <div class="cmd-label">One-Step Terminal Install (Bazzite / Fedora / Ubuntu)</div>
+        <div class="cmd-box">
+          <code id="cmd-linux">curl -fsSL https://raw.githubusercontent.com/sageajnz-create/PacBrowse/main/install.sh | bash</code>
+          <button class="copy-btn" data-copy="cmd-linux">Copy</button>
+        </div>
+      </div>
+
+      <div class="os-panel" id="panel-windows">
+        <div class="cta-row">
+          <a class="btn-primary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowseSetup.exe">
+            Download PacBrowseSetup.exe
+          </a>
+          <a class="btn-secondary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest">
+            All Release Assets
+          </a>
+        </div>
+        <div class="cmd-label">One-Step PowerShell Install (Windows)</div>
+        <div class="cmd-box">
+          <code id="cmd-win">irm https://raw.githubusercontent.com/sageajnz-create/PacBrowse/main/install.ps1 | iex</code>
+          <button class="copy-btn" data-copy="cmd-win">Copy</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card">
+      <div class="card-icon">🕹️</div>
+      <h3>Built-In Pac-Man Arcade</h3>
+      <p>Play right on <code>pacbrowse://newtab</code> or automatically when offline, complete with Web Audio synth sound effects, custom Pac styles, and a global leaderboard.</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">🛡️</div>
+      <h3>Ghost-Shield AdBlock</h3>
+      <p>One-click network-level and cosmetic ad blocking with live counter, YouTube in-page &amp; video ad skipping, popup blocking, and per-domain whitelists.</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">⚡</div>
+      <h3>Native Rust Performance</h3>
+      <p>Built on <code>tao</code> + <code>wry</code> with Edge WebView2 on Windows and native Wayland/X11 GTK3 + WebKit2GTK 4.1 on Linux and Bazzite.</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">🔖</div>
+      <h3>Easy Migration &amp; Saves</h3>
+      <p>GUI setup imports bookmarks from Chrome, Edge, Brave, or Vivaldi (including Flatpak browsers) and supports portable <code>.pacbrowse</code> save files.</p>
+    </div>
+  </section>
+
+  <section class="shortcuts">
+    <h2>Keyboard Shortcuts</h2>
+    <div class="sc-grid">
+      <div class="sc-item"><span>New Tab</span><span><kbd>Ctrl</kbd>+<kbd>T</kbd></span></div>
+      <div class="sc-item"><span>Close Tab</span><span><kbd>Ctrl</kbd>+<kbd>W</kbd></span></div>
+      <div class="sc-item"><span>Reopen Closed Tab</span><span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd></span></div>
+      <div class="sc-item"><span>Focus / Unfocus Address Bar</span><span><kbd>Esc</kbd> / <kbd>Ctrl</kbd>+<kbd>L</kbd></span></div>
+      <div class="sc-item"><span>Bookmark Page</span><span><kbd>Ctrl</kbd>+<kbd>D</kbd></span></div>
+      <div class="sc-item"><span>Find in Page</span><span><kbd>Ctrl</kbd>+<kbd>F</kbd></span></div>
+      <div class="sc-item"><span>History / Downloads</span><span><kbd>Ctrl</kbd>+<kbd>H</kbd> / <kbd>Ctrl</kbd>+<kbd>J</kbd></span></div>
+      <div class="sc-item"><span>Switch Tabs</span><span><kbd>Ctrl</kbd>+<kbd>←</kbd> / <kbd>→</kbd></span></div>
+    </div>
+  </section>
+
+  <footer>
+    <p>Open Source on <a href="https://github.com/sageajnz-create/PacBrowse">GitHub</a> &bull; Built with Rust</p>
+  </footer>
+</div>
+
+<script>
+  const tabs = document.querySelectorAll('.os-tab');
+  const panels = {
+    linux: document.getElementById('panel-linux'),
+    windows: document.getElementById('panel-windows'),
+  };
+  function selectOs(os) {
+    tabs.forEach(t => t.classList.toggle('active', t.dataset.os === os));
+    Object.entries(panels).forEach(([k, el]) => el.classList.toggle('active', k === os));
+  }
+  tabs.forEach(t => t.addEventListener('click', () => selectOs(t.dataset.os)));
+  if (navigator.userAgent.includes('Windows')) selectOs('windows');
+
+  document.querySelectorAll('.copy-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const text = document.getElementById(btn.dataset.copy).textContent;
+      await navigator.clipboard.writeText(text);
+      const old = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = old; }, 1400);
+    });
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>No Internet — PacBrowse</title>
+<style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background:
+            radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.25) 0%, rgba(5, 7, 14, 0.9) 70%),
+            url("/*ARCADE_BG_DATA_URI*/") center / cover no-repeat fixed #05070e;
+        color: #f1f5f9;
+        font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+        display: flex;
+        flex-direction: column;
+    }
+    .offline-topbar {
+        height: 54px;
+        padding: 0 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        background: rgba(15, 23, 42, 0.88);
+        backdrop-filter: blur(12px);
+        border-bottom: 1.5px solid rgba(248, 113, 113, 0.4);
+        flex-shrink: 0;
+        z-index: 20;
+    }
+    .offline-left { display: flex; align-items: center; gap: 12px; }
+    .offline-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(248, 113, 113, 0.16);
+        border: 1px solid rgba(248, 113, 113, 0.4);
+        color: #fca5a5;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        font-weight: 700;
+    }
+    .retry-btn {
+        background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        padding: 6px 14px;
+        font-size: 12.5px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+    .retry-btn:hover { background: linear-gradient(135deg, #60a5fa, #2563eb); }
+    .topbar-hud { display: flex; align-items: center; gap: 16px; }
+    .topbar-controls { display: flex; align-items: center; gap: 6px; }
+    .stage-container {
+        position: relative;
+        flex: 1;
+        width: 100%;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    /*PACMAN_CSS*/
+</style>
+</head>
+<body class="game-active">
+    <div class="offline-topbar">
+        <div class="offline-left">
+            <span class="offline-badge">No Internet Connection</span>
+            <button class="retry-btn" id="retry-btn" type="button">↻ Retry</button>
+            <div class="topbar-hud">
+                <div class="hud-stat"><span class="hud-label">Score</span><span class="hud-value" id="pac-score">0</span></div>
+                <div class="hud-stat"><span class="hud-label">High</span><span class="hud-value" id="pac-high">0</span></div>
+                <div class="hud-stat"><span class="hud-label">Lvl</span><span class="hud-value" id="pac-level">1</span></div>
+                <div class="hud-stat"><span class="hud-label">Lives</span><div class="hud-lives" id="pac-lives"></div></div>
+            </div>
+        </div>
+        <div class="topbar-controls">
+            <button class="arcade-btn" id="pac-btn-pause" type="button">⏸ Pause</button>
+            <button class="arcade-btn" id="pac-btn-restart" type="button">↻ Restart</button>
+            <button class="arcade-btn active" id="pac-btn-mute" type="button">🔊 Sound</button>
+            <button class="arcade-btn active" id="pac-btn-crt" type="button">📺 CRT</button>
+            <button class="arcade-btn" id="pac-btn-turbo" type="button">⚡ Turbo</button>
+        </div>
+    </div>
+
+    <div class="stage-container">
+        <div class="pacman-stage-wrap crt" id="pacman-stage" tabindex="0">
+            <div class="pacman-canvas-frame" id="pacman-frame">
+                <canvas id="pacman-canvas"></canvas>
+                <div class="pacman-overlay" id="pacman-overlay">
+                    <div class="overlay-title" id="pacman-overlay-title">PAC-MAN</div>
+                    <div class="overlay-sub" id="pacman-overlay-sub">Click anywhere or press any Arrow Key to start!</div>
+                    <form class="pause-search-form" id="pause-search-form">
+                        <input id="pause-search-input" type="text" placeholder="Search Google or open URL in new tab..." autocomplete="off" />
+                        <button class="pause-search-btn" type="submit">Open Tab</button>
+                    </form>
+                    <div class="overlay-actions">
+                        <button class="overlay-btn" id="pacman-start-btn" type="button">Click to Play</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="floating-dpad" aria-label="Directional controls">
+        <button class="dpad-btn" data-dir="left" type="button" title="Left">◀</button>
+        <button class="dpad-btn" data-dir="up" type="button" title="Up">▲</button>
+        <button class="dpad-btn" data-dir="down" type="button" title="Down">▼</button>
+        <button class="dpad-btn" data-dir="right" type="button" title="Right">▶</button>
+    </div>
+
+<script>
+    window.__PACBROWSE_HIGH_SCORE = /*HIGH_SCORE*/0;
+    const retryUrl = /*RETRY_URL_JSON*/"https://www.google.com";
+    document.getElementById('retry-btn').addEventListener('click', () => {
+        window.ipc.postMessage(JSON.stringify({ type: 'navigate', url: retryUrl }));
+    });
+    const pauseSearchForm = document.getElementById('pause-search-form');
+    if (pauseSearchForm) {
+        pauseSearchForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const inp = document.getElementById('pause-search-input');
+            const q = inp.value.trim();
+            if (!q) return;
+            window.ipc.postMessage(JSON.stringify({ type: 'new_tab', url: q }));
+            inp.value = '';
+            inp.blur();
+        });
+    }
+</script>
+<script>/*PACMAN_JS*/</script>
+</body>
+</html>

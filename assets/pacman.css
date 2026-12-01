@@ -1,0 +1,287 @@
+/* Full-Viewport Responsive Pac-Man Stage */
+.pacman-stage-wrap {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    cursor: pointer;
+    outline: none;
+}
+
+.pacman-canvas-frame {
+    position: relative;
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1.5px solid rgba(59, 130, 246, 0.35);
+    box-shadow:
+        0 20px 60px rgba(0, 0, 0, 0.65),
+        0 0 42px rgba(37, 99, 235, 0.2);
+    background: #040710;
+    transition: border-color 0.2s, box-shadow 0.2s, opacity 0.25s;
+}
+
+body:not(.game-active).has-landing .pacman-canvas-frame {
+    opacity: 0.95;
+    border-color: rgba(59, 130, 246, 0.28);
+}
+
+.pacman-stage-wrap:focus .pacman-canvas-frame,
+body.game-active .pacman-canvas-frame {
+    opacity: 1;
+    border-color: rgba(59, 130, 246, 0.55);
+    box-shadow:
+        0 24px 72px rgba(0, 0, 0, 0.75),
+        0 0 48px rgba(37, 99, 235, 0.28);
+}
+
+.pacman-stage-wrap.crt .pacman-canvas-frame::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        repeating-linear-gradient(
+            to bottom,
+            rgba(0, 0, 0, 0.32) 0px,
+            rgba(0, 0, 0, 0.32) 2px,
+            rgba(255, 255, 255, 0.035) 2px,
+            rgba(255, 255, 255, 0.035) 4px
+        );
+    box-shadow: inset 0 0 36px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    z-index: 4;
+}
+
+#pacman-canvas {
+    display: block;
+}
+
+/* Overlays (Paused / Game Over) */
+.pacman-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(4, 6, 13, 0.74);
+    backdrop-filter: blur(6px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    text-align: center;
+    padding: 20px;
+    transition: opacity 0.18s ease;
+    z-index: 4;
+}
+
+.pacman-overlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.overlay-title {
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-size: clamp(24px, 3.2vw, 38px);
+    font-weight: 900;
+    color: #ffd700;
+    text-shadow: 0 0 22px rgba(255, 215, 0, 0.6);
+    letter-spacing: 3px;
+}
+
+.overlay-sub {
+    font-size: 14px;
+    color: #cbd5e1;
+    max-width: 340px;
+    line-height: 1.45;
+}
+
+.overlay-btn {
+    margin-top: 4px;
+    background: linear-gradient(135deg, #ffd700 0%, #f59e0b 100%);
+    color: #070a13;
+    border: none;
+    border-radius: 999px;
+    padding: 10px 28px;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    cursor: pointer;
+    box-shadow: 0 6px 22px rgba(255, 215, 0, 0.4);
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.overlay-btn:hover {
+    transform: translateY(-1px) scale(1.04);
+    box-shadow: 0 8px 28px rgba(255, 215, 0, 0.6);
+}
+
+.pause-search-form {
+    display: none;
+    align-items: center;
+    width: min(360px, 90%);
+    background: rgba(15, 23, 42, 0.92);
+    border: 1.5px solid rgba(96, 165, 250, 0.4);
+    border-radius: 999px;
+    padding: 4px 6px 4px 14px;
+    gap: 8px;
+    margin-top: 4px;
+}
+.pause-search-form.visible {
+    display: flex;
+}
+.pause-search-form:focus-within {
+    border-color: #ffd700;
+    box-shadow: 0 0 18px rgba(255, 215, 0, 0.22);
+}
+.pause-search-form input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #f8fafc;
+    font-size: 13px;
+}
+.pause-search-form input::placeholder { color: #64748b; }
+.pause-search-btn {
+    background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+    color: #fff;
+    border: none;
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.pause-search-btn:hover {
+    background: linear-gradient(135deg, #60a5fa, #2563eb);
+}
+.overlay-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+}
+.overlay-btn-secondary {
+    display: none;
+    background: rgba(30, 41, 59, 0.9);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 999px;
+    padding: 10px 20px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+.overlay-btn-secondary.visible { display: inline-flex; }
+.overlay-btn-secondary:hover {
+    background: rgba(51, 65, 85, 0.95);
+    color: #fff;
+}
+.kbd-selected {
+    outline: 2.5px solid #ffd700;
+    outline-offset: 3px;
+    box-shadow: 0 0 22px rgba(255, 215, 0, 0.55);
+}
+
+/* Compact HUD Controls */
+.hud-stat {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+}
+
+.hud-label {
+    font-size: 10px;
+    color: #7c8db5;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.hud-value {
+    font-size: 15px;
+    font-weight: 800;
+    color: #ffd700;
+    text-shadow: 0 0 10px rgba(255, 215, 0, 0.35);
+}
+
+.hud-lives {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.arcade-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(30, 41, 59, 0.85);
+    color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 8px;
+    padding: 5px 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}
+
+.arcade-btn:hover {
+    background: rgba(51, 65, 85, 0.95);
+    border-color: rgba(255, 215, 0, 0.55);
+    color: #fff;
+}
+
+.arcade-btn:active { transform: scale(0.96); }
+
+.arcade-btn.active {
+    border-color: rgba(255, 215, 0, 0.65);
+    color: #ffd700;
+    background: rgba(255, 215, 0, 0.1);
+}
+
+/* Floating mini D-Pad in bottom-right during active play */
+.floating-dpad {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    display: none;
+    align-items: center;
+    gap: 4px;
+    background: rgba(9, 14, 28, 0.78);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(96, 165, 250, 0.28);
+    border-radius: 12px;
+    padding: 5px;
+    z-index: 15;
+    opacity: 0.65;
+    transition: opacity 0.15s;
+}
+
+.floating-dpad:hover { opacity: 1; }
+body.game-active .floating-dpad { display: flex; }
+
+.dpad-btn {
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(30, 41, 59, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 7px;
+    color: #cbd5e1;
+    font-size: 11px;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+}
+
+.dpad-btn:hover {
+    background: #2563eb;
+    color: #fff;
+    border-color: #60a5fa;
+}

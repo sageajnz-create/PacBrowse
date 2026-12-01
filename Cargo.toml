@@ -1,0 +1,51 @@
+[package]
+name = "pacbrowse"
+version = "0.1.0"
+edition = "2024"
+default-run = "pacbrowse"
+description = "Blazingly fast cross-platform web browser with built-in old-school Pac-Man and AdBlock"
+
+[[bin]]
+name = "pacbrowse"
+path = "src/main.rs"
+
+[[bin]]
+name = "pacbrowse-setup"
+path = "src/bin/installer.rs"
+
+[dependencies]
+tao = "0.38"
+wry = "0.58"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+url = "2"
+chrono = { version = "0.4", features = ["serde"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+rfd = "0.15"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+gdk = "0.19"
+gio = "0.22"
+glib = "0.22"
+webkit2gtk = "3.0"
+webkit2gtk-sys = "3.0"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "0.62"
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

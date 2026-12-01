@@ -1,0 +1,1552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>New Tab — PacBrowse</title>
+<style>
+    :root {
+        --accent: #ffd700;
+        --accent-2: #60a5fa;
+        --border-subtle: rgba(96, 165, 250, 0.28);
+        --hub-bg: rgba(8, 12, 26, 0.72);
+        --topbar-bg: rgba(8, 12, 24, 0.9);
+        --bg-overlay-top: rgba(5, 8, 20, 0.48);
+        --bg-overlay-bot: rgba(5, 7, 14, 0.86);
+        --bg-base: #05070e;
+    }
+    html[data-theme="cyber"] {
+        --accent: #f472b6;
+        --accent-2: #22d3ee;
+        --border-subtle: rgba(244, 114, 182, 0.36);
+        --hub-bg: rgba(16, 9, 38, 0.78);
+        --topbar-bg: rgba(12, 7, 30, 0.92);
+        --bg-overlay-top: rgba(28, 10, 62, 0.62);
+        --bg-overlay-bot: rgba(10, 4, 24, 0.92);
+        --bg-base: #0a0418;
+    }
+    html[data-theme="emerald"] {
+        --accent: #34d399;
+        --accent-2: #a3e635;
+        --border-subtle: rgba(52, 211, 153, 0.34);
+        --hub-bg: rgba(7, 23, 16, 0.78);
+        --topbar-bg: rgba(5, 17, 12, 0.92);
+        --bg-overlay-top: rgba(6, 38, 24, 0.62);
+        --bg-overlay-bot: rgba(3, 14, 9, 0.92);
+        --bg-base: #030e09;
+    }
+    html[data-theme="crimson"] {
+        --accent: #fb7185;
+        --accent-2: #fbbf24;
+        --border-subtle: rgba(251, 113, 133, 0.36);
+        --hub-bg: rgba(27, 9, 16, 0.78);
+        --topbar-bg: rgba(18, 6, 11, 0.92);
+        --bg-overlay-top: rgba(48, 10, 22, 0.64);
+        --bg-overlay-bot: rgba(16, 4, 8, 0.92);
+        --bg-base: #100408;
+    }
+    html[data-theme="midnight"] {
+        --accent: #38bdf8;
+        --accent-2: #cbd5e1;
+        --border-subtle: rgba(56, 189, 248, 0.34);
+        --hub-bg: rgba(17, 17, 21, 0.8);
+        --topbar-bg: rgba(12, 12, 16, 0.92);
+        --bg-overlay-top: rgba(18, 20, 28, 0.62);
+        --bg-overlay-bot: rgba(8, 9, 12, 0.92);
+        --bg-base: #08090c;
+    }
+    html[data-mode="light"] {
+        --accent: #d97706;
+        --accent-2: #2563eb;
+        --border-subtle: rgba(217, 119, 6, 0.34);
+        --hub-bg: rgba(255, 251, 235, 0.86);
+        --topbar-bg: rgba(254, 249, 195, 0.92);
+        --bg-overlay-top: rgba(254, 243, 199, 0.72);
+        --bg-overlay-bot: rgba(255, 251, 235, 0.88);
+        --bg-base: #fef3c7;
+    }
+    html[data-mode="light"][data-theme="cyber"] {
+        --accent: #db2777;
+        --accent-2: #0891b2;
+        --border-subtle: rgba(219, 39, 119, 0.34);
+        --hub-bg: rgba(253, 244, 255, 0.86);
+        --topbar-bg: rgba(243, 232, 255, 0.92);
+        --bg-overlay-top: rgba(243, 232, 255, 0.72);
+        --bg-overlay-bot: rgba(253, 242, 248, 0.88);
+        --bg-base: #f3e8ff;
+    }
+    html[data-mode="light"][data-theme="emerald"] {
+        --accent: #059669;
+        --accent-2: #65a30d;
+        --border-subtle: rgba(5, 150, 105, 0.34);
+        --hub-bg: rgba(240, 253, 244, 0.86);
+        --topbar-bg: rgba(209, 250, 229, 0.92);
+        --bg-overlay-top: rgba(209, 250, 229, 0.72);
+        --bg-overlay-bot: rgba(236, 253, 245, 0.88);
+        --bg-base: #d1fae5;
+    }
+    html[data-mode="light"][data-theme="crimson"] {
+        --accent: #e11d48;
+        --accent-2: #d97706;
+        --border-subtle: rgba(225, 29, 72, 0.34);
+        --hub-bg: rgba(255, 245, 245, 0.86);
+        --topbar-bg: rgba(255, 228, 230, 0.92);
+        --bg-overlay-top: rgba(255, 228, 230, 0.72);
+        --bg-overlay-bot: rgba(255, 241, 242, 0.88);
+        --bg-base: #ffe4e6;
+    }
+    html[data-mode="light"][data-theme="midnight"] {
+        --accent: #0284c7;
+        --accent-2: #475569;
+        --border-subtle: rgba(2, 132, 199, 0.34);
+        --hub-bg: rgba(248, 250, 252, 0.86);
+        --topbar-bg: rgba(224, 242, 254, 0.92);
+        --bg-overlay-top: rgba(224, 242, 254, 0.72);
+        --bg-overlay-bot: rgba(240, 249, 255, 0.88);
+        --bg-base: #e0f2fe;
+    }
+    html[data-mode="light"] body { color: #0f172a; }
+    html[data-mode="light"] .search-box { background: #ffffff; }
+    html[data-mode="light"] .search-input { color: #0f172a; }
+    html[data-mode="light"] .quick-tile { background: rgba(255, 255, 255, 0.85); color: #0f172a; border-color: rgba(100, 116, 139, 0.3); }
+    html[data-mode="light"] .scoreboard-card { background: rgba(255, 255, 255, 0.78); color: #0f172a; }
+    html[data-mode="light"] .lb-row { background: rgba(241, 245, 249, 0.9); color: #0f172a; }
+    html.no-crt .pacman-stage-wrap.crt .pacman-canvas-frame::after { display: none !important; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background:
+            linear-gradient(180deg, var(--bg-overlay-top) 0%, var(--bg-overlay-bot) 100%),
+            url("/*ARCADE_BG_DATA_URI*/") center / cover no-repeat fixed var(--bg-base);
+        color: #f1f5f9;
+        font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    body.has-landing {
+        display: flex;
+        flex-direction: column;
+    }
+
+    /* Compact Top Bar shown during active Pac-Man play */
+    .active-topbar {
+        height: 0;
+        opacity: 0;
+        overflow: hidden;
+        padding: 0 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        background: var(--topbar-bg);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--border-subtle);
+        transition: height 0.2s ease, opacity 0.2s ease;
+        flex-shrink: 0;
+        z-index: 20;
+    }
+    body.game-active .active-topbar {
+        height: 52px;
+        opacity: 1;
+    }
+    .topbar-hud {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+    }
+    .topbar-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    /* Full-Viewport Stage Container */
+    .stage-container {
+        position: relative;
+        flex: 1;
+        width: 100%;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    /* Floating Google Search Hub (Chrome-like New Tab Overlay over living Pac-Man background) */
+    .landing-hub {
+        position: absolute;
+        top: 10%;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(640px, calc(100% - 32px));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        padding: 20px 24px;
+        border-radius: 22px;
+        background: var(--hub-bg);
+        backdrop-filter: blur(16px);
+        border: 1px solid var(--border-subtle);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 40px rgba(37, 99, 235, 0.14);
+        z-index: 10;
+        transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    body.game-active .landing-hub {
+        opacity: 0;
+        pointer-events: none;
+        transform: translateX(-50%) translateY(-16px) scale(0.97);
+    }
+
+    .brand-header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+    .brand-logo {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        box-shadow: 0 0 18px rgba(255, 215, 0, 0.3), 0 0 10px rgba(59, 130, 246, 0.35);
+    }
+    .brand-title {
+        font-size: 28px;
+        font-weight: 800;
+        letter-spacing: -0.5px;
+        background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+    .search-wrap {
+        position: relative;
+        width: 100%;
+    }
+    .search-suggestions {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        right: 0;
+        background: rgba(11, 16, 32, 0.96);
+        backdrop-filter: blur(14px);
+        border: 1px solid rgba(96, 165, 250, 0.35);
+        border-radius: 14px;
+        padding: 6px;
+        display: none;
+        flex-direction: column;
+        gap: 2px;
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
+        z-index: 30;
+    }
+    .search-suggestions.visible { display: flex; }
+    .sugg-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 12px;
+        border-radius: 9px;
+        cursor: pointer;
+        font-size: 13px;
+        color: #e2e8f0;
+    }
+    .sugg-item:hover, .sugg-item.selected {
+        background: rgba(37, 99, 235, 0.28);
+        color: #fff;
+    }
+    .sugg-left { display: flex; align-items: center; gap: 9px; overflow: hidden; }
+    .sugg-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .sugg-url { font-size: 11px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
+    .search-box {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        background: rgba(13, 19, 36, 0.9);
+        border: 1.5px solid rgba(96, 165, 250, 0.42);
+        border-radius: 999px;
+        padding: 5px 7px 5px 16px;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+        transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .search-box:focus-within {
+        border-color: var(--accent);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 24px var(--border-subtle);
+    }
+    .search-icon {
+        width: 18px;
+        height: 18px;
+        color: var(--accent-2);
+        flex-shrink: 0;
+        margin-right: 10px;
+    }
+    .search-input {
+        flex: 1;
+        background: transparent;
+        border: none;
+        outline: none;
+        color: #f8fafc;
+        font-size: 15px;
+    }
+    .search-input::placeholder { color: #64748b; }
+    .search-submit {
+        background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+        color: #fff;
+        border: none;
+        border-radius: 999px;
+        padding: 8px 20px;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: transform 0.12s, background 0.15s;
+    }
+    .search-submit:hover {
+        background: linear-gradient(135deg, #60a5fa, #2563eb);
+        transform: scale(1.03);
+    }
+
+    .quick-links {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+    }
+    .quick-tile {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid rgba(148, 163, 184, 0.24);
+        border-radius: 9px;
+        padding: 6px 12px;
+        color: #e2e8f0;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s;
+    }
+    .quick-tile:hover {
+        background: rgba(37, 99, 235, 0.3);
+        border-color: rgba(96, 165, 250, 0.55);
+    }
+    .quick-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+    }
+
+    .play-prompt-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid var(--border-subtle);
+        color: var(--accent);
+        border-radius: 999px;
+        padding: 7px 18px;
+        font-size: 12.5px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.15s;
+    }
+    .play-prompt-btn:hover {
+        background: linear-gradient(135deg, #ffd700, #f59e0b);
+        color: #070a13;
+        transform: translateY(-1px);
+        box-shadow: 0 6px 20px rgba(255, 215, 0, 0.35);
+    }
+
+    /* Pretty Arcade Scoreboard / Leaderboard */
+    .scoreboard-card {
+        width: 100%;
+        background: rgba(11, 16, 32, 0.72);
+        border: 1px solid rgba(96, 165, 250, 0.22);
+        border-radius: 14px;
+        padding: 12px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .scoreboard-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+    .scoreboard-title {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        color: #ffd700;
+    }
+    .scoreboard-summary {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 11.5px;
+        color: #94a3b8;
+        font-family: 'Cascadia Mono', 'Consolas', monospace;
+    }
+    .scoreboard-summary strong { color: #e2e8f0; }
+    .lb-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+    }
+    .lb-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 5px 10px;
+        border-radius: 8px;
+        background: rgba(15, 23, 42, 0.7);
+        border: 1px solid rgba(148, 163, 184, 0.1);
+        font-family: 'Cascadia Mono', 'Consolas', monospace;
+        font-size: 12px;
+    }
+    .lb-left { display: flex; align-items: center; gap: 10px; }
+    .lb-rank {
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 800;
+        background: rgba(51, 65, 85, 0.7);
+        color: #cbd5e1;
+    }
+    .lb-rank.r1 { background: rgba(255, 215, 0, 0.22); color: #ffd700; border: 1px solid rgba(255, 215, 0, 0.45); }
+    .lb-rank.r2 { background: rgba(203, 213, 225, 0.2); color: #e2e8f0; border: 1px solid rgba(203, 213, 225, 0.4); }
+    .lb-rank.r3 { background: rgba(217, 119, 6, 0.22); color: #fbbf24; border: 1px solid rgba(217, 119, 6, 0.4); }
+    .lb-score { font-weight: 800; color: var(--accent); }
+    .pac-custom-btn {
+        border: 1px solid var(--border-subtle);
+        background: rgba(15, 23, 42, 0.85);
+        color: #f8fafc;
+        border-radius: 8px;
+        padding: 4px 10px;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: border-color 0.15s, background 0.15s, transform 0.1s;
+    }
+    .pac-custom-btn:hover {
+        border-color: var(--accent);
+        background: rgba(30, 41, 59, 0.95);
+        transform: translateY(-1px);
+    }
+    .pac-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(2, 6, 16, 0.78);
+        backdrop-filter: blur(8px);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 100;
+    }
+    .pac-modal-backdrop.open { display: flex; }
+    .pac-modal {
+        width: min(460px, calc(100% - 32px));
+        background: #0b1120;
+        border: 1px solid var(--border-subtle);
+        border-radius: 18px;
+        padding: 20px 22px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+    .pac-modal-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+    .pac-modal-title {
+        font-size: 16px;
+        font-weight: 800;
+        color: var(--accent);
+    }
+    .pac-preview-box {
+        height: 110px;
+        border-radius: 14px;
+        background: radial-gradient(circle at center, rgba(30, 41, 59, 0.7) 0%, rgba(5, 8, 17, 0.95) 100%);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .pac-opt-label {
+        font-size: 11.5px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.7px;
+        color: #94a3b8;
+        margin-bottom: 6px;
+    }
+    .pac-swatch-row, .pac-chip-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .pac-swatch {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        border: 2px solid transparent;
+        cursor: pointer;
+        transition: transform 0.12s, border-color 0.12s;
+    }
+    .pac-swatch:hover { transform: scale(1.1); }
+    .pac-swatch.active { border-color: #fff; box-shadow: 0 0 12px rgba(255, 255, 255, 0.45); }
+    .pac-chip {
+        padding: 6px 11px;
+        border-radius: 8px;
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        background: rgba(15, 23, 42, 0.8);
+        color: #cbd5e1;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.12s;
+    }
+    .pac-chip:hover { border-color: rgba(148, 163, 184, 0.45); color: #fff; }
+    .pac-chip.active {
+        border-color: var(--accent);
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+    }
+    .lb-meta { font-size: 11px; color: #64748b; }
+    .lb-empty {
+        text-align: center;
+        font-size: 12px;
+        color: #64748b;
+        padding: 6px 0;
+    }
+    .lb-tabs {
+        display: inline-flex;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.2);
+        border-radius: 8px;
+        padding: 2px;
+        gap: 2px;
+    }
+    .lb-tab {
+        border: none;
+        background: transparent;
+        color: #94a3b8;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 3px 9px;
+        border-radius: 6px;
+        cursor: pointer;
+    }
+    .lb-tab.active {
+        background: rgba(37, 99, 235, 0.35);
+        color: #fff;
+    }
+    .claim-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-top: 4px;
+        border-top: 1px solid rgba(148, 163, 184, 0.12);
+        flex-wrap: wrap;
+    }
+    .claim-form {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: 1;
+    }
+    .claim-input {
+        flex: 1;
+        min-width: 130px;
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(96, 165, 250, 0.3);
+        border-radius: 8px;
+        padding: 4px 10px;
+        color: #f8fafc;
+        font-size: 12px;
+        outline: none;
+    }
+    .claim-input:focus { border-color: #ffd700; }
+    .mini-btn {
+        background: rgba(37, 99, 235, 0.85);
+        color: #fff;
+        border: none;
+        border-radius: 7px;
+        padding: 5px 10px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+    .mini-btn:hover { background: #3b82f6; }
+    .mini-btn.ghost {
+        background: rgba(30, 41, 59, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        color: #cbd5e1;
+    }
+    .mini-btn.ghost:hover { border-color: #ffd700; color: #fff; }
+    .claimed-badge {
+        font-size: 12px;
+        font-weight: 700;
+        color: #6ee7b7;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+    }
+    .save-drawer {
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .save-drawer.visible { display: flex; }
+    .save-drawer textarea {
+        width: 100%;
+        height: 54px;
+        background: rgba(7, 11, 20, 0.9);
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        border-radius: 8px;
+        padding: 6px 8px;
+        color: #cbd5e1;
+        font-family: monospace;
+        font-size: 11px;
+        resize: none;
+        outline: none;
+    }
+
+    /*PACMAN_CSS*/
+</style>
+</head>
+<body class="has-landing">
+    <!-- Compact Top Bar during active Pac-Man play -->
+    <div class="active-topbar">
+        <div class="topbar-hud">
+            <div class="hud-stat"><span class="hud-label">Score</span><span class="hud-value" id="pac-score">0</span></div>
+            <div class="hud-stat"><span class="hud-label">High</span><span class="hud-value" id="pac-high">0</span></div>
+            <div class="hud-stat"><span class="hud-label">Lvl</span><span class="hud-value" id="pac-level">1</span></div>
+            <div class="hud-stat"><span class="hud-label">Lives</span><div class="hud-lives" id="pac-lives"></div></div>
+        </div>
+        <div class="topbar-controls">
+            <button class="arcade-btn" id="pac-btn-pause" type="button">⏸ Pause</button>
+            <button class="arcade-btn" id="pac-btn-restart" type="button">↻ Restart</button>
+            <button class="arcade-btn active" id="pac-btn-mute" type="button">🔊 Sound</button>
+            <button class="arcade-btn active" id="pac-btn-crt" type="button">📺 CRT</button>
+            <button class="arcade-btn" id="pac-btn-turbo" type="button">⚡ Turbo</button>
+        </div>
+    </div>
+
+    <!-- Full-Viewport Interactive Pac-Man Background & Stage -->
+    <div class="stage-container">
+        <div class="landing-hub" id="landing-hub">
+            <div class="brand-header">
+                <img class="brand-logo" src="/*ICON_DATA_URI*/" alt="PacBrowse" />
+                <span class="brand-title">PacBrowse</span>
+            </div>
+
+            <div class="search-wrap">
+                <form class="search-box" id="google-search-form">
+                    <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+                    </svg>
+                    <input id="google-search-input" class="search-input" type="text" placeholder="Search Google or enter a web address..." autocomplete="off" />
+                    <button class="search-submit" type="submit">Search</button>
+                </form>
+                <div class="search-suggestions" id="nt-suggestions"></div>
+            </div>
+
+            <div class="quick-links" id="quick-links"></div>
+
+            <button class="play-prompt-btn" id="launch-pacman-btn" type="button">
+                <span>▶ Click Background or Press Arrow Keys to Play Pac-Man</span>
+            </button>
+
+            <div class="scoreboard-card" id="scoreboard-card">
+                <div class="scoreboard-head">
+                    <div style="display:flex;align-items:center;gap:10px">
+                        <div class="scoreboard-title">🏆 Scoreboard</div>
+                        <div class="lb-tabs">
+                            <button class="lb-tab active" id="tab-lb-local" type="button">🏠 Local</button>
+                            <button class="lb-tab" id="tab-lb-global" type="button">🌍 Global</button>
+                        </div>
+                    </div>
+                    <div class="scoreboard-summary" id="scoreboard-summary"></div>
+                </div>
+                <div class="lb-list" id="lb-list"></div>
+                <div class="claim-bar">
+                    <div id="claim-area" style="flex:1;display:flex;align-items:center;gap:6px"></div>
+                    <button class="pac-custom-btn" id="open-pac-customizer" type="button">
+                        <span id="btn-pac-preview-icon"></span>
+                        <span>Customize Pac</span>
+                    </button>
+                </div>
+                <div id="save-status" style="font-size:11px;color:#6ee7b7;display:none"></div>
+            </div>
+        </div>
+
+        <div class="pacman-stage-wrap crt" id="pacman-stage" tabindex="0">
+            <div class="pacman-canvas-frame" id="pacman-frame">
+                <canvas id="pacman-canvas"></canvas>
+                <div class="pacman-overlay hidden" id="pacman-overlay">
+                    <div class="overlay-title" id="pacman-overlay-title">PAC-MAN</div>
+                    <div class="overlay-sub" id="pacman-overlay-sub">Click here or press any Arrow Key to start!</div>
+                    <form class="pause-search-form" id="pause-search-form">
+                        <input id="pause-search-input" type="text" placeholder="Search Google or open URL in new tab..." autocomplete="off" />
+                        <button class="pause-search-btn" type="submit">Open Tab</button>
+                    </form>
+                    <div class="overlay-actions">
+                        <button class="overlay-btn" id="pacman-start-btn" type="button">Click to Play</button>
+                        <button class="overlay-btn-secondary" id="pac-btn-exit" type="button">Exit Game</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating Mini D-Pad during active play -->
+    <div class="floating-dpad" aria-label="Directional controls">
+        <button class="dpad-btn" data-dir="left" type="button" title="Left">◀</button>
+        <button class="dpad-btn" data-dir="up" type="button" title="Up">▲</button>
+        <button class="dpad-btn" data-dir="down" type="button" title="Down">▼</button>
+        <button class="dpad-btn" data-dir="right" type="button" title="Right">▶</button>
+    </div>
+
+    <!-- Customize Your Pac Modal -->
+    <div class="pac-modal-backdrop" id="pac-modal-backdrop">
+        <div class="pac-modal" role="dialog" aria-label="Customize Your Pac">
+            <div class="pac-modal-head">
+                <div class="pac-modal-title">🎨 Customize Your Pac</div>
+                <button class="mini-btn" id="pac-modal-close" type="button">Done</button>
+            </div>
+            <div class="pac-preview-box">
+                <canvas id="pac-preview-canvas" width="220" height="96"></canvas>
+            </div>
+            <div>
+                <div class="pac-opt-label">Pac Color</div>
+                <div class="pac-swatch-row" id="pac-color-row">
+                    <button type="button" class="pac-swatch" data-color="#ffd700" style="background:#ffd700" title="Classic Gold"></button>
+                    <button type="button" class="pac-swatch" data-color="#22d3ee" style="background:#22d3ee" title="Cyber Cyan"></button>
+                    <button type="button" class="pac-swatch" data-color="#f472b6" style="background:#f472b6" title="Berry Pink"></button>
+                    <button type="button" class="pac-swatch" data-color="#a3e635" style="background:#a3e635" title="Toxic Lime"></button>
+                    <button type="button" class="pac-swatch" data-color="#fb7185" style="background:#fb7185" title="Ghost Crimson"></button>
+                    <button type="button" class="pac-swatch" data-color="#c084fc" style="background:#c084fc" title="Neon Violet"></button>
+                    <button type="button" class="pac-swatch" data-color="#f8fafc" style="background:#f8fafc" title="Starlight White"></button>
+                </div>
+            </div>
+            <div>
+                <div class="pac-opt-label">Accessory</div>
+                <div class="pac-chip-row" id="pac-hat-row">
+                    <button type="button" class="pac-chip" data-hat="none">Classic</button>
+                    <button type="button" class="pac-chip" data-hat="crown">👑 Crown</button>
+                    <button type="button" class="pac-chip" data-hat="shades">😎 Shades</button>
+                    <button type="button" class="pac-chip" data-hat="bow">🎀 Bow</button>
+                    <button type="button" class="pac-chip" data-hat="halo">😇 Halo</button>
+                    <button type="button" class="pac-chip" data-hat="headphones">🎧 Headphones</button>
+                </div>
+            </div>
+            <div>
+                <div class="pac-opt-label">Movement Trail</div>
+                <div class="pac-chip-row" id="pac-trail-row">
+                    <button type="button" class="pac-chip" data-trail="classic">Classic</button>
+                    <button type="button" class="pac-chip" data-trail="sparkle">✨ Sparkle</button>
+                    <button type="button" class="pac-chip" data-trail="rainbow">🌈 Rainbow</button>
+                    <button type="button" class="pac-chip" data-trail="none">None</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+    window.__PACBROWSE_HIGH_SCORE = /*HIGH_SCORE*/0;
+    let initPacStats = /*PACMAN_STATS_JSON*/{};
+    const LB_ENDPOINT = /*LEADERBOARD_ENDPOINT_JSON*/"";
+    const initTheme = /*THEME_JSON*/{};
+    window.__PACBROWSE_LB_ENDPOINT = LB_ENDPOINT;
+    window.__PACBROWSE_PLAYER = initPacStats;
+    function resolveColorMode(mode) {
+        if (mode === 'system') {
+            return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        return mode === 'light' ? 'light' : 'dark';
+    }
+    let currentThemeCfg = initTheme || {};
+    window.__applyTheme = (t) => {
+        currentThemeCfg = t || currentThemeCfg || {};
+        const theme = currentThemeCfg.theme_accent || 'arcade';
+        const mode = currentThemeCfg.theme_mode || 'dark';
+        document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
+        document.documentElement.classList.toggle('no-crt', !!(currentThemeCfg.crt_enabled === false));
+    };
+    window.__applyTheme(initTheme);
+    if (window.matchMedia) {
+        window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+            if ((currentThemeCfg.theme_mode || 'dark') === 'system') {
+                document.documentElement.setAttribute('data-mode', resolveColorMode('system'));
+            }
+        });
+    }
+    window.__focusHomeSearch = () => {
+        if (!document.body.classList.contains('game-active')) {
+            const inp = document.getElementById('google-search-input');
+            if (inp) {
+                inp.focus(); inp.select();
+                setTimeout(() => { inp.focus(); inp.select(); }, 15);
+            }
+        } else {
+            const pInp = document.getElementById('pause-search-input');
+            const ov = document.getElementById('pacman-overlay');
+            if (pInp && ov && !ov.classList.contains('hidden')) {
+                pInp.focus(); pInp.select();
+                setTimeout(() => { pInp.focus(); pInp.select(); }, 15);
+            }
+        }
+    };
+    const initBookmarks = /*BOOKMARKS_JSON*/[];
+    const initHistory = /*HISTORY_JSON*/[];
+    const initAdblock = /*ADBLOCK_JSON*/{ enabled: true, totalBlocked: 0 };
+
+    // Render Arcade Scoreboard / Leaderboard (Local + Global)
+    let activeLbTab = 'local';
+    const sumEl = document.getElementById('scoreboard-summary');
+    const listEl = document.getElementById('lb-list');
+    const claimArea = document.getElementById('claim-area');
+    const tabLocal = document.getElementById('tab-lb-local');
+    const tabGlobal = document.getElementById('tab-lb-global');
+
+    function renderPacSvg(style, size = 18) {
+        const s = style || (initPacStats && initPacStats.pac_style) || {};
+        const col = /^#[0-9a-fA-F]{3,8}$/.test(s.color || '') ? s.color : '#ffd700';
+        const hat = s.hat || 'none';
+        let acc = '';
+        if (hat === 'crown') {
+            acc = '<path d="M7 5 L9 1.5 L12 4.2 L15 1.5 L17 5 Z" fill="#fbbf24" stroke="#b45309" stroke-width="0.7"/>';
+        } else if (hat === 'shades') {
+            acc = '<line x1="6" y1="8.4" x2="11.5" y2="8.4" stroke="#0f172a" stroke-width="1.3"/><polygon points="11,6.5 21,6.5 19.6,10.2 11.8,10.2" fill="#090d16" stroke="#38bdf8" stroke-width="0.7"/><line x1="13.5" y1="7" x2="12.3" y2="9.7" stroke="rgba(255,255,255,0.75)" stroke-width="0.9"/><line x1="15.8" y1="7" x2="14.6" y2="9.7" stroke="rgba(255,255,255,0.75)" stroke-width="0.9"/>';
+        } else if (hat === 'bow') {
+            acc = '<path d="M10 4.5 L7 2.5 L7.5 6.5 Z M10 4.5 L13 2.5 L12.5 6.5 Z" fill="#f43f5e"/><circle cx="10" cy="4.5" r="1.2" fill="#fda4af"/>';
+        } else if (hat === 'halo') {
+            acc = '<ellipse cx="12" cy="2.8" rx="5.5" ry="1.6" fill="none" stroke="#fef08a" stroke-width="1.3"/>';
+        } else if (hat === 'headphones') {
+            acc = '<path d="M10 9 Q9.8 2.4 13.5 2.5" fill="none" stroke="#0f172a" stroke-width="2.6" stroke-linecap="round"/><path d="M10 9 Q9.8 2.4 13.5 2.5" fill="none" stroke="#38bdf8" stroke-width="1.3" stroke-linecap="round"/><ellipse cx="10" cy="11.5" rx="2.5" ry="3.4" fill="#0f172a" stroke="#22d3ee" stroke-width="1.1"/><ellipse cx="10" cy="11.5" rx="1.1" ry="1.6" fill="#38bdf8"/>';
+        }
+        return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="overflow:visible;display:inline-block;vertical-align:middle;flex-shrink:0"><path d="M12 12 L20.5 7.5 A9 9 0 1 0 20.5 16.5 Z" fill="${col}"/>${acc}</svg>`;
+    }
+
+    function renderClaimArea() {
+        const previewBtnIcon = document.getElementById('btn-pac-preview-icon');
+        if (previewBtnIcon) previewBtnIcon.innerHTML = renderPacSvg(initPacStats.pac_style, 15);
+        if (!claimArea) return;
+        const uname = initPacStats.username;
+        if (uname) {
+            claimArea.innerHTML = `<span class="claimed-badge" style="display:inline-flex;align-items:center;gap:6px">${renderPacSvg(initPacStats.pac_style, 16)}<span></span></span>`;
+            claimArea.querySelector('span span').textContent = uname;
+        } else {
+            claimArea.innerHTML = `
+                <form class="claim-form" id="claim-form">
+                    <input class="claim-input" id="claim-input" type="text" maxlength="20" placeholder="Claim your arcade tag (e.g. PacKing)..." />
+                    <button class="mini-btn" type="submit">Claim</button>
+                </form>
+            `;
+            document.getElementById('claim-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const val = document.getElementById('claim-input').value.trim();
+                if (val.length < 2) return;
+                if (LB_ENDPOINT) {
+                    try {
+                        const res = await fetch(`${LB_ENDPOINT}/claim`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ player_id: initPacStats.player_id, username: val }),
+                        });
+                        const json = await res.json();
+                        if (!res.ok) {
+                            alert(json.error || 'That username is already claimed!');
+                            return;
+                        }
+                    } catch (_) {}
+                }
+                window.ipc.postMessage(JSON.stringify({ type: 'claim_username', username: val }));
+            });
+        }
+    }
+
+    function renderLocalBoard() {
+        const hi = initPacStats.high_score || 0;
+        const lvl = initPacStats.best_level || 1;
+        const games = initPacStats.games_played || 0;
+        sumEl.innerHTML = `<span>Best: <strong>${hi}</strong></span><span>Lvl: <strong>${lvl}</strong></span><span>Runs: <strong>${games}</strong></span>`;
+        const lb = Array.isArray(initPacStats.leaderboard) ? initPacStats.leaderboard : [];
+        if (lb.length === 0) {
+            listEl.innerHTML = '<div class="lb-empty">No runs recorded yet — play a round to claim #1!</div>';
+            return;
+        }
+        listEl.innerHTML = '';
+        const tag = initPacStats.username ? `${initPacStats.username} • ` : '';
+        lb.slice(0, 5).forEach((entry, idx) => {
+            const row = document.createElement('div');
+            row.className = 'lb-row';
+            const rankClass = idx < 3 ? ` r${idx + 1}` : '';
+            const when = entry.achieved_at ? new Date(entry.achieved_at).toLocaleDateString() : '';
+            row.innerHTML = `
+                <div class="lb-left">
+                    <span class="lb-rank${rankClass}">#${idx + 1}</span>
+                    ${renderPacSvg(initPacStats.pac_style, 15)}
+                    <span class="lb-score">${entry.score}</span>
+                </div>
+                <div class="lb-meta">${tag}Lvl ${entry.level || 1}${when ? ' • ' + when : ''}</div>
+            `;
+            listEl.appendChild(row);
+        });
+    }
+
+    async function renderGlobalBoard() {
+        if (!LB_ENDPOINT) {
+            listEl.innerHTML = '<div class="lb-empty">Global server not set. Add your Worker URL in <strong>Settings</strong> (⚙) to enable worldwide rankings!</div>';
+            return;
+        }
+        listEl.innerHTML = '<div class="lb-empty">Loading worldwide leaderboard...</div>';
+        try {
+            let entries = null;
+            const bestLocal = Math.max(
+                initPacStats.high_score || 0,
+                ...(Array.isArray(initPacStats.leaderboard) ? initPacStats.leaderboard.map(e => e.score || 0) : [0])
+            );
+            if (initPacStats.username && initPacStats.player_id && bestLocal >= 2000) {
+                const postRes = await fetch(`${LB_ENDPOINT}/score`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        player_id: initPacStats.player_id,
+                        username: initPacStats.username,
+                        score: bestLocal,
+                        level: initPacStats.best_level || 1,
+                    }),
+                }).catch(() => null);
+                if (postRes) {
+                    const postData = await postRes.json().catch(() => null);
+                    if (postRes.ok && postData && Array.isArray(postData.leaderboard)) {
+                        entries = postData.leaderboard;
+                    } else if (!postRes.ok && postData && postData.error) {
+                        listEl.innerHTML = `<div class="lb-empty" style="color:#fca5a5">${postData.error}</div>`;
+                        return;
+                    }
+                }
+            }
+            if (!entries) {
+                const res = await fetch(`${LB_ENDPOINT}/leaderboard`);
+                const data = await res.json();
+                entries = Array.isArray(data.leaderboard) ? data.leaderboard : [];
+            }
+            if (entries.length === 0) {
+                listEl.innerHTML = '<div class="lb-empty">No global scores yet — be the first!</div>';
+                return;
+            }
+            listEl.innerHTML = '';
+            entries.slice(0, 5).forEach((entry, idx) => {
+                const row = document.createElement('div');
+                row.className = 'lb-row';
+                const rankClass = idx < 3 ? ` r${idx + 1}` : '';
+                row.innerHTML = `
+                    <div class="lb-left">
+                        <span class="lb-rank${rankClass}">#${idx + 1}</span>
+                        <span class="lb-score">${entry.score}</span>
+                        <span style="color:#e2e8f0;font-weight:600"></span>
+                    </div>
+                    <div class="lb-meta">Lvl ${entry.level || 1}</div>
+                `;
+                row.querySelector('.lb-left span:last-child').textContent = entry.username || 'Anonymous';
+                listEl.appendChild(row);
+            });
+        } catch (_) {
+            listEl.innerHTML = '<div class="lb-empty">Offline or unable to reach Global Leaderboard server.</div>';
+        }
+    }
+
+    tabLocal.addEventListener('click', () => {
+        activeLbTab = 'local';
+        tabLocal.classList.add('active');
+        tabGlobal.classList.remove('active');
+        renderLocalBoard();
+    });
+    tabGlobal.addEventListener('click', () => {
+        activeLbTab = 'global';
+        tabGlobal.classList.add('active');
+        tabLocal.classList.remove('active');
+        renderGlobalBoard();
+    });
+
+    window.__onGlobalLeaderboardUpdated = (entries) => {
+        if (activeLbTab === 'global' && Array.isArray(entries)) {
+            listEl.innerHTML = '';
+            entries.slice(0, 5).forEach((entry, idx) => {
+                const row = document.createElement('div');
+                row.className = 'lb-row';
+                const rankClass = idx < 3 ? ` r${idx + 1}` : '';
+                row.innerHTML = `
+                    <div class="lb-left">
+                        <span class="lb-rank${rankClass}">#${idx + 1}</span>
+                        <span class="lb-score">${entry.score}</span>
+                        <span style="color:#e2e8f0;font-weight:600"></span>
+                    </div>
+                    <div class="lb-meta">Lvl ${entry.level || 1}</div>
+                `;
+                row.querySelector('.lb-left span:last-child').textContent = entry.username || 'Anonymous';
+                listEl.appendChild(row);
+            });
+        }
+    };
+
+    window.__onProfileUpdated = (updatedStats) => {
+        initPacStats = updatedStats;
+        window.__PACBROWSE_PLAYER = updatedStats;
+        renderClaimArea();
+        if (activeLbTab === 'local') renderLocalBoard();
+    };
+
+    const saveStatus = document.getElementById('save-status');
+    window.__onSaveStatus = (msg) => {
+        if (!saveStatus) return;
+        saveStatus.textContent = msg;
+        saveStatus.style.display = 'block';
+        setTimeout(() => { saveStatus.style.display = 'none'; }, 4000);
+    };
+
+    renderClaimArea();
+    renderLocalBoard();
+
+    // Customize Your Pac Modal Logic & Live Animated Preview
+    const pacModal = document.getElementById('pac-modal-backdrop');
+    const pacPreviewCanvas = document.getElementById('pac-preview-canvas');
+    const pacPreviewCtx = pacPreviewCanvas.getContext('2d');
+    let previewAnimId = null;
+    let previewTick = 0;
+
+    function getCurrentPacStyle() {
+        const s = (initPacStats && initPacStats.pac_style) || {};
+        return {
+            color: s.color || '#ffd700',
+            hat: s.hat || 'none',
+            trail: s.trail || 'classic',
+        };
+    }
+
+    function syncPacModalButtons() {
+        const cur = getCurrentPacStyle();
+        document.querySelectorAll('#pac-color-row .pac-swatch').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-color').toLowerCase() === cur.color.toLowerCase());
+        });
+        document.querySelectorAll('#pac-hat-row .pac-chip').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-hat') === cur.hat);
+        });
+        document.querySelectorAll('#pac-trail-row .pac-chip').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-trail') === cur.trail);
+        });
+    }
+
+    function drawPacPreviewFrame() {
+        if (!pacModal.classList.contains('open')) {
+            previewAnimId = null;
+            return;
+        }
+        previewTick++;
+        const w = pacPreviewCanvas.width;
+        const h = pacPreviewCanvas.height;
+        pacPreviewCtx.clearRect(0, 0, w, h);
+        const cur = getCurrentPacStyle();
+
+        // Trail dots behind Pac
+        if (cur.trail !== 'none') {
+            for (let i = 1; i <= 5; i++) {
+                const tx = w * 0.5 - i * 18;
+                const ty = h * 0.52;
+                const alpha = (6 - i) / 6 * 0.55;
+                if (cur.trail === 'sparkle') {
+                    const twinkle = 0.65 + 0.35 * Math.sin(previewTick * 0.22 + i * 1.6);
+                    const sr = (9 - i * 0.8) * twinkle;
+                    const syOff = Math.sin(i * 2.3 + previewTick * 0.08) * 6;
+                    pacPreviewCtx.save();
+                    pacPreviewCtx.translate(tx, ty + syOff);
+                    pacPreviewCtx.rotate(previewTick * 0.05 + i);
+                    pacPreviewCtx.fillStyle = i % 2 === 0
+                        ? `rgba(254, 240, 138, ${Math.min(1, alpha * 1.8)})`
+                        : `rgba(125, 211, 252, ${Math.min(1, alpha * 1.8)})`;
+                    pacPreviewCtx.shadowColor = '#fef08a';
+                    pacPreviewCtx.shadowBlur = 10;
+                    pacPreviewCtx.beginPath();
+                    for (let p = 0; p < 4; p++) {
+                        const ang = (p * Math.PI) / 2;
+                        pacPreviewCtx.lineTo(Math.cos(ang) * sr, Math.sin(ang) * sr);
+                        pacPreviewCtx.lineTo(Math.cos(ang + Math.PI / 4) * (sr * 0.28), Math.sin(ang + Math.PI / 4) * (sr * 0.28));
+                    }
+                    pacPreviewCtx.closePath();
+                    pacPreviewCtx.fill();
+                    pacPreviewCtx.restore();
+                } else {
+                    let fill = cur.color;
+                    if (cur.trail === 'rainbow') {
+                        fill = `hsla(${(previewTick * 8 + i * 42) % 360}, 95%, 62%, ${alpha})`;
+                    } else {
+                        pacPreviewCtx.globalAlpha = alpha;
+                    }
+                    pacPreviewCtx.fillStyle = fill;
+                    pacPreviewCtx.beginPath();
+                    pacPreviewCtx.arc(tx, ty, 6, 0, Math.PI * 2);
+                    pacPreviewCtx.fill();
+                    pacPreviewCtx.globalAlpha = 1;
+                }
+            }
+        }
+
+        // Pellets ahead
+        for (let i = 1; i <= 3; i++) {
+            pacPreviewCtx.fillStyle = '#fde68a';
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.arc(w * 0.5 + 36 + i * 20, h * 0.52, 3, 0, Math.PI * 2);
+            pacPreviewCtx.fill();
+        }
+
+        const mouth = 0.08 + Math.abs(Math.sin(previewTick * 0.16)) * 0.55;
+        const r = 22;
+        const cx = w * 0.5;
+        const cy = h * 0.52;
+        pacPreviewCtx.save();
+        pacPreviewCtx.translate(cx, cy);
+        pacPreviewCtx.fillStyle = cur.color;
+        pacPreviewCtx.shadowColor = cur.color;
+        pacPreviewCtx.shadowBlur = 16;
+        pacPreviewCtx.beginPath();
+        pacPreviewCtx.moveTo(0, 0);
+        pacPreviewCtx.arc(0, 0, r, mouth, Math.PI * 2 - mouth);
+        pacPreviewCtx.closePath();
+        pacPreviewCtx.fill();
+        pacPreviewCtx.shadowBlur = 0;
+
+        if (cur.hat === 'crown') {
+            pacPreviewCtx.fillStyle = '#fbbf24';
+            pacPreviewCtx.strokeStyle = '#92400e';
+            pacPreviewCtx.lineWidth = 1.5;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(-12, -19); pacPreviewCtx.lineTo(-8, -32); pacPreviewCtx.lineTo(0, -23);
+            pacPreviewCtx.lineTo(8, -32); pacPreviewCtx.lineTo(12, -19); pacPreviewCtx.closePath();
+            pacPreviewCtx.fill(); pacPreviewCtx.stroke();
+        } else if (cur.hat === 'shades') {
+            pacPreviewCtx.strokeStyle = '#0f172a';
+            pacPreviewCtx.lineWidth = 3;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(-14, -10);
+            pacPreviewCtx.lineTo(-1, -10);
+            pacPreviewCtx.stroke();
+            pacPreviewCtx.fillStyle = '#090d16';
+            pacPreviewCtx.strokeStyle = '#38bdf8';
+            pacPreviewCtx.lineWidth = 1.6;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(-2, -14);
+            pacPreviewCtx.lineTo(19, -14);
+            pacPreviewCtx.lineTo(16, -5);
+            pacPreviewCtx.lineTo(0, -5);
+            pacPreviewCtx.closePath();
+            pacPreviewCtx.fill();
+            pacPreviewCtx.stroke();
+            pacPreviewCtx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+            pacPreviewCtx.lineWidth = 1.8;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(4, -12.5);
+            pacPreviewCtx.lineTo(1.5, -6.5);
+            pacPreviewCtx.moveTo(9, -12.5);
+            pacPreviewCtx.lineTo(6.5, -6.5);
+            pacPreviewCtx.stroke();
+        } else if (cur.hat === 'bow') {
+            pacPreviewCtx.fillStyle = '#f43f5e';
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(-2, -21); pacPreviewCtx.lineTo(-12, -29); pacPreviewCtx.lineTo(-10, -16); pacPreviewCtx.closePath();
+            pacPreviewCtx.moveTo(-2, -21); pacPreviewCtx.lineTo(8, -29); pacPreviewCtx.lineTo(6, -16); pacPreviewCtx.closePath();
+            pacPreviewCtx.fill();
+            pacPreviewCtx.fillStyle = '#fda4af';
+            pacPreviewCtx.beginPath(); pacPreviewCtx.arc(-2, -21, 3.5, 0, Math.PI * 2); pacPreviewCtx.fill();
+        } else if (cur.hat === 'halo') {
+            pacPreviewCtx.strokeStyle = '#fef08a';
+            pacPreviewCtx.lineWidth = 2.5;
+            pacPreviewCtx.beginPath(); pacPreviewCtx.ellipse(0, -28, 14, 4.5, 0, 0, Math.PI * 2); pacPreviewCtx.stroke();
+        } else if (cur.hat === 'headphones') {
+            const ex = -5;
+            const ey = -1;
+            pacPreviewCtx.lineCap = 'round';
+            pacPreviewCtx.strokeStyle = '#0f172a';
+            pacPreviewCtx.lineWidth = 5;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(ex, ey - 6);
+            pacPreviewCtx.quadraticCurveTo(ex - 0.5, -24, 3, -23.5);
+            pacPreviewCtx.stroke();
+            pacPreviewCtx.strokeStyle = '#38bdf8';
+            pacPreviewCtx.lineWidth = 2.4;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(ex, ey - 6);
+            pacPreviewCtx.quadraticCurveTo(ex - 0.5, -24, 3, -23.5);
+            pacPreviewCtx.stroke();
+            pacPreviewCtx.fillStyle = '#0f172a';
+            pacPreviewCtx.strokeStyle = '#22d3ee';
+            pacPreviewCtx.lineWidth = 2.2;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.ellipse(ex, ey, 6, 8, 0, 0, Math.PI * 2);
+            pacPreviewCtx.fill();
+            pacPreviewCtx.stroke();
+            pacPreviewCtx.fillStyle = '#38bdf8';
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.ellipse(ex, ey, 2.6, 4, 0, 0, Math.PI * 2);
+            pacPreviewCtx.fill();
+        }
+        pacPreviewCtx.restore();
+        previewAnimId = requestAnimationFrame(drawPacPreviewFrame);
+    }
+
+    function openPacModal() {
+        syncPacModalButtons();
+        pacModal.classList.add('open');
+        if (!previewAnimId) drawPacPreviewFrame();
+    }
+    function closePacModal() {
+        pacModal.classList.remove('open');
+    }
+    function savePacStyle(patch) {
+        const next = { ...getCurrentPacStyle(), ...patch };
+        initPacStats.pac_style = next;
+        window.__PACBROWSE_PLAYER = initPacStats;
+        syncPacModalButtons();
+        renderClaimArea();
+        if (activeLbTab === 'local') renderLocalBoard();
+        window.ipc.postMessage(JSON.stringify({
+            type: 'update_pac_style',
+            color: next.color,
+            hat: next.hat,
+            trail: next.trail,
+        }));
+    }
+
+    document.getElementById('open-pac-customizer').addEventListener('click', openPacModal);
+    document.getElementById('pac-modal-close').addEventListener('click', closePacModal);
+    pacModal.addEventListener('click', (e) => {
+        if (e.target === pacModal) closePacModal();
+    });
+    document.querySelectorAll('#pac-color-row .pac-swatch').forEach(b => {
+        b.addEventListener('click', () => savePacStyle({ color: b.getAttribute('data-color') }));
+    });
+    document.querySelectorAll('#pac-hat-row .pac-chip').forEach(b => {
+        b.addEventListener('click', () => savePacStyle({ hat: b.getAttribute('data-hat') }));
+    });
+    document.querySelectorAll('#pac-trail-row .pac-chip').forEach(b => {
+        b.addEventListener('click', () => savePacStyle({ trail: b.getAttribute('data-trail') }));
+    });
+    if (location.search.includes('customize=pac')) {
+        openPacModal();
+    }
+
+    const quickLinks = document.getElementById('quick-links');
+    const siteCounts = new Map();
+    const siteMeta = new Map();
+    (initHistory || []).forEach(h => {
+        if (!h.url || h.url.startsWith('pacbrowse://')) return;
+        try {
+            const u = new URL(h.url);
+            const key = u.hostname.replace(/^www\./, '');
+            siteCounts.set(key, (siteCounts.get(key) || 0) + 1);
+            if (!siteMeta.has(key)) siteMeta.set(key, { title: h.title || key, url: u.origin });
+        } catch (_) {}
+    });
+    const bmScored = (initBookmarks || []).map((bm, idx) => {
+        let count = 0;
+        try {
+            const key = new URL(bm.url).hostname.replace(/^www\./, '');
+            count = siteCounts.get(key) || 0;
+        } catch (_) {}
+        return { title: bm.title, url: bm.url, count, idx };
+    });
+    let topSites = [];
+    if (siteCounts.size > 0) {
+        const merged = new Map();
+        bmScored.forEach(b => { if (b.count > 0) merged.set(b.url, b); });
+        siteMeta.forEach((m, key) => {
+            if (!Array.from(merged.values()).some(x => { try { return new URL(x.url).hostname.replace(/^www\./, '') === key; } catch (_) { return false; } })) {
+                merged.set(m.url, { title: m.title, url: m.url, count: siteCounts.get(key) || 1, idx: 999 });
+            }
+        });
+        topSites = Array.from(merged.values())
+            .sort((a, b) => b.count - a.count || a.idx - b.idx)
+            .slice(0, 3);
+    }
+    if (topSites.length === 0) {
+        topSites = bmScored.slice(0, 3);
+    }
+    if (topSites.length === 0) {
+        quickLinks.style.display = 'none';
+    } else {
+        topSites.forEach(bm => {
+            const a = document.createElement('button');
+            a.type = 'button';
+            a.className = 'quick-tile';
+            a.style.maxWidth = '180px';
+            const fav = faviconUrl(bm.url);
+            const iconHtml = fav
+                ? `<img src="${fav}" width="14" height="14" style="border-radius:3px;flex-shrink:0" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'quick-dot'}))">`
+                : `<span class="quick-dot"></span>`;
+            a.innerHTML = `${iconHtml}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>`;
+            a.querySelector('span:last-child').textContent = bm.title;
+            a.title = bm.url;
+            a.addEventListener('click', () => {
+                window.ipc.postMessage(JSON.stringify({ type: 'navigate', url: bm.url }));
+            });
+            quickLinks.appendChild(a);
+        });
+    }
+
+    const ntInput = document.getElementById('google-search-input');
+    const ntSugg = document.getElementById('nt-suggestions');
+    let ntIdx = -1;
+    let ntItems = [];
+
+    function faviconUrl(rawUrl) {
+        try {
+            const u = new URL(rawUrl);
+            if (u.protocol === 'http:' || u.protocol === 'https:') {
+                return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(u.hostname)}&sz=32`;
+            }
+        } catch (_) {}
+        return null;
+    }
+
+    function displayTitle(title, url) {
+        if (title && title !== 'New Tab' && title !== 'New Tab — PacBrowse') return title;
+        try {
+            const u = new URL(url);
+            if (u.protocol === 'http:' || u.protocol === 'https:') {
+                return u.hostname.replace(/^www\./, '');
+            }
+        } catch (_) {}
+        return title || url || 'New Tab';
+    }
+
+    const POPULAR_SITES = [
+        { title: 'Google', url: 'https://www.google.com' },
+        { title: 'YouTube', url: 'https://www.youtube.com' },
+        { title: 'Wikipedia', url: 'https://en.wikipedia.org' },
+        { title: 'GitHub', url: 'https://github.com' },
+        { title: 'Reddit', url: 'https://www.reddit.com' },
+        { title: 'Twitch', url: 'https://www.twitch.tv' },
+        { title: 'Discord', url: 'https://discord.com' },
+        { title: 'Netflix', url: 'https://www.netflix.com' },
+        { title: 'Amazon', url: 'https://www.amazon.com' },
+        { title: 'Spotify', url: 'https://open.spotify.com' },
+        { title: 'Facebook', url: 'https://www.facebook.com' },
+        { title: 'TikTok', url: 'https://www.tiktok.com' },
+        { title: 'Pinterest', url: 'https://www.pinterest.com' },
+        { title: 'eBay', url: 'https://www.ebay.com' },
+        { title: 'PayPal', url: 'https://www.paypal.com' },
+        { title: 'Apple', url: 'https://www.apple.com' },
+        { title: 'Microsoft', url: 'https://www.microsoft.com' },
+        { title: 'X (Twitter)', url: 'https://x.com' },
+        { title: 'Instagram', url: 'https://www.instagram.com' },
+        { title: 'LinkedIn', url: 'https://www.linkedin.com' },
+        { title: 'Stack Overflow', url: 'https://stackoverflow.com' },
+        { title: 'ChatGPT', url: 'https://chatgpt.com' },
+        { title: 'Claude', url: 'https://claude.ai' },
+        { title: 'Gmail', url: 'https://mail.google.com' },
+        { title: 'Google Drive', url: 'https://drive.google.com' },
+        { title: 'Google Maps', url: 'https://maps.google.com' },
+        { title: 'DuckDuckGo', url: 'https://duckduckgo.com' },
+        { title: 'Steam', url: 'https://store.steampowered.com' },
+        { title: 'IMDb', url: 'https://www.imdb.com' },
+        { title: 'BBC News', url: 'https://www.bbc.com' },
+        { title: 'Figma', url: 'https://www.figma.com' },
+        { title: 'Canva', url: 'https://www.canva.com' },
+        { title: 'Notion', url: 'https://www.notion.so' },
+        { title: 'Rust', url: 'https://www.rust-lang.org' },
+    ];
+
+    function canonicalUrlKey(raw) {
+        try {
+            const u = new URL(raw);
+            return u.hostname.replace(/^www\./, '').toLowerCase() + u.pathname.replace(/\/+$/, '') + u.search;
+        } catch (_) {
+            return String(raw || '').toLowerCase().trim();
+        }
+    }
+
+    function buildSuggestions(q, remoteQueries = []) {
+        const ql = q.trim().toLowerCase();
+        if (!ql) return [];
+        const out = [];
+        const seen = new Set();
+        const addUnique = (item, key) => {
+            if (seen.has(key)) return;
+            seen.add(key);
+            out.push(item);
+        };
+        addUnique({ icon: '🔍', title: `Search Google for "${q.trim()}"`, url: q.trim() }, `q:${ql}`);
+        if (!ql.includes(' ') && ql.includes('.')) {
+            const u = ql.startsWith('http') ? q.trim() : `https://${q.trim()}`;
+            addUnique({ icon: '🌐', title: u, url: u }, canonicalUrlKey(u));
+        }
+        initBookmarks.forEach(b => {
+            if (out.length >= 6) return;
+            if (b.url.toLowerCase().includes(ql)) {
+                addUnique({ icon: '★', title: displayTitle(b.title, b.url), url: b.url }, canonicalUrlKey(b.url));
+            }
+        });
+        initHistory.forEach(h => {
+            if (out.length >= 6) return;
+            if (h.url.toLowerCase().includes(ql)) {
+                addUnique({ icon: '🕒', title: displayTitle(h.title, h.url), url: h.url }, canonicalUrlKey(h.url));
+            }
+        });
+        POPULAR_SITES.forEach(s => {
+            if (out.length >= 6) return;
+            if (s.url.toLowerCase().includes(ql)) {
+                addUnique({ icon: '🌐', title: s.title, url: s.url }, canonicalUrlKey(s.url));
+            }
+        });
+        remoteQueries.forEach(rq => {
+            if (out.length >= 7) return;
+            const rql = rq.toLowerCase().trim();
+            if (rql !== ql) {
+                addUnique({ icon: '🔍', title: rq, url: rq }, `q:${rql}`);
+            }
+        });
+        return out;
+    }
+
+    let ntFetchTimer = null;
+    function renderNtSugg(remoteQueries = []) {
+        ntItems = buildSuggestions(ntInput.value, remoteQueries);
+        ntIdx = -1;
+        ntSugg.innerHTML = '';
+        if (ntItems.length === 0) {
+            ntSugg.classList.remove('visible');
+            return;
+        }
+        ntItems.forEach((item, i) => {
+            const div = document.createElement('div');
+            div.className = 'sugg-item';
+            const fav = item.icon !== '🔍' ? faviconUrl(item.url) : null;
+            const iconHtml = fav
+                ? `<img src="${fav}" width="15" height="15" style="border-radius:3px;flex-shrink:0" onerror="this.replaceWith(document.createTextNode('${item.icon}'))">`
+                : `<span>${item.icon}</span>`;
+            div.innerHTML = `<div class="sugg-left">${iconHtml}<span class="sugg-title"></span></div><span class="sugg-url"></span>`;
+            div.querySelector('.sugg-title').textContent = item.title;
+            div.querySelector('.sugg-url').textContent = item.url !== item.title ? item.url : '';
+            div.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                window.ipc.postMessage(JSON.stringify({ type: 'navigate', url: item.url }));
+            });
+            ntSugg.appendChild(div);
+        });
+        ntSugg.classList.add('visible');
+    }
+
+    ntInput.addEventListener('input', () => {
+        renderNtSugg([]);
+        clearTimeout(ntFetchTimer);
+        const q = ntInput.value.trim();
+        if (!q || q.startsWith('http://') || q.startsWith('https://')) return;
+        ntFetchTimer = setTimeout(() => {
+            const old = document.getElementById('pac-nt-jsonp');
+            if (old) old.remove();
+            window.__pacNtCb = (data) => {
+                if (ntInput.value.trim() === q && Array.isArray(data) && Array.isArray(data[1])) {
+                    const list = data[1].map(x => Array.isArray(x) ? x[0] : x).filter(Boolean).slice(0, 4);
+                    renderNtSugg(list);
+                }
+            };
+            const s = document.createElement('script');
+            s.id = 'pac-nt-jsonp';
+            s.src = `https://suggestqueries.google.com/complete/search?client=youtube&q=${encodeURIComponent(q)}&callback=__pacNtCb`;
+            document.head.appendChild(s);
+        }, 140);
+    });
+    ntInput.addEventListener('focus', renderNtSugg);
+    document.getElementById('landing-hub').addEventListener('click', (e) => {
+        if (!e.target.closest('input, textarea, button, form')) {
+            if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+            const st = document.getElementById('pacman-stage');
+            if (st) st.focus();
+        }
+    });
+    window.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey) return;
+        if (pacModal.classList.contains('open')) {
+            closePacModal();
+            return;
+        }
+        if (document.body.classList.contains('game-active')) return;
+        e.preventDefault();
+        if (document.activeElement === ntInput) {
+            ntSugg.classList.remove('visible');
+            ntInput.blur();
+            const st = document.getElementById('pacman-stage');
+            if (st) st.focus();
+        } else {
+            ntInput.focus();
+            ntInput.select();
+        }
+    });
+    ntInput.addEventListener('blur', () => setTimeout(() => ntSugg.classList.remove('visible'), 120));
+    setTimeout(() => {
+        if (!document.body.classList.contains('game-active')) {
+            ntInput.focus();
+            ntInput.select();
+        }
+    }, 50);
+    ntInput.addEventListener('keydown', (e) => {
+        if (!ntSugg.classList.contains('visible')) return;
+        const els = ntSugg.querySelectorAll('.sugg-item');
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            ntIdx = (ntIdx + 1) % els.length;
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            ntIdx = (ntIdx - 1 + els.length) % els.length;
+        } else if (e.key === 'Enter' && ntIdx >= 0 && ntItems[ntIdx]) {
+            e.preventDefault();
+            window.ipc.postMessage(JSON.stringify({ type: 'navigate', url: ntItems[ntIdx].url }));
+            return;
+        } else {
+            return;
+        }
+        els.forEach((el, i) => el.classList.toggle('selected', i === ntIdx));
+    });
+
+    document.getElementById('google-search-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const q = ntInput.value.trim();
+        if (!q) return;
+        ntSugg.classList.remove('visible');
+        window.ipc.postMessage(JSON.stringify({ type: 'navigate', url: q }));
+    });
+    const pauseSearchForm = document.getElementById('pause-search-form');
+    if (pauseSearchForm) {
+        pauseSearchForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const inp = document.getElementById('pause-search-input');
+            const q = inp.value.trim();
+            if (!q) return;
+            window.ipc.postMessage(JSON.stringify({ type: 'new_tab', url: q }));
+            inp.value = '';
+            inp.blur();
+        });
+    }
+</script>
+<script>/*PACMAN_JS*/</script>
+</body>
+</html>

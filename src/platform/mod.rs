@@ -1,0 +1,84 @@
+#[cfg(target_os = "windows")]
+pub mod windows;
+#[cfg(target_os = "linux")]
+pub mod linux;
+
+use crate::events::UserEvent;
+use std::collections::HashSet;
+use std::sync::{Arc, RwLock};
+use tao::event_loop::EventLoopProxy;
+use wry::WebView;
+
+#[derive(Debug, Clone)]
+pub struct SharedBlockerState {
+    pub adblock_enabled: bool,
+    pub block_popups: bool,
+    pub cosmetic_filtering: bool,
+    pub whitelisted_domains: HashSet<String>,
+    pub custom_block_rules: Vec<String>,
+    pub tab_urls: std::collections::HashMap<u64, String>,
+}
+
+pub fn install_tab_hooks(
+    webview: &WebView,
+    tab_id: u64,
+    shared: Arc<RwLock<SharedBlockerState>>,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    #[cfg(target_os = "windows")]
+    windows::install_tab_hooks(webview, tab_id, shared, proxy);
+
+    #[cfg(target_os = "linux")]
+    linux::install_tab_hooks(webview, tab_id, shared, proxy);
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (webview, tab_id, shared, proxy);
+    }
+}
+
+pub fn set_zoom(webview: &WebView, zoom: f64) {
+    #[cfg(target_os = "windows")]
+    windows::set_zoom(webview, zoom);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = webview.zoom(zoom);
+    }
+}
+
+pub fn set_webview_color_scheme(webview: &WebView, mode: &str) {
+    #[cfg(target_os = "windows")]
+    windows::set_webview_color_scheme(webview, mode);
+
+    #[cfg(target_os = "linux")]
+    linux::set_webview_color_scheme(webview, mode);
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (webview, mode);
+    }
+}
+
+pub fn bring_to_front(webview: &WebView) {
+    #[cfg(target_os = "windows")]
+    windows::bring_to_front(webview);
+
+    #[cfg(target_os = "linux")]
+    linux::bring_to_front(webview);
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = webview;
+    }
+}
+
+pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState>>) {
+    #[cfg(target_os = "linux")]
+    linux::refresh_adblock(webview, shared);
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (webview, shared);
+    }
+}

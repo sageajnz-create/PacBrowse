@@ -1,0 +1,450 @@
+use std::collections::HashSet;
+use url::Url;
+
+/// Built-in high-confidence ad, tracker, and popup domains.
+const BLOCKED_DOMAINS: &[&str] = &[
+    // Google Ads & Tracking
+    "doubleclick.net",
+    "googlesyndication.com",
+    "googleadservices.com",
+    "adservice.google.com",
+    "pagead2.googlesyndication.com",
+    "tpc.googlesyndication.com",
+    "www.google-analytics.com",
+    "google-analytics.com",
+    "analytics.google.com",
+    "googletagmanager.com",
+    "googletagservices.com",
+    "ads.youtube.com",
+    "ade.googlesyndication.com",
+    "2mdn.net",
+    "s0.2mdn.net",
+    // Major Ad Networks & Exchanges
+    "adnxs.com",
+    "adsrvr.org",
+    "amazon-adsystem.com",
+    "criteo.com",
+    "criteo.net",
+    "outbrain.com",
+    "taboola.com",
+    "pubmatic.com",
+    "rubiconproject.com",
+    "openx.net",
+    "casalemedia.com",
+    "indexww.com",
+    "lijit.com",
+    "rlcdn.com",
+    "sharethrough.com",
+    "smartadserver.com",
+    "sovrn.com",
+    "spotxchange.com",
+    "teads.tv",
+    "triplelift.com",
+    "yieldmo.com",
+    "33across.com",
+    "advertising.com",
+    "adroll.com",
+    "adform.net",
+    "adtechus.com",
+    "bidswitch.net",
+    "contextweb.com",
+    "conversantmedia.com",
+    "media.net",
+    "mgid.com",
+    "revcontent.com",
+    "zergnet.com",
+    "zemanta.com",
+    "gumgum.com",
+    "kargo.com",
+    "nativo.com",
+    "undertone.com",
+    "vibrantmedia.com",
+    // Popups & Aggressive Ads
+    "popads.net",
+    "popcash.net",
+    "propellerads.com",
+    "adsterra.com",
+    "exoclick.com",
+    "juicyads.com",
+    "trafficjunky.net",
+    "hilltopads.net",
+    "clickadu.com",
+    // Social & Analytics Trackers
+    "scorecardresearch.com",
+    "quantserve.com",
+    "quantcount.com",
+    "comscore.com",
+    "chartbeat.com",
+    "hotjar.com",
+    "mouseflow.com",
+    "fullstory.com",
+    "crazyegg.com",
+    "mixpanel.com",
+    "segment.io",
+    "segment.com",
+    "amplitude.com",
+    "omtrdc.net",
+    "demdex.net",
+    "krxd.net",
+    "bluekai.com",
+    "exelator.com",
+    "eyeota.net",
+    "addthis.com",
+    "sharethis.com",
+    "ads.twitter.com",
+    "analytics.twitter.com",
+    "ads-api.twitter.com",
+    "analytics.tiktok.com",
+    "ads.tiktok.com",
+    "ads.linkedin.com",
+    "px.ads.linkedin.com",
+    "snap.licdn.com",
+    "tr.snapchat.com",
+    "sc-static.net",
+    "bat.bing.com",
+    "ad.yahoo.com",
+    "ads.yahoo.com",
+    "gemini.yahoo.com",
+    "moatads.com",
+    "doubleverify.com",
+    "iasds01.com",
+    "adsafeprotected.com",
+];
+
+/// High-confidence URL substrings for ad scripts & pixels.
+const BLOCKED_PATH_PATTERNS: &[&str] = &[
+    "/pagead/",
+    "/adserver/",
+    "/adservice/",
+    "/adsense/",
+    "/adsystem/",
+    "/ptracking",
+    "/api/stats/ads",
+    "/api/stats/atr",
+    "/youtubei/v1/player/ad_break",
+    "/get_midroll_info",
+    "&oad=",
+    "adformat=",
+    "facebook.com/tr?",
+    "connect.facebook.net/signals/",
+    "/prebid.js",
+    "/prebid.min.js",
+    "/gpt.js",
+    "/show_ads.js",
+    "/adsbygoogle.js",
+];
+
+fn regex_escape_basic(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if matches!(ch, '.' | '?' | '+' | '*' | '^' | '$' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+pub struct AdBlocker;
+
+impl AdBlocker {
+    /// Returns true if `request_url` should be blocked when `page_url` is the top-level document.
+    pub fn should_block(
+        enabled: bool,
+        request_url: &str,
+        page_url: Option<&str>,
+        whitelisted_domains: &HashSet<String>,
+        custom_rules: &[String],
+    ) -> bool {
+        if !enabled {
+            return false;
+        }
+        if request_url.starts_with("pacbrowse://")
+            || request_url.starts_with("pacbrowse-chrome://")
+            || request_url.starts_with("data:")
+            || request_url.starts_with("blob:")
+            || request_url.starts_with("about:")
+        {
+            return false;
+        }
+
+        // Check if current top-level page is whitelisted
+        if let Some(top) = page_url
+            && let Ok(parsed_top) = Url::parse(top)
+            && let Some(host) = parsed_top.host_str()
+        {
+            let host_lower = host.to_ascii_lowercase();
+            if whitelisted_domains.contains(&host_lower) {
+                return false;
+            }
+            // Also check root domain (e.g. www.example.com -> example.com)
+            for w in whitelisted_domains {
+                if host_lower == *w || host_lower.ends_with(&format!(".{w}")) {
+                    return false;
+                }
+            }
+        }
+
+        let parsed = match Url::parse(request_url) {
+            Ok(u) => u,
+            Err(_) => return false,
+        };
+
+        let host = match parsed.host_str() {
+            Some(h) => h.to_ascii_lowercase(),
+            None => return false,
+        };
+
+        if host == "pacbrowse.localhost" || host.starts_with("pacbrowse.") || host == "pacbrowse-chrome.index.html" {
+            return false;
+        }
+
+        // Never block main navigation to Google Search / YouTube / GitHub / Wikipedia directly
+        // unless it's an ad subdomain like ads.youtube.com or googleadservices.com
+        if let Some(top) = page_url
+            && top == request_url
+        {
+            return false;
+        }
+
+        // 1. Domain match (exact or subdomain)
+        for &blocked in BLOCKED_DOMAINS {
+            if host == blocked || host.ends_with(&format!(".{blocked}")) {
+                return true;
+            }
+        }
+
+        // 2. Custom user rules (simple domain or substring match)
+        let req_lower = request_url.to_ascii_lowercase();
+        for rule in custom_rules {
+            let r = rule.trim().to_ascii_lowercase();
+            if r.is_empty() || r.starts_with('!') || r.starts_with('#') {
+                continue;
+            }
+            if host == r || host.ends_with(&format!(".{r}")) || req_lower.contains(&r) {
+                return true;
+            }
+        }
+
+        // 3. Path / script pattern match
+        for &pattern in BLOCKED_PATH_PATTERNS {
+            if req_lower.contains(pattern) {
+                return true;
+            }
+        }
+
+        false
+    }
+
+    /// Generates WebKit Content Blocker JSON rules for Linux/WebKitGTK network-level blocking.
+    pub fn content_blocker_json(
+        whitelisted_domains: &HashSet<String>,
+        custom_rules: &[String],
+    ) -> String {
+        let mut rules: Vec<serde_json::Value> = Vec::new();
+        let unless_top: Vec<String> = whitelisted_domains
+            .iter()
+            .filter(|d| !d.trim().is_empty())
+            .map(|d| format!("*{}", d.trim().to_ascii_lowercase()))
+            .collect();
+
+        let mut add_rule = |url_filter: String| {
+            let mut trigger = serde_json::json!({ "url-filter": url_filter });
+            if !unless_top.is_empty() {
+                trigger["unless-top-url"] = serde_json::json!(unless_top);
+            }
+            rules.push(serde_json::json!({
+                "trigger": trigger,
+                "action": { "type": "block" }
+            }));
+        };
+
+        for &domain in BLOCKED_DOMAINS {
+            let escaped = domain.replace('.', "\\.");
+            add_rule(format!("^https?://([^/]+\\.)?{escaped}(:[0-9]+)?(/.*)?$"));
+        }
+        for &pattern in BLOCKED_PATH_PATTERNS {
+            let escaped = regex_escape_basic(pattern);
+            add_rule(format!(".*{escaped}.*"));
+        }
+        for rule in custom_rules {
+            let r = rule.trim().to_ascii_lowercase();
+            if r.is_empty() || r.starts_with('!') || r.starts_with('#') {
+                continue;
+            }
+            let escaped = regex_escape_basic(&r);
+            add_rule(format!(".*{escaped}.*"));
+        }
+        serde_json::to_string(&rules).unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Cosmetic CSS + YouTube ad-skipper injected into web pages when AdBlock is ON.
+    pub fn cosmetic_css() -> &'static str {
+        r#"
+        (function() {
+            if (window.__pacbrowseAdblockCss) return;
+            window.__pacbrowseAdblockCss = true;
+            const style = document.createElement('style');
+            style.id = 'pacbrowse-adblock-cosmetic';
+            style.textContent = `
+                ins.adsbygoogle,
+                div[id^="div-gpt-ad"],
+                div[id^="google_ads_iframe"],
+                iframe[src*="doubleclick.net"],
+                iframe[src*="googlesyndication.com"],
+                ytd-rich-item-renderer:has(ytd-ad-slot-renderer),
+                ytd-rich-item-renderer:has(.ytd-ad-slot-renderer),
+                ytd-rich-item-renderer:has(ytw-ad-slot-renderer),
+                ytd-rich-item-renderer:has(ytd-in-feed-ad-layout-renderer),
+                ytd-rich-item-renderer:has(ad-badge-view-model),
+                ytd-rich-item-renderer:has(feed-ad-metadata-view-model),
+                ytd-rich-section-renderer:has(ytd-statement-banner-renderer),
+                ytd-rich-section-renderer:has(ytd-ad-slot-renderer),
+                ytd-ad-slot-renderer,
+                ytw-ad-slot-renderer,
+                ytd-in-feed-ad-layout-renderer,
+                ad-badge-view-model,
+                feed-ad-metadata-view-model,
+                ytd-promoted-sparkles-web-renderer,
+                ytd-display-ad-renderer,
+                ytd-companion-slot-renderer,
+                ytd-banner-promo-renderer,
+                .ytd-ad-slot-renderer,
+                .ytd-banner-promo-renderer,
+                #masthead-ad,
+                #player-ads,
+                .ytp-ad-overlay-container,
+                .ytp-ad-text-overlay,
+                .ad-container[data-ad-slot],
+                [data-ad-region],
+                .taboola-widget,
+                .OUTBRAIN {
+                    display: none !important;
+                    visibility: hidden !important;
+                    height: 0 !important;
+                    min-height: 0 !important;
+                }
+            `;
+            (document.head || document.documentElement).appendChild(style);
+
+            if (location.hostname.includes('youtube.com')) {
+                let wasAd = false;
+                const hideYtFeedAds = () => {
+                    document.querySelectorAll('ytd-rich-item-renderer, ytd-compact-video-renderer, ytd-video-renderer').forEach(card => {
+                        if (card.dataset.pbAdChecked === '1' && card.style.display === 'none') return;
+                        const hasAdTag = card.querySelector('ytd-ad-slot-renderer, ytw-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ad-badge-view-model, feed-ad-metadata-view-model');
+                        let hasSponsoredText = false;
+                        if (!hasAdTag) {
+                            const spans = card.querySelectorAll('span, badge-shape, .ytd-badge-supported-renderer');
+                            for (let i = 0; i < spans.length; i++) {
+                                const txt = (spans[i].textContent || '').trim();
+                                if (txt === 'Sponsored' || txt.startsWith('Sponsored ·') || txt.startsWith('Sponsored •')) {
+                                    hasSponsoredText = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (hasAdTag || hasSponsoredText) {
+                            card.style.setProperty('display', 'none', 'important');
+                            card.dataset.pbAdChecked = '1';
+                        }
+                    });
+                };
+                const skipYtAds = () => {
+                    hideYtFeedAds();
+                    const player = document.querySelector('.html5-video-player');
+                    const video = document.querySelector('video.html5-main-video');
+                    const isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
+                    if (isAd) {
+                        wasAd = true;
+                        const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, button[class*="skip-button"]');
+                        if (skipBtn) skipBtn.click();
+                        if (video) {
+                            video.muted = true;
+                            if (Number.isFinite(video.duration) && video.duration > 0) {
+                                video.currentTime = video.duration;
+                            } else {
+                                video.playbackRate = 16;
+                            }
+                        }
+                    } else if (wasAd && video) {
+                        wasAd = false;
+                        video.playbackRate = 1;
+                        video.muted = false;
+                    }
+                };
+                hideYtFeedAds();
+                setInterval(skipYtAds, 250);
+                try {
+                    const obs = new MutationObserver(() => hideYtFeedAds());
+                    obs.observe(document.documentElement, { childList: true, subtree: true });
+                } catch (_) {}
+            }
+        })();
+        "#
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_blocks_known_ads() {
+        let wl = HashSet::new();
+        assert!(AdBlocker::should_block(
+            true,
+            "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+            Some("https://example.com"),
+            &wl,
+            &[]
+        ));
+        assert!(AdBlocker::should_block(
+            true,
+            "https://securepubads.g.doubleclick.net/tag/js/gpt.js",
+            Some("https://example.com"),
+            &wl,
+            &[]
+        ));
+        assert!(AdBlocker::should_block(
+            true,
+            "https://www.youtube.com/youtubei/v1/player/ad_break?key=123",
+            Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+            &wl,
+            &[]
+        ));
+    }
+
+    #[test]
+    fn test_allows_normal_sites_and_whitelist() {
+        let mut wl = HashSet::new();
+        assert!(!AdBlocker::should_block(
+            true,
+            "https://www.google.com/search?q=pacman",
+            Some("https://www.google.com/"),
+            &wl,
+            &[]
+        ));
+
+        wl.insert("example.com".to_string());
+        assert!(!AdBlocker::should_block(
+            true,
+            "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+            Some("https://www.example.com/article"),
+            &wl,
+            &[]
+        ));
+    }
+
+    #[test]
+    fn test_disabled_blocks_nothing() {
+        let wl = HashSet::new();
+        assert!(!AdBlocker::should_block(
+            false,
+            "https://doubleclick.net/ad.js",
+            Some("https://example.com"),
+            &wl,
+            &[]
+        ));
+    }
+}

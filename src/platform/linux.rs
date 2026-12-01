@@ -1,0 +1,308 @@
+use crate::adblock::AdBlocker;
+use crate::events::UserEvent;
+use crate::platform::SharedBlockerState;
+use gio::glib::translate::ToGlibPtr;
+use std::ffi::CString;
+use std::sync::{
+    Arc, RwLock,
+    atomic::{AtomicBool, Ordering},
+};
+use tao::event_loop::EventLoopProxy;
+use url::Url;
+use webkit2gtk::{
+    DownloadExt, LoadEvent, NavigationAction, SettingsExt, URIRequestExt,
+    UserContentManagerExt, WebContextExt, WebViewExt,
+};
+use gtk::prelude::*;
+use wry::{WebView, WebViewExtUnix};
+
+static DOWNLOAD_HOOKED: AtomicBool = AtomicBool::new(false);
+
+fn is_whitelisted(page_url: &str, whitelisted: &std::collections::HashSet<String>) -> bool {
+    let Ok(parsed) = Url::parse(page_url) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let host_lower = host.to_ascii_lowercase();
+    if whitelisted.contains(&host_lower) {
+        return true;
+    }
+    whitelisted
+        .iter()
+        .any(|w| host_lower == *w || host_lower.ends_with(&format!(".{w}")))
+}
+
+unsafe extern "C" fn on_filter_saved(
+    store_obj: *mut glib::gobject_ffi::GObject,
+    res: *mut gio::ffi::GAsyncResult,
+    user_data: glib::ffi::gpointer,
+) {
+    let store = store_obj as *mut webkit2gtk_sys::WebKitUserContentFilterStore;
+    let ucm_ptr = user_data as *mut webkit2gtk_sys::WebKitUserContentManager;
+    let mut err: *mut glib::ffi::GError = std::ptr::null_mut();
+    let filter = unsafe {
+        webkit2gtk_sys::webkit_user_content_filter_store_save_finish(store, res, &mut err)
+    };
+    if !filter.is_null() {
+        unsafe {
+            webkit2gtk_sys::webkit_user_content_manager_add_filter(ucm_ptr, filter);
+            webkit2gtk_sys::webkit_user_content_filter_unref(filter);
+        }
+    }
+    if !err.is_null() {
+        unsafe { glib::ffi::g_error_free(err) };
+    }
+    unsafe {
+        glib::gobject_ffi::g_object_unref(ucm_ptr as *mut _);
+        glib::gobject_ffi::g_object_unref(store as *mut _);
+    }
+}
+
+fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlockerState>>) {
+    let Some(ucm) = wk.user_content_manager() else {
+        return;
+    };
+    let (enabled, wl, rules) = shared
+        .read()
+        .map(|g| {
+            (
+                g.adblock_enabled,
+                g.whitelisted_domains.clone(),
+                g.custom_block_rules.clone(),
+            )
+        })
+        .unwrap_or((true, Default::default(), Vec::new()));
+
+    ucm.remove_all_filters();
+    if !enabled {
+        return;
+    }
+
+    let json = AdBlocker::content_blocker_json(&wl, &rules);
+    let store_dir = dirs::cache_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
+        .join("PacBrowse")
+        .join("content_filters");
+    let _ = std::fs::create_dir_all(&store_dir);
+
+    let Ok(c_path) = CString::new(store_dir.to_string_lossy().as_bytes()) else {
+        return;
+    };
+    let Ok(c_id) = CString::new("pacbrowse-adblock") else {
+        return;
+    };
+    let gbytes = glib::Bytes::from(json.as_bytes());
+    let ucm_ptr: *mut webkit2gtk_sys::WebKitUserContentManager = ucm.to_glib_none().0;
+
+    unsafe {
+        let store = webkit2gtk_sys::webkit_user_content_filter_store_new(c_path.as_ptr());
+        if store.is_null() {
+            return;
+        }
+        glib::gobject_ffi::g_object_ref(ucm_ptr as *mut _);
+        let bytes_ptr: *mut glib::ffi::GBytes = gbytes.to_glib_none().0;
+        webkit2gtk_sys::webkit_user_content_filter_store_save(
+            store,
+            c_id.as_ptr(),
+            bytes_ptr,
+            std::ptr::null_mut(),
+            Some(on_filter_saved),
+            ucm_ptr as glib::ffi::gpointer,
+        );
+    }
+}
+
+pub fn install_tab_hooks(
+    webview: &WebView,
+    tab_id: u64,
+    shared: Arc<RwLock<SharedBlockerState>>,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    let wk = webview.webview();
+
+    if let Some(settings) = WebViewExt::settings(&wk) {
+        settings.set_enable_smooth_scrolling(true);
+        settings.set_javascript_can_open_windows_automatically(false);
+        settings.set_enable_webaudio(true);
+        settings.set_media_playback_requires_user_gesture(false);
+        if std::env::var_os("PACBROWSE_DEBUG_CONSOLE").is_some() {
+            settings.set_enable_write_console_messages_to_stdout(true);
+        }
+    }
+
+    // 1. Network-level WebKit Content Blocker
+    apply_content_blocker(&wk, &shared);
+
+    // 2. Subresource counter for AdBlock badge
+    let shared_req = shared.clone();
+    let proxy_req = proxy.clone();
+    wk.connect_resource_load_started(move |_view, _resource, request| {
+        let Some(req_url) = request.uri() else {
+            return;
+        };
+        let should_block = shared_req
+            .read()
+            .map(|g| {
+                let page_url = g.tab_urls.get(&tab_id).map(|s| s.as_str());
+                AdBlocker::should_block(
+                    g.adblock_enabled,
+                    req_url.as_str(),
+                    page_url,
+                    &g.whitelisted_domains,
+                    &g.custom_block_rules,
+                )
+            })
+            .unwrap_or(false);
+        if should_block {
+            let _ = proxy_req.send_event(UserEvent::AdBlocked { tab_id });
+        }
+    });
+
+    // 3. Cosmetic AdBlock CSS + YouTube ad-skipper injection on load
+    let shared_nav = shared.clone();
+    wk.connect_load_changed(move |view, event| {
+        if !matches!(event, LoadEvent::Committed | LoadEvent::Finished) {
+            return;
+        }
+        let Some(cur_url) = view.uri() else {
+            return;
+        };
+        let cur_str = cur_url.as_str();
+        if !cur_str.starts_with("http://") && !cur_str.starts_with("https://") {
+            return;
+        }
+        let should_inject = shared_nav
+            .read()
+            .map(|g| {
+                g.adblock_enabled
+                    && g.cosmetic_filtering
+                    && !is_whitelisted(cur_str, &g.whitelisted_domains)
+            })
+            .unwrap_or(false);
+        if should_inject {
+            view.run_javascript(
+                AdBlocker::cosmetic_css(),
+                None::<&gio::Cancellable>,
+                |_| {},
+            );
+        }
+    });
+
+    // 4. Offline / network error detection
+    let proxy_fail = proxy.clone();
+    wk.connect_load_failed(move |_view, _event, failing_uri, error| {
+        if let Some(err) = error.kind::<webkit2gtk::NetworkError>()
+            && matches!(err, webkit2gtk::NetworkError::Cancelled)
+        {
+            return false;
+        }
+        let failed_url = failing_uri.to_string();
+        if !failed_url.contains("pacbrowse") && !failed_url.starts_with("about:") {
+            let _ = proxy_fail.send_event(UserEvent::NavigationOffline {
+                tab_id,
+                failed_url,
+            });
+            return true;
+        }
+        false
+    });
+
+    // 5. NewWindowRequested -> open target="_blank" in a new PacBrowse tab (or block ad popups)
+    let shared_pop = shared.clone();
+    let proxy_pop = proxy.clone();
+    wk.connect_create(move |_view, action: &NavigationAction| {
+        let target_url = action
+            .request()
+            .and_then(|r| r.uri())
+            .map(|u| u.to_string())
+            .unwrap_or_default();
+        if target_url.is_empty() {
+            return None;
+        }
+        let (block_popups, adblock_on, wl, rules, page_url) = shared_pop
+            .read()
+            .map(|g| {
+                (
+                    g.block_popups,
+                    g.adblock_enabled,
+                    g.whitelisted_domains.clone(),
+                    g.custom_block_rules.clone(),
+                    g.tab_urls.get(&tab_id).cloned(),
+                )
+            })
+            .unwrap_or((true, true, Default::default(), Vec::new(), None));
+        if block_popups
+            && AdBlocker::should_block(adblock_on, &target_url, page_url.as_deref(), &wl, &rules)
+        {
+            let _ = proxy_pop.send_event(UserEvent::AdBlocked { tab_id });
+            return None;
+        }
+        let _ = proxy_pop.send_event(UserEvent::OpenNewTab { url: target_url });
+        None
+    });
+
+    // 6. Download tracking (once per shared WebContext)
+    if !DOWNLOAD_HOOKED.swap(true, Ordering::SeqCst)
+        && let Some(ctx) = WebViewExt::context(&wk)
+    {
+        let proxy_dl = proxy.clone();
+        ctx.connect_download_started(move |_ctx, download| {
+            let url = download
+                .request()
+                .and_then(|r| r.uri())
+                .map(|u| u.to_string())
+                .unwrap_or_default();
+            let proxy_dest = proxy_dl.clone();
+            download.connect_decide_destination(move |dl, suggested| {
+                let dl_dir = dirs::download_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
+                let base = std::path::Path::new(suggested)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("download");
+                let ext = std::path::Path::new(suggested)
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .map(|e| format!(".{e}"))
+                    .unwrap_or_default();
+                let mut dest = dl_dir.join(suggested);
+                let mut counter = 1usize;
+                while dest.exists() {
+                    dest = dl_dir.join(format!("{base} ({counter}){ext}"));
+                    counter += 1;
+                }
+                let path_str = dest.to_string_lossy().to_string();
+                let filename = dest
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("download")
+                    .to_string();
+                dl.set_destination(&format!("file://{path_str}"));
+                let _ = proxy_dest.send_event(UserEvent::DownloadStarted {
+                    filename,
+                    url: url.clone(),
+                    path: path_str,
+                });
+                true
+            });
+        });
+    }
+}
+
+pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState>>) {
+    apply_content_blocker(&webview.webview(), shared);
+}
+
+pub fn set_webview_color_scheme(_webview: &WebView, mode: &str) {
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_application_prefer_dark_theme(mode == "dark");
+    }
+}
+
+pub fn bring_to_front(webview: &WebView) {
+    let wk = webview.webview();
+    if let Some(gdk_win) = wk.window() {
+        gdk_win.raise();
+    }
+}

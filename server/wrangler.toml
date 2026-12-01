@@ -1,0 +1,9 @@
+name = "pacbrowse-leaderboard"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+# Create a KV namespace with: npx wrangler kv namespace create PACBROWSE_KV
+# Then paste its id below before running: npx wrangler deploy
+[[kv_namespaces]]
+binding = "PACBROWSE_KV"
+id = "bdf2a52943e547ae8ea0105f94e1e8b4"

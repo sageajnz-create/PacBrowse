@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PacBrowse Setup</title>
+<style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+        width: 100%;
+        height: 100%;
+        background: #070b14;
+        color: #e2e8f0;
+        font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        border: 1px solid rgba(96, 165, 250, 0.3);
+    }
+    .titlebar {
+        height: 40px;
+        background: #050811;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 12px 0 14px;
+        border-bottom: 1px solid rgba(96, 165, 250, 0.2);
+        cursor: grab;
+        flex-shrink: 0;
+    }
+    .titlebar-left {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #ffd700;
+    }
+    .close-btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+        border: none;
+        background: transparent;
+        color: #94a3b8;
+        font-size: 14px;
+        cursor: pointer;
+    }
+    .close-btn:hover { background: rgba(239, 68, 68, 0.28); color: #fecaca; }
+
+    .body {
+        flex: 1;
+        padding: 22px 26px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        overflow-y: auto;
+    }
+    .steps-bar {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 18px;
+    }
+    .step-pill {
+        flex: 1;
+        height: 5px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.2);
+        transition: background 0.2s;
+    }
+    .step-pill.active { background: #ffd700; box-shadow: 0 0 10px rgba(255, 215, 0, 0.4); }
+    .step-pill.done { background: #3b82f6; }
+
+    .step-pane { display: none; flex-direction: column; gap: 14px; }
+    .step-pane.active { display: flex; }
+
+    h1 { font-size: 21px; font-weight: 800; color: #f8fafc; }
+    .sub { font-size: 13px; color: #94a3b8; line-height: 1.45; }
+
+    .card {
+        background: #0d1426;
+        border: 1px solid rgba(96, 165, 250, 0.24);
+        border-radius: 12px;
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .callout {
+        background: rgba(16, 185, 129, 0.1);
+        border: 1px solid rgba(52, 211, 153, 0.35);
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 12.5px;
+        color: #a7f3d0;
+        line-height: 1.45;
+    }
+    .input-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+    }
+    input[type="text"] {
+        flex: 1;
+        background: #050811;
+        border: 1px solid rgba(96, 165, 250, 0.35);
+        border-radius: 9px;
+        padding: 9px 12px;
+        color: #f8fafc;
+        font-size: 13px;
+        outline: none;
+        user-select: text;
+    }
+    input[type="text"]:focus { border-color: #ffd700; }
+
+    .check-row {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 13px;
+        color: #e2e8f0;
+        cursor: pointer;
+    }
+    .check-row input { width: 16px; height: 16px; accent-color: #ffd700; cursor: pointer; }
+
+    .browser-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 10px;
+        border-radius: 9px;
+        background: rgba(15, 23, 42, 0.75);
+        border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .browser-meta { font-size: 11.5px; color: #94a3b8; }
+
+    .footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-top: 14px;
+        border-top: 1px solid rgba(148, 163, 184, 0.14);
+        margin-top: 12px;
+    }
+    .btn {
+        border: none;
+        border-radius: 9px;
+        padding: 9px 18px;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: transform 0.1s, opacity 0.15s;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary {
+        background: linear-gradient(135deg, #ffd700, #f59e0b);
+        color: #070b14;
+    }
+    .btn-secondary {
+        background: #1e293b;
+        color: #e2e8f0;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .status-msg { font-size: 12px; color: #fca5a5; min-height: 16px; }
+    .status-msg.ok { color: #6ee7b7; }
+</style>
+</head>
+<body>
+    <div class="titlebar" id="titlebar">
+        <div class="titlebar-left">
+            <svg width="20" height="20" viewBox="0 0 38 38" fill="none">
+                <circle cx="19" cy="19" r="17" fill="#FFD700"/>
+                <path d="M19 19 L36 10 L36 28 Z" fill="#050811"/>
+            </svg>
+            <span>PacBrowse Setup</span>
+        </div>
+        <button class="close-btn" id="btn-close" title="Cancel Setup">✕</button>
+    </div>
+
+    <div class="body">
+        <div>
+            <div class="steps-bar">
+                <div class="step-pill active" id="pill-1"></div>
+                <div class="step-pill" id="pill-2"></div>
+                <div class="step-pill" id="pill-3"></div>
+                <div class="step-pill" id="pill-4"></div>
+            </div>
+
+            <!-- Step 1: Location & Shortcuts -->
+            <div class="step-pane active" id="step-1">
+                <h1>Install PacBrowse</h1>
+                <p class="sub">Blazing-fast web browser with built-in AdBlock and classic Pac-Man.</p>
+                <div class="card">
+                    <div style="font-size:12px;font-weight:700;color:#ffd700;text-transform:uppercase">Install Folder</div>
+                    <div class="input-row">
+                        <input type="text" id="install-dir" />
+                        <button class="btn btn-secondary" id="btn-browse" type="button">Browse</button>
+                    </div>
+                    <label class="check-row"><input type="checkbox" id="opt-desktop" checked> Create Desktop shortcut</label>
+                    <label class="check-row"><input type="checkbox" id="opt-startmenu" checked> Create Start Menu shortcut</label>
+                </div>
+            </div>
+
+            <!-- Step 2: Claim Arcade Tag -->
+            <div class="step-pane" id="step-2">
+                <h1>Choose Your Arcade Tag</h1>
+                <div class="callout">
+                    <strong>No accounts needed!</strong> There are no passwords, emails, or sign-ups. Your tag, customized Pac, and Pac-Man high scores are stored locally right inside your browser.
+                </div>
+                <div class="card">
+                    <div style="font-size:12px;font-weight:700;color:#ffd700;text-transform:uppercase">Arcade Tag (Optional)</div>
+                    <div class="input-row">
+                        <input type="text" id="claim-tag" maxlength="20" placeholder="e.g. NeonChomp (leave blank for Guest)" />
+                    </div>
+                    <div class="status-msg" id="claim-status"></div>
+                </div>
+            </div>
+
+            <!-- Step 3: Import Bookmarks -->
+            <div class="step-pane" id="step-3">
+                <h1>Import Your Bookmarks</h1>
+                <p class="sub">PacBrowse detected these browsers on your PC. Select any you'd like to import compatible bookmarks from:</p>
+                <div class="card" id="browsers-list">
+                    <div class="sub">Scanning installed browsers...</div>
+                </div>
+                <div class="sub" style="font-size:11.5px">Note: Browsers lock saved passwords &amp; live login cookies with OS encryption, so they cannot be read directly. PacBrowse enables built-in password autosave so your logins are remembered once you sign in.</div>
+            </div>
+
+            <!-- Step 4: Done -->
+            <div class="step-pane" id="step-4">
+                <h1>PacBrowse is Ready!</h1>
+                <p class="sub" id="done-summary">Installation complete.</p>
+                <div class="card">
+                    <label class="check-row"><input type="checkbox" id="opt-launch" checked> Launch PacBrowse now</label>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer">
+            <button class="btn btn-secondary" id="btn-back" style="visibility:hidden">Back</button>
+            <button class="btn btn-primary" id="btn-next">Next</button>
+        </div>
+    </div>
+
+<script>
+    let currentStep = 1;
+    let initInfo = { defaultDir: '', playerId: '', leaderboardEndpoint: '', browsers: [] };
+
+    function sendIpc(msg) {
+        window.ipc.postMessage(JSON.stringify(msg));
+    }
+
+    document.getElementById('titlebar').addEventListener('mousedown', (e) => {
+        if (e.target.closest('button')) return;
+        sendIpc({ type: 'drag_window' });
+    });
+    document.getElementById('btn-close').addEventListener('click', () => sendIpc({ type: 'close_window' }));
+    document.getElementById('btn-browse').addEventListener('click', () => sendIpc({ type: 'browse_dir' }));
+
+    function showStep(n) {
+        currentStep = n;
+        for (let i = 1; i <= 4; i++) {
+            document.getElementById('step-' + i).classList.toggle('active', i === n);
+            const pill = document.getElementById('pill-' + i);
+            pill.classList.toggle('active', i === n);
+            pill.classList.toggle('done', i < n);
+        }
+        document.getElementById('btn-back').style.visibility = (n === 2 || n === 3) ? 'visible' : 'hidden';
+        const nextBtn = document.getElementById('btn-next');
+        if (n === 3) nextBtn.textContent = 'Install';
+        else if (n === 4) nextBtn.textContent = 'Finish';
+        else nextBtn.textContent = 'Next';
+    }
+
+    document.getElementById('btn-back').addEventListener('click', () => {
+        if (currentStep > 1 && currentStep < 4) showStep(currentStep - 1);
+    });
+
+    document.getElementById('btn-next').addEventListener('click', async () => {
+        const nextBtn = document.getElementById('btn-next');
+        if (currentStep === 1) {
+            showStep(2);
+            return;
+        }
+        if (currentStep === 2) {
+            const tag = document.getElementById('claim-tag').value.trim();
+            const statusEl = document.getElementById('claim-status');
+            statusEl.textContent = '';
+            statusEl.className = 'status-msg';
+            if (tag.length > 0) {
+                if (tag.length < 2) {
+                    statusEl.textContent = 'Tag must be at least 2 characters (or leave blank for Guest).';
+                    return;
+                }
+                if (initInfo.leaderboardEndpoint) {
+                    nextBtn.disabled = true;
+                    nextBtn.textContent = 'Checking...';
+                    try {
+                        const res = await fetch(`${initInfo.leaderboardEndpoint}/claim`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ player_id: initInfo.playerId, username: tag }),
+                        });
+                        const json = await res.json().catch(() => ({}));
+                        if (!res.ok) {
+                            statusEl.textContent = json.error || 'That tag is already claimed! Try another.';
+                            nextBtn.disabled = false;
+                            nextBtn.textContent = 'Next';
+                            return;
+                        }
+                    } catch (_) {
+                        // Offline: allow local-only tag
+                    }
+                    nextBtn.disabled = false;
+                }
+            }
+            showStep(3);
+            return;
+        }
+        if (currentStep === 3) {
+            nextBtn.disabled = true;
+            nextBtn.textContent = 'Installing...';
+            const selectedBrowsers = Array.from(document.querySelectorAll('.browser-cb:checked')).map(cb => cb.value);
+            sendIpc({
+                type: 'run_install',
+                install_dir: document.getElementById('install-dir').value.trim(),
+                create_desktop: document.getElementById('opt-desktop').checked,
+                create_start_menu: document.getElementById('opt-startmenu').checked,
+                username: document.getElementById('claim-tag').value.trim() || null,
+                import_browsers: selectedBrowsers,
+            });
+            return;
+        }
+        if (currentStep === 4) {
+            sendIpc({
+                type: 'finish',
+                launch: document.getElementById('opt-launch').checked,
+                install_dir: document.getElementById('install-dir').value.trim(),
+            });
+        }
+    });
+
+    window.__onSetupInit = (info) => {
+        initInfo = info;
+        document.getElementById('install-dir').value = info.defaultDir;
+        const list = document.getElementById('browsers-list');
+        if (!info.browsers || info.browsers.length === 0) {
+            list.innerHTML = '<div class="sub">No supported browser bookmark stores were detected on this PC.</div>';
+            return;
+        }
+        list.innerHTML = '';
+        info.browsers.forEach(b => {
+            const row = document.createElement('label');
+            row.className = 'browser-item';
+            row.innerHTML = `
+                <div style="display:flex;align-items:center;gap:10px">
+                    <input type="checkbox" class="browser-cb" value="${b.id}" ${b.count > 0 ? 'checked' : ''}>
+                    <span style="font-size:13px;font-weight:600">${b.name}</span>
+                </div>
+                <span class="browser-meta">${b.count} bookmarks</span>
+            `;
+            list.appendChild(row);
+        });
+    };
+
+    window.__onDirPicked = (dir) => {
+        if (dir) document.getElementById('install-dir').value = dir;
+    };
+
+    window.__onInstallDone = (res) => {
+        const nextBtn = document.getElementById('btn-next');
+        nextBtn.disabled = false;
+        if (!res.ok) {
+            alert('Install failed: ' + (res.error || 'Unknown error'));
+            nextBtn.textContent = 'Install';
+            return;
+        }
+        document.getElementById('done-summary').textContent =
+            `Installed to ${res.installDir}${res.importedCount > 0 ? ` • Imported ${res.importedCount} bookmarks` : ''}.`;
+        showStep(4);
+    };
+
+    sendIpc({ type: 'setup_ready' });
+</script>
+</body>
+</html>
