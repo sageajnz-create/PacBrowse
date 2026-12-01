@@ -4,6 +4,7 @@ mod adblock;
 mod events;
 mod platform;
 mod state;
+mod window_ipc;
 
 use chrono::Utc;
 use events::UserEvent;
@@ -101,6 +102,17 @@ enum IpcMsg {
     UnsplitTab { id: u64 },
     SwapSplit { id: u64 },
     SetSplitRatio { ratio: f64 },
+    ReorderTab {
+        source_id: u64,
+        target_id: u64,
+        #[serde(default)]
+        after: bool,
+    },
+    QueryWindows,
+    RejoinTab {
+        tab_id: Option<u64>,
+        target_pid: u32,
+    },
     ToggleBookmark,
     ToggleAdblock,
     FindBarToggled { open: bool },
@@ -558,6 +570,25 @@ fn sync_chrome_ui(
     let _ = chrome.evaluate_script(&js);
 }
 
+fn refresh_other_windows_async(proxy: &EventLoopProxy<UserEvent>) {
+    let p = proxy.clone();
+    std::thread::spawn(move || {
+        let list = window_ipc::list_other_windows();
+        let _ = p.send_event(UserEvent::OtherWindows(list));
+    });
+}
+
+fn publish_self_window(ipc_port: Option<u16>, tabs: &[Tab], active_tab_id: u64) {
+    if let Some(port) = ipc_port {
+        let title = tabs
+            .iter()
+            .find(|t| t.id == active_tab_id)
+            .map(|t| t.title.as_str())
+            .unwrap_or("PacBrowse");
+        window_ipc::publish_self(port, title, tabs.len());
+    }
+}
+
 fn sync_shared_blocker(shared: &Arc<RwLock<SharedBlockerState>>, data: &BrowserData) {
     if let Ok(mut g) = shared.write() {
         g.adblock_enabled = data.settings.adblock_enabled;
@@ -809,6 +840,8 @@ fn main() {
     let mut closed_urls: Vec<String> = Vec::new();
     let mut find_bar_open = false;
     let mut dropdown_extra: u32 = 0;
+    let ipc_port = window_ipc::start_listener(proxy.clone());
+    publish_self_window(ipc_port, &tabs, active_tab_id);
 
     {
         let g = data.read().unwrap();
@@ -824,8 +857,16 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                window_ipc::cleanup_self();
                 window.set_visible(false);
                 *control_flow = ControlFlow::Exit;
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Focused(true),
+                ..
+            } => {
+                publish_self_window(ipc_port, &tabs, active_tab_id);
+                refresh_other_windows_async(&proxy);
             }
             Event::WindowEvent {
                 event: WindowEvent::Resized(_),
@@ -858,6 +899,7 @@ fn main() {
                         g.save();
                     }
                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                    publish_self_window(ipc_port, &tabs, active_tab_id);
                 }
                 UserEvent::PageUrlChanged { tab_id, url } => {
                     let mut title_for_hist = url.clone();
@@ -948,6 +990,7 @@ fn main() {
                     active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
                     dropdown_extra = 0;
                     let g = data.read().unwrap();
+                    publish_self_window(ipc_port, &tabs, active_tab_id);
                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                     if is_newtab {
@@ -975,6 +1018,7 @@ fn main() {
                 }
                 UserEvent::UpdateStatus { ok, message } => {
                     if ok {
+                        window_ipc::cleanup_self();
                         window.set_visible(false);
                         *control_flow = ControlFlow::Exit;
                     } else {
@@ -983,6 +1027,17 @@ fn main() {
                         let js = format!("window.__onUpdateStatus && window.__onUpdateStatus(false, {msg_json});");
                         let _ = chrome_webview.evaluate_script(&js);
                     }
+                }
+                UserEvent::FocusWindow => {
+                    window.set_minimized(false);
+                    window.set_visible(true);
+                    window.set_focus();
+                    publish_self_window(ipc_port, &tabs, active_tab_id);
+                }
+                UserEvent::OtherWindows(list) => {
+                    let list_json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
+                    let js = format!("window.__onOtherWindows && window.__onOtherWindows({list_json});");
+                    let _ = chrome_webview.evaluate_script(&js);
                 }
                 UserEvent::ResizeSplit { ratio } => {
                     let clamped = ratio.clamp(0.2, 0.8);
@@ -1065,6 +1120,7 @@ fn main() {
                                 closed_urls.push(removed.url);
                                 split_groups.retain(|sg| sg.left_id != id && sg.right_id != id);
                                 if tabs.is_empty() {
+                                    window_ipc::cleanup_self();
                                     window.set_visible(false);
                                     *control_flow = ControlFlow::Exit;
                                     return;
@@ -1177,6 +1233,68 @@ fn main() {
                                 let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                            }
+                        }
+                        IpcMsg::ReorderTab { source_id, target_id, after } => {
+                            if source_id != target_id
+                                && let Some(src_pos) = tabs.iter().position(|t| t.id == source_id)
+                            {
+                                // Unsplit if dragging a tab out of a split pair unless reordering within same pair
+                                let same_pair = split_groups.iter().any(|sg| {
+                                    (sg.left_id == source_id && sg.right_id == target_id)
+                                        || (sg.right_id == source_id && sg.left_id == target_id)
+                                });
+                                if !same_pair {
+                                    split_groups.retain(|sg| sg.left_id != source_id && sg.right_id != source_id);
+                                }
+                                let moved = tabs.remove(src_pos);
+                                if let Some(tgt_pos) = tabs.iter().position(|t| t.id == target_id) {
+                                    let insert_idx = if after { tgt_pos + 1 } else { tgt_pos };
+                                    tabs.insert(insert_idx.min(tabs.len()), moved);
+                                } else {
+                                    tabs.push(moved);
+                                }
+                                let g = data.read().unwrap();
+                                let ch = chrome_height(&g, find_bar_open);
+                                layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
+                                sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                            }
+                        }
+                        IpcMsg::QueryWindows => {
+                            refresh_other_windows_async(&proxy);
+                        }
+                        IpcMsg::RejoinTab { tab_id, target_pid } => {
+                            let urls: Vec<String> = match tab_id {
+                                Some(id) => tabs.iter().filter(|t| t.id == id).map(|t| t.url.clone()).collect(),
+                                None => tabs.iter().map(|t| t.url.clone()).collect(),
+                            };
+                            if !urls.is_empty() && window_ipc::send_tabs_to_window(target_pid, urls).is_ok() {
+                                if let Some(id) = tab_id {
+                                    if let Some(pos) = tabs.iter().position(|t| t.id == id) {
+                                        tabs.remove(pos);
+                                        split_groups.retain(|sg| sg.left_id != id && sg.right_id != id);
+                                    }
+                                    if tabs.is_empty() {
+                                        window_ipc::cleanup_self();
+                                        window.set_visible(false);
+                                        *control_flow = ControlFlow::Exit;
+                                        return;
+                                    }
+                                    if active_tab_id == id {
+                                        active_tab_id = tabs[0].id;
+                                        active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
+                                    }
+                                    publish_self_window(ipc_port, &tabs, active_tab_id);
+                                    let g = data.read().unwrap();
+                                    let ch = chrome_height(&g, find_bar_open);
+                                    layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
+                                    sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                                } else {
+                                    window_ipc::cleanup_self();
+                                    window.set_visible(false);
+                                    *control_flow = ControlFlow::Exit;
+                                    return;
+                                }
                             }
                         }
                         IpcMsg::ToggleBookmark => {
@@ -1676,6 +1794,7 @@ fn main() {
                             }
                         }
                         IpcMsg::CloseWindow => {
+                            window_ipc::cleanup_self();
                             window.set_visible(false);
                             *control_flow = ControlFlow::Exit;
                         }
@@ -1714,6 +1833,7 @@ fn main() {
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             window.set_visible(true);
+                            refresh_other_windows_async(&proxy);
                         }
                         IpcMsg::Shortcut { action } => match action.as_str() {
                             "new_tab" => {

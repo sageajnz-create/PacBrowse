@@ -250,6 +250,14 @@
         gap: 4px;
         overflow-x: auto;
         padding-top: 5px;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    body.tab-dragging-active,
+    body.tab-dragging-active * {
+        user-select: none !important;
+        -webkit-user-select: none !important;
+        cursor: grabbing !important;
     }
     .tab-strip::-webkit-scrollbar { height: 0; }
     .tab {
@@ -362,6 +370,121 @@
         box-shadow: 0 8px 24px rgba(0,0,0,0.6);
     }
     .detach-hint.hidden { display: none; }
+    .rejoin-btn {
+        height: 26px;
+        margin-bottom: 3px;
+        margin-left: 4px;
+        padding: 0 9px;
+        border-radius: 999px;
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        background: rgba(56, 189, 248, 0.14);
+        color: #38bdf8;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex-shrink: 0;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    .rejoin-btn:hover { background: rgba(56, 189, 248, 0.28); color: #fff; }
+    .rejoin-btn.hidden { display: none; }
+
+    .tab-drag-ghost {
+        position: fixed;
+        top: 0;
+        left: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        max-width: 260px;
+        padding: 6px 12px;
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.96);
+        border: 1.5px solid #ffd700;
+        color: #f8fafc;
+        font-size: 12px;
+        font-weight: 700;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7), 0 0 18px rgba(255, 215, 0, 0.35);
+        pointer-events: none;
+        z-index: 10000;
+        will-change: transform;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    .tab-drag-ghost.hidden { display: none; }
+    .tab-drag-ghost-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 140px;
+    }
+    .tab-drag-ghost-badge {
+        font-size: 10px;
+        font-weight: 800;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: rgba(56, 189, 248, 0.2);
+        color: #38bdf8;
+        flex-shrink: 0;
+    }
+    .tab-drag-ghost-badge.detach {
+        background: rgba(255, 215, 0, 0.22);
+        color: #ffd700;
+    }
+
+    .tab-reorder-line {
+        position: fixed;
+        top: 6px;
+        width: 3px;
+        height: 30px;
+        border-radius: 999px;
+        background: #ffd700;
+        box-shadow: 0 0 10px rgba(255, 215, 0, 0.9);
+        pointer-events: none;
+        z-index: 9998;
+    }
+    .tab-reorder-line.hidden { display: none; }
+
+    .tab-drop-tray {
+        position: fixed;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 12px;
+        border-radius: 12px;
+        background: rgba(7, 11, 20, 0.95);
+        border: 1px solid rgba(56, 189, 248, 0.4);
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+        z-index: 9997;
+        pointer-events: none;
+    }
+    .tab-drop-tray.hidden { display: none; }
+    .tab-drop-zone {
+        padding: 5px 11px;
+        border-radius: 8px;
+        border: 1px dashed rgba(148, 163, 184, 0.45);
+        background: rgba(30, 41, 59, 0.55);
+        color: #cbd5e1;
+        font-size: 11.5px;
+        font-weight: 700;
+        white-space: nowrap;
+        max-width: 240px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transition: all 0.1s;
+    }
+    .tab-drop-zone.active {
+        border-style: solid;
+        border-color: #ffd700;
+        background: rgba(255, 215, 0, 0.22);
+        color: #ffd700;
+        box-shadow: 0 0 14px rgba(255, 215, 0, 0.35);
+    }
     .tab-title {
         flex: 1;
         overflow: hidden;
@@ -1006,6 +1129,13 @@
     <div class="bm-overflow-menu" id="bm-overflow-menu"></div>
     <div class="bm-ctx-menu" id="bm-ctx-menu"></div>
     <div class="detach-hint hidden" id="detach-hint">↗ Release to open in new window</div>
+    <div class="tab-reorder-line hidden" id="tab-reorder-line"></div>
+    <div class="tab-drop-tray hidden" id="tab-drop-tray"></div>
+    <div class="tab-drag-ghost hidden" id="tab-drag-ghost">
+        <img id="ghost-fav" width="14" height="14" style="border-radius:3px;display:none" alt="">
+        <span class="tab-drag-ghost-title" id="ghost-title"></span>
+        <span class="tab-drag-ghost-badge" id="ghost-badge">Move</span>
+    </div>
     <div class="pm-prompt-backdrop" id="pm-prompt-backdrop">
         <div class="pm-prompt-box">
             <div class="pm-prompt-title" id="pm-prompt-title">Rename</div>
@@ -1778,6 +1908,49 @@
         }
     };
 
+    let cachedOtherWindows = [];
+    let dragSuppressClick = false;
+    let activeDrag = null;
+    function updateRejoinButton() {
+        const btn = document.getElementById('btn-rejoin');
+        if (!btn) return;
+        if (cachedOtherWindows.length > 0) {
+            btn.classList.remove('hidden');
+            const target = cachedOtherWindows[0];
+            btn.title = `Rejoin all tabs into "${target.title}"`;
+        } else {
+            btn.classList.add('hidden');
+        }
+    }
+    window.__onOtherWindows = function(list) {
+        cachedOtherWindows = Array.isArray(list) ? list : [];
+        updateRejoinButton();
+        if (activeDrag && activeDrag.moved) renderDropTray(activeDrag);
+    };
+    function renderDropTray(drag) {
+        const tray = document.getElementById('tab-drop-tray');
+        if (!tray) return;
+        const barRect = tabBar.getBoundingClientRect();
+        tray.style.top = `${Math.round(barRect.bottom + 6)}px`;
+        tray.innerHTML = '';
+        if (drag.tabCount > 1) {
+            const zNew = document.createElement('div');
+            zNew.className = 'tab-drop-zone' + (drag.mode === 'detach' && !drag.targetPid ? ' active' : '');
+            zNew.dataset.dropAction = 'detach';
+            zNew.textContent = '↗ New Window';
+            tray.appendChild(zNew);
+        }
+        cachedOtherWindows.slice(0, 3).forEach(w => {
+            const zWin = document.createElement('div');
+            zWin.className = 'tab-drop-zone' + (drag.mode === 'rejoin' && drag.targetPid === w.pid ? ' active' : '');
+            zWin.dataset.dropAction = 'rejoin';
+            zWin.dataset.targetPid = String(w.pid);
+            zWin.textContent = `🧲 Merge into: ${w.title}`;
+            tray.appendChild(zWin);
+        });
+        tray.classList.toggle('hidden', tray.children.length === 0);
+    }
+
     window.renderChrome = function(state) {
         if (state.appVersion) {
             currentAppVersion = state.appVersion;
@@ -1872,10 +2045,14 @@
                 pmHistList.appendChild(item);
             });
         }
-        let dragSuppressClick = false;
-        let activeDrag = null;
         const detachHint = document.getElementById('detach-hint');
         const splitGroups = Array.isArray(state.splitGroups) ? state.splitGroups : [];
+        const ghostEl = document.getElementById('tab-drag-ghost');
+        const ghostFav = document.getElementById('ghost-fav');
+        const ghostTitle = document.getElementById('ghost-title');
+        const ghostBadge = document.getElementById('ghost-badge');
+        const reorderLine = document.getElementById('tab-reorder-line');
+        const dropTray = document.getElementById('tab-drop-tray');
 
         function makeTabEl(t) {
             const el = document.createElement('div');
@@ -1890,17 +2067,27 @@
                 <span class="tab-title"></span>
                 <button class="tab-close" title="Close tab (Ctrl+W)">×</button>
             `;
-            el.querySelector('.tab-title').textContent = displayTitle(t.title, t.url);
+            const titleText = displayTitle(t.title, t.url);
+            el.querySelector('.tab-title').textContent = titleText;
             el.addEventListener('pointerdown', (e) => {
                 if (e.button !== 0 || e.target.closest('.tab-close')) return;
+                e.preventDefault();
+                try { window.getSelection()?.removeAllRanges(); } catch (_) {}
+                const rect = el.getBoundingClientRect();
                 activeDrag = {
                     tabId: t.id,
+                    title: titleText,
+                    fav,
+                    tabCount: state.tabs.length,
                     el,
                     startX: e.clientX,
                     startY: e.clientY,
+                    offsetX: Math.min(Math.max(16, e.clientX - rect.left), 140),
                     moved: false,
                     mode: null,
                     targetId: null,
+                    after: false,
+                    targetPid: null,
                 };
                 try { el.setPointerCapture(e.pointerId); } catch (_) {}
             });
@@ -1908,33 +2095,120 @@
                 if (!activeDrag || activeDrag.tabId !== t.id) return;
                 const dx = e.clientX - activeDrag.startX;
                 const dy = e.clientY - activeDrag.startY;
-                if (!activeDrag.moved && Math.hypot(dx, dy) > 8) {
+                if (!activeDrag.moved && Math.hypot(dx, dy) > 6) {
                     activeDrag.moved = true;
                     el.classList.add('tab-dragging');
+                    document.body.classList.add('tab-dragging-active');
+                    try { window.getSelection()?.removeAllRanges(); } catch (_) {}
+                    sendIpc({ type: 'query_windows' });
+                    sendIpc({ type: 'omnibox_dropdown', extra_height: 150 });
+                    if (ghostEl) {
+                        ghostTitle.textContent = activeDrag.title;
+                        if (activeDrag.fav) {
+                            ghostFav.src = activeDrag.fav;
+                            ghostFav.style.display = 'block';
+                        } else {
+                            ghostFav.style.display = 'none';
+                        }
+                        ghostEl.classList.remove('hidden');
+                    }
                 }
                 if (!activeDrag.moved) return;
 
+                if (ghostEl) {
+                    const gx = Math.round(e.clientX - activeDrag.offsetX);
+                    const gy = Math.round(e.clientY - 16);
+                    ghostEl.style.transform = `translate3d(${gx}px, ${gy}px, 0)`;
+                }
+
                 const barRect = tabBar.getBoundingClientRect();
                 tabBar.querySelectorAll('.tab.split-target').forEach(n => n.classList.remove('split-target'));
-                if ((e.clientY > barRect.bottom + 18 || e.clientY < -8) && state.tabs.length > 1) {
-                    activeDrag.mode = 'detach';
-                    activeDrag.targetId = null;
-                    if (detachHint) detachHint.classList.remove('hidden');
-                } else {
-                    if (detachHint) detachHint.classList.add('hidden');
+                if (reorderLine) reorderLine.classList.add('hidden');
+                if (detachHint) detachHint.classList.add('hidden');
+
+                const outsideBar = e.clientY > barRect.bottom + 14 || e.clientY < -8;
+                if (outsideBar) {
                     activeDrag.mode = null;
                     activeDrag.targetId = null;
+                    activeDrag.targetPid = null;
+                    renderDropTray(activeDrag);
+
+                    // Check if cursor is over a Rejoin window drop zone in #tab-drop-tray
+                    let matchedZone = false;
+                    if (dropTray && !dropTray.classList.contains('hidden')) {
+                        const zones = dropTray.querySelectorAll('.tab-drop-zone');
+                        for (const z of zones) {
+                            const zr = z.getBoundingClientRect();
+                            if (e.clientX >= zr.left - 8 && e.clientX <= zr.right + 8 && e.clientY >= zr.top - 10 && e.clientY <= zr.bottom + 14) {
+                                const act = z.dataset.dropAction;
+                                if (act === 'rejoin') {
+                                    activeDrag.mode = 'rejoin';
+                                    activeDrag.targetPid = Number(z.dataset.targetPid);
+                                    matchedZone = true;
+                                    break;
+                                } else if (act === 'detach') {
+                                    activeDrag.mode = 'detach';
+                                    matchedZone = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (!matchedZone) {
+                        if (state.tabs.length > 1) {
+                            activeDrag.mode = 'detach';
+                        } else if (cachedOtherWindows.length > 0) {
+                            activeDrag.mode = 'rejoin';
+                            activeDrag.targetPid = cachedOtherWindows[0].pid;
+                        }
+                    }
+                    renderDropTray(activeDrag);
+
+                    if (ghostBadge) {
+                        ghostBadge.className = 'tab-drag-ghost-badge detach';
+                        if (activeDrag.mode === 'rejoin') {
+                            const w = cachedOtherWindows.find(x => x.pid === activeDrag.targetPid);
+                            ghostBadge.textContent = w ? `🧲 Merge: ${displayTitle(w.title, '')}` : '🧲 Merge';
+                        } else if (activeDrag.mode === 'detach') {
+                            ghostBadge.textContent = '↗ New Window';
+                        } else {
+                            ghostBadge.textContent = 'Hold';
+                        }
+                    }
+                } else {
+                    if (dropTray) dropTray.classList.add('hidden');
+                    activeDrag.mode = null;
+                    activeDrag.targetId = null;
+                    activeDrag.targetPid = null;
                     const candidates = tabBar.querySelectorAll('.tab[data-tab-id]');
                     for (const c of candidates) {
                         const cid = Number(c.dataset.tabId);
                         if (cid === t.id) continue;
                         const r = c.getBoundingClientRect();
-                        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 12 && e.clientY <= r.bottom + 18) {
-                            c.classList.add('split-target');
-                            activeDrag.mode = 'split';
-                            activeDrag.targetId = cid;
+                        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 12 && e.clientY <= r.bottom + 14) {
+                            const rel = (e.clientX - r.left) / Math.max(1, r.width);
+                            if (rel >= 0.26 && rel <= 0.74) {
+                                c.classList.add('split-target');
+                                activeDrag.mode = 'split';
+                                activeDrag.targetId = cid;
+                            } else {
+                                const after = rel > 0.74;
+                                activeDrag.mode = 'reorder';
+                                activeDrag.targetId = cid;
+                                activeDrag.after = after;
+                                if (reorderLine) {
+                                    reorderLine.style.left = `${Math.round(after ? r.right - 1 : r.left - 1)}px`;
+                                    reorderLine.classList.remove('hidden');
+                                }
+                            }
                             break;
                         }
+                    }
+                    if (ghostBadge) {
+                        ghostBadge.className = 'tab-drag-ghost-badge';
+                        if (activeDrag.mode === 'split') ghostBadge.textContent = '⫼ Split Screen';
+                        else if (activeDrag.mode === 'reorder') ghostBadge.textContent = '⇄ Move Tab';
+                        else ghostBadge.textContent = 'Move';
                     }
                 }
             });
@@ -1943,16 +2217,25 @@
                 const d = activeDrag;
                 activeDrag = null;
                 el.classList.remove('tab-dragging');
+                document.body.classList.remove('tab-dragging-active');
                 tabBar.querySelectorAll('.tab.split-target').forEach(n => n.classList.remove('split-target'));
                 if (detachHint) detachHint.classList.add('hidden');
+                if (ghostEl) ghostEl.classList.add('hidden');
+                if (reorderLine) reorderLine.classList.add('hidden');
+                if (dropTray) dropTray.classList.add('hidden');
                 try { if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId); } catch (_) {}
                 if (d.moved) {
+                    sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
                     dragSuppressClick = true;
                     setTimeout(() => { dragSuppressClick = false; }, 60);
-                    if (d.mode === 'detach') {
+                    if (d.mode === 'rejoin' && d.targetPid) {
+                        sendIpc({ type: 'rejoin_tab', tab_id: d.tabId, target_pid: d.targetPid });
+                    } else if (d.mode === 'detach') {
                         sendIpc({ type: 'detach_tab', id: d.tabId });
                     } else if (d.mode === 'split' && d.targetId) {
                         sendIpc({ type: 'split_tabs', source_id: d.tabId, target_id: d.targetId });
+                    } else if (d.mode === 'reorder' && d.targetId) {
+                        sendIpc({ type: 'reorder_tab', source_id: d.tabId, target_id: d.targetId, after: d.after });
                     }
                 }
             };
@@ -1969,28 +2252,49 @@
             return el;
         }
 
-        tabBar.innerHTML = '';
-        const renderedIds = new Set();
-        state.tabs.forEach(t => {
-            if (renderedIds.has(t.id)) return;
-            const sg = splitGroups.find(g => g.left_id === t.id || g.right_id === t.id);
-            if (sg) {
-                const leftTab = state.tabs.find(x => x.id === sg.left_id);
-                const rightTab = state.tabs.find(x => x.id === sg.right_id);
-                if (leftTab && rightTab) {
-                    renderedIds.add(leftTab.id);
-                    renderedIds.add(rightTab.id);
-                    const grp = document.createElement('div');
-                    grp.className = 'tab-split-group';
-                    grp.appendChild(makeTabEl(leftTab));
-                    grp.appendChild(makeTabEl(rightTab));
-                    tabBar.appendChild(grp);
-                    return;
+        if (!(activeDrag && activeDrag.moved)) {
+            tabBar.innerHTML = '';
+            const renderedIds = new Set();
+            state.tabs.forEach(t => {
+                if (renderedIds.has(t.id)) return;
+                const sg = splitGroups.find(g => g.left_id === t.id || g.right_id === t.id);
+                if (sg) {
+                    const leftTab = state.tabs.find(x => x.id === sg.left_id);
+                    const rightTab = state.tabs.find(x => x.id === sg.right_id);
+                    if (leftTab && rightTab) {
+                        renderedIds.add(leftTab.id);
+                        renderedIds.add(rightTab.id);
+                        const grp = document.createElement('div');
+                        grp.className = 'tab-split-group';
+                        grp.appendChild(makeTabEl(leftTab));
+                        grp.appendChild(makeTabEl(rightTab));
+                        tabBar.appendChild(grp);
+                        return;
+                    }
                 }
-            }
-            renderedIds.add(t.id);
-            tabBar.appendChild(makeTabEl(t));
-        });
+                renderedIds.add(t.id);
+                tabBar.appendChild(makeTabEl(t));
+            });
+
+            const plus = document.createElement('button');
+            plus.className = 'new-tab-btn';
+            plus.title = 'New Tab (Ctrl+T)';
+            plus.textContent = '+';
+            plus.addEventListener('click', () => sendIpc({ type: 'new_tab', url: 'pacbrowse://newtab' }));
+            tabBar.appendChild(plus);
+
+            const rejoinBtn = document.createElement('button');
+            rejoinBtn.id = 'btn-rejoin';
+            rejoinBtn.className = 'rejoin-btn' + (cachedOtherWindows.length > 0 ? '' : ' hidden');
+            rejoinBtn.textContent = '🧲 Rejoin';
+            rejoinBtn.addEventListener('click', () => {
+                if (cachedOtherWindows.length > 0) {
+                    sendIpc({ type: 'rejoin_tab', tab_id: null, target_pid: cachedOtherWindows[0].pid });
+                }
+            });
+            tabBar.appendChild(rejoinBtn);
+            updateRejoinButton();
+        }
 
         const activeSplit = splitGroups.find(g => g.left_id === state.activeTabId || g.right_id === state.activeTabId);
         const splitPill = document.getElementById('split-pill');
@@ -2002,12 +2306,6 @@
                 splitRatioLbl.textContent = `⫼ ${lPct}|${100 - lPct}`;
             }
         }
-        const plus = document.createElement('button');
-        plus.className = 'new-tab-btn';
-        plus.title = 'New Tab (Ctrl+T)';
-        plus.textContent = '+';
-        plus.addEventListener('click', () => sendIpc({ type: 'new_tab', url: 'pacbrowse://newtab' }));
-        tabBar.appendChild(plus);
 
         if (document.activeElement !== omnibox) {
             omnibox.value = state.activeUrl === 'pacbrowse://newtab' ? '' : (state.activeUrl || '');
@@ -2403,7 +2701,16 @@
         omnibox.select();
         setTimeout(() => { omnibox.focus(); omnibox.select(); }, 15);
     };
+    tabBar.addEventListener('selectstart', (e) => e.preventDefault());
     window.closeAllPopups = function() {
+        if (activeDrag && activeDrag.moved) {
+            activeDrag.el.classList.remove('tab-dragging');
+            activeDrag = null;
+            document.body.classList.remove('tab-dragging-active');
+            document.getElementById('tab-drag-ghost')?.classList.add('hidden');
+            document.getElementById('tab-reorder-line')?.classList.add('hidden');
+            document.getElementById('tab-drop-tray')?.classList.add('hidden');
+        }
         closeOmniDropdown();
         closeSettingsDropdown();
         const om = document.getElementById('bm-overflow-menu');

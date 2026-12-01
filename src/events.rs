@@ -10,4 +10,6 @@ pub enum UserEvent {
     DownloadStarted { filename: String, url: String, path: String },
     UpdateStatus { ok: bool, message: String },
     ResizeSplit { ratio: f64 },
+    FocusWindow,
+    OtherWindows(Vec<crate::window_ipc::WindowInfo>),
 }
