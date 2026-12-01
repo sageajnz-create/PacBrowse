@@ -952,7 +952,7 @@
         top: -6px;
         right: calc(100% + 14px);
         width: 255px;
-        max-height: 410px;
+        max-height: min(480px, calc(100vh - 24px));
         overflow-y: auto;
         background: var(--bg-surface);
         border: 1px solid var(--border-subtle);
@@ -1385,6 +1385,27 @@
     let subCloseTimer = null;
     let subSwitchTimer = null;
 
+    function positionSubmenu(item, sub) {
+        sub.style.top = '';
+        sub.style.bottom = '';
+        sub.style.maxHeight = '';
+        const vh = window.innerHeight || 720;
+        const margin = 10;
+        const maxH = Math.max(180, vh - margin * 2);
+        sub.style.maxHeight = maxH + 'px';
+        const itemRect = item.getBoundingClientRect();
+        const subRect = sub.getBoundingClientRect();
+        let desiredTop = itemRect.top - 6;
+        if (desiredTop + subRect.height > vh - margin) {
+            desiredTop = vh - margin - subRect.height;
+        }
+        if (desiredTop < margin) {
+            desiredTop = margin;
+        }
+        sub.style.top = Math.round(desiredTop - itemRect.top) + 'px';
+        sub.style.bottom = 'auto';
+    }
+
     function switchSubmenuTo(item) {
         if (openSubItem && openSubItem !== item) {
             openSubItem.classList.remove('submenu-open');
@@ -1392,6 +1413,8 @@
         openSubItem = item && item.querySelector(':scope > .pm-submenu') ? item : null;
         if (openSubItem) {
             openSubItem.classList.add('submenu-open');
+            const sub = openSubItem.querySelector(':scope > .pm-submenu');
+            if (sub) positionSubmenu(openSubItem, sub);
         }
     }
 
