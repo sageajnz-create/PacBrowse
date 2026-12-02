@@ -739,10 +739,16 @@
                 bListEl.appendChild(label);
             });
         }
-        window.__onImportResult = (added) => {
+        window.__onImportResult = (added, addedCreds = 0) => {
             const st = document.getElementById('bm-import-status');
-            if (st) st.textContent = added > 0 ? `Imported ${added} new bookmarks!` : 'All selected bookmarks are already in PacBrowse.';
-            if (added > 0) setTimeout(() => location.reload(), 650);
+            if (st) {
+                if (added > 0 || addedCreds > 0) {
+                    st.textContent = `Imported ${added} bookmarks and ${addedCreds} saved logins!`;
+                } else {
+                    st.textContent = 'All selected bookmarks and logins are already in PacBrowse.';
+                }
+            }
+            if (added > 0 || addedCreds > 0) setTimeout(() => location.reload(), 650);
         };
         document.getElementById('bm-import-btn').addEventListener('click', () => {
             const ids = Array.from(document.querySelectorAll('.bm-browser-cb:checked')).map(c => c.value);

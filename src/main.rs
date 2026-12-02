@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adblock;
+mod browser_import;
 mod events;
 mod platform;
 mod state;
@@ -1985,6 +1986,7 @@ fn main() {
                             let mut seen: std::collections::HashSet<String> =
                                 g.bookmarks.iter().map(|b| b.url.clone()).collect();
                             let mut added = 0usize;
+                            let mut added_creds = 0usize;
                             let ts = Utc::now().timestamp_millis();
                             for id in &browser_ids {
                                 if let Some(b) = detected.iter().find(|d| &d.id == id) {
@@ -2000,15 +2002,31 @@ fn main() {
                                             });
                                         }
                                     }
+                                    for (origin, username, password) in browser_import::read_browser_logins(&b.path) {
+                                        let before = g.saved_credentials.len();
+                                        g.upsert_credential(origin, username, password);
+                                        if g.saved_credentials.len() > before {
+                                            added_creds += 1;
+                                        }
+                                    }
                                 }
                             }
-                            if added > 0 {
+                            if added > 0 || added_creds > 0 {
                                 g.save();
+                            }
+                            if added_creds > 0
+                                && let Ok(mut sb) = shared_blocker.write()
+                            {
+                                sb.saved_credentials = g
+                                    .saved_credentials
+                                    .iter()
+                                    .map(|c| (c.origin.clone(), c.username.clone(), c.password.clone()))
+                                    .collect();
                             }
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                 let js = format!(
-                                    "window.__onImportResult && window.__onImportResult({added});"
+                                    "window.__onImportResult && window.__onImportResult({added}, {added_creds});"
                                 );
                                 let _ = t.webview.evaluate_script(&js);
                             }

@@ -24,6 +24,14 @@ chrono = { version = "0.4", features = ["serde"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = "0.15"
 rusqlite = { version = "0.32", features = ["bundled"] }
+base64 = "0.22"
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
+des = "0.8"
+pbkdf2 = "0.12"
+hmac = "0.12"
+sha1 = "0.10"
+sha2 = "0.10"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"

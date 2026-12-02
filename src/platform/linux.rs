@@ -10,8 +10,9 @@ use std::sync::{
 use tao::event_loop::EventLoopProxy;
 use url::Url;
 use webkit2gtk::{
-    CacheModel, DownloadExt, LoadEvent, MemoryPressureSettings, NavigationAction, SettingsExt,
-    URIRequestExt, UserContentManagerExt, WebContextExt, WebViewExt, WebsiteDataManager,
+    CacheModel, DownloadExt, LoadEvent, MemoryPressureSettings, NavigationAction,
+    NavigationPolicyDecisionExt, PolicyDecisionExt, SettingsExt, URIRequestExt,
+    UserContentManagerExt, WebContextExt, WebViewExt, WebsiteDataManager,
 };
 use gtk::prelude::*;
 use std::collections::hash_map::DefaultHasher;
@@ -294,8 +295,11 @@ pub fn install_tab_hooks(
             && let Some(host) = parsed_uri.host_str()
         {
             let host_lower = host.to_ascii_lowercase();
-            let creds: Vec<(&str, &str)> = Vec::new();
-            let _ = creds;
+            let is_google_auth = host_lower == "accounts.google.com"
+                || host_lower.ends_with(".google.com")
+                || host_lower == "google.com"
+                || host_lower.ends_with(".youtube.com")
+                || host_lower == "youtube.com";
             let matched_json = shared_nav
                 .read()
                 .map(|g| {
@@ -304,10 +308,22 @@ pub fn install_tab_hooks(
                         .iter()
                         .filter(|(orig, _, _)| {
                             let o = orig.as_str();
-                            !o.is_empty()
-                                && (host_lower == o || host_lower.ends_with(&format!(".{o}")))
+                            if o.is_empty() {
+                                return false;
+                            }
+                            if host_lower == o
+                                || host_lower.ends_with(&format!(".{o}"))
+                                || o.ends_with(&format!(".{host_lower}"))
+                            {
+                                return true;
+                            }
+                            is_google_auth
+                                && (o == "google.com"
+                                    || o.ends_with(".google.com")
+                                    || o == "youtube.com"
+                                    || o.ends_with(".youtube.com"))
                         })
-                        .map(|(_, u, p)| serde_json::json!({ "u": u, "p": p }))
+                        .map(|(orig, u, p)| serde_json::json!({ "u": u, "p": p, "o": orig }))
                         .collect();
                     serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string())
                 })
@@ -316,25 +332,67 @@ pub fn install_tab_hooks(
                 r#"(function(){{
   if(window.__pbCredHooked) return; window.__pbCredHooked = true;
   const creds = {matched_json};
-  const fire = (el, val) => {{
-    if(!el || el.value) return;
-    el.value = val;
+  const setVal = (el, val) => {{
+    if(!el) return;
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+    if(setter) setter.call(el, val); else el.value = val;
     el.dispatchEvent(new Event('input', {{ bubbles: true }}));
     el.dispatchEvent(new Event('change', {{ bubbles: true }}));
   }};
-  const tryFill = () => {{
+  const getUserEl = () => document.querySelector('input[type="email"], input[autocomplete="username"], input[name*="user" i], input[name*="email" i], input[id*="identifier" i]');
+  const getPassEl = () => document.querySelector('input[type="password"]');
+  let popEl = null;
+  const hidePop = () => {{ if(popEl) {{ popEl.remove(); popEl = null; }} }};
+  const showPop = (anchor) => {{
+    if(!creds.length || !anchor) return;
+    hidePop();
+    const r = anchor.getBoundingClientRect();
+    if(r.width < 20 || r.height < 10) return;
+    popEl = document.createElement('div');
+    popEl.style.cssText = 'position:fixed;z-index:2147483647;background:#0f172a;color:#f8fafc;border:1px solid rgba(96,165,250,0.55);border-radius:10px;padding:4px;box-shadow:0 12px 32px rgba(0,0,0,0.75);font-family:system-ui,sans-serif;font-size:13px;min-width:' + Math.max(220, Math.round(r.width)) + 'px;left:' + Math.round(r.left) + 'px;top:' + Math.round(r.bottom + 4) + 'px;';
+    creds.slice(0, 6).forEach(c => {{
+      const row = document.createElement('div');
+      row.style.cssText = 'padding:7px 10px;border-radius:7px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;';
+      row.innerHTML = '<span>🔑 <strong>' + c.u.replace(/[<>&]/g,'') + '</strong></span><span style="opacity:0.65;font-size:11px">' + (c.o || '') + '</span>';
+      row.onmouseenter = () => {{ row.style.background = 'rgba(59,130,246,0.28)'; }};
+      row.onmouseleave = () => {{ row.style.background = 'transparent'; }};
+      row.onmousedown = (ev) => {{
+        ev.preventDefault();
+        const u = getUserEl();
+        const p = getPassEl();
+        if(u && c.u) setVal(u, c.u);
+        if(p && c.p) setVal(p, c.p);
+        hidePop();
+      }};
+      popEl.appendChild(row);
+    }});
+    document.body.appendChild(popEl);
+  }};
+  const tryAuto = () => {{
     if(!creds.length) return;
     const c = creds[0];
-    const u = document.querySelector('input[type="email"], input[autocomplete="username"], input[name*="user" i], input[name*="email" i], input[id*="identifier" i]');
-    const p = document.querySelector('input[type="password"]');
-    if(u && c.u) fire(u, c.u);
-    if(p && c.p) fire(p, c.p);
+    const u = getUserEl();
+    const p = getPassEl();
+    if(u && !u.value && c.u) setVal(u, c.u);
+    if(p && !p.value && c.p) setVal(p, c.p);
   }};
-  tryFill();
-  setTimeout(tryFill, 650);
+  tryAuto();
+  setTimeout(tryAuto, 550);
+  if(creds.length) {{
+    const mo = new MutationObserver(() => tryAuto());
+    mo.observe(document.documentElement, {{ childList: true, subtree: true }});
+    setTimeout(() => mo.disconnect(), 8000);
+  }}
+  document.addEventListener('focusin', (e) => {{
+    const t = e.target;
+    if(t && t.tagName === 'INPUT' && (t.type === 'password' || t.type === 'email' || (t.autocomplete || '').includes('user') || /user|email|identifier/i.test((t.name||'') + (t.id||'')))) {{
+      showPop(t);
+    }}
+  }}, true);
+  document.addEventListener('focusout', () => setTimeout(hidePop, 180), true);
   const capture = () => {{
-    const p = document.querySelector('input[type="password"]');
-    const u = document.querySelector('input[type="email"], input[autocomplete="username"], input[name*="user" i], input[name*="email" i], input[id*="identifier" i], input[type="text"]');
+    const p = getPassEl();
+    const u = getUserEl() || document.querySelector('input[type="text"]');
     if(u && u.value && !p) {{
       try {{ sessionStorage.setItem('__pb_pending_user', u.value.trim()); }} catch(_){{}}
     }}
@@ -378,14 +436,62 @@ pub fn install_tab_hooks(
     // 5. NewWindowRequested -> open target="_blank" in a new PacBrowse tab (or block ad popups)
     let shared_pop = shared.clone();
     let proxy_pop = proxy.clone();
-    wk.connect_create(move |_view, action: &NavigationAction| {
+    wk.connect_create(move |view, action: &NavigationAction| {
         let target_url = action
             .request()
             .and_then(|r| r.uri())
             .map(|u| u.to_string())
             .unwrap_or_default();
-        if target_url.is_empty() {
-            return None;
+        if target_url.is_empty() || target_url == "about:blank" {
+            let popup = webkit2gtk::WebView::with_related_view(view);
+            let popup_shared = shared_pop.clone();
+            let popup_proxy = proxy_pop.clone();
+            let handled = std::rc::Rc::new(std::cell::Cell::new(false));
+            let handled_nav = handled.clone();
+            let popup_ref = popup.clone();
+            popup.connect_decide_policy(move |_pv, decision, dtype| {
+                if handled_nav.get() {
+                    return false;
+                }
+                if matches!(dtype, webkit2gtk::PolicyDecisionType::NavigationAction)
+                    && let Some(nav) = decision.downcast_ref::<webkit2gtk::NavigationPolicyDecision>()
+                    && let Some(act) = nav.navigation_action()
+                    && let Some(req) = act.request()
+                    && let Some(uri) = req.uri()
+                {
+                    let u = uri.to_string();
+                    if u.starts_with("http://") || u.starts_with("https://") {
+                        handled_nav.set(true);
+                        decision.ignore();
+                        let (block_popups, adblock_on, wl, rules, page_url) = popup_shared
+                            .read()
+                            .map(|g| {
+                                (
+                                    g.block_popups,
+                                    g.adblock_enabled,
+                                    g.whitelisted_domains.clone(),
+                                    g.custom_block_rules.clone(),
+                                    g.tab_urls.get(&tab_id).cloned(),
+                                )
+                            })
+                            .unwrap_or((true, true, Default::default(), Vec::new(), None));
+                        if block_popups
+                            && AdBlocker::should_block(adblock_on, &u, page_url.as_deref(), &wl, &rules)
+                        {
+                            let _ = popup_proxy.send_event(UserEvent::AdBlocked { tab_id });
+                        } else {
+                            let _ = popup_proxy.send_event(UserEvent::OpenNewTab { url: u });
+                        }
+                        let pv_close = popup_ref.clone();
+                        glib::idle_add_local_once(move || unsafe {
+                            pv_close.destroy();
+                        });
+                        return true;
+                    }
+                }
+                false
+            });
+            return Some(popup.upcast());
         }
         let (block_popups, adblock_on, wl, rules, page_url) = shared_pop
             .read()
