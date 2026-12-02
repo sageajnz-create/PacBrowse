@@ -15,14 +15,14 @@
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingStart="6dp"
-        android:paddingEnd="6dp"
+        android:paddingEnd="4dp"
         android:background="@color/pac_surface">
 
         <!-- Ghost-Shield AdBlock Toggle + Badge -->
         <FrameLayout
             android:id="@+id/btn_shield_wrap"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:clickable="true"
             android:focusable="true"
             android:background="?attr/selectableItemBackgroundBorderless">
@@ -33,23 +33,23 @@
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:text="🛡"
-                android:textSize="17sp" />
+                android:textSize="16sp" />
 
             <TextView
                 android:id="@+id/shield_badge"
                 android:layout_width="wrap_content"
-                android:layout_height="14dp"
+                android:layout_height="13dp"
                 android:layout_gravity="bottom|end"
-                android:layout_marginEnd="2dp"
-                android:layout_marginBottom="3dp"
-                android:minWidth="14dp"
+                android:layout_marginEnd="1dp"
+                android:layout_marginBottom="2dp"
+                android:minWidth="13dp"
                 android:paddingStart="3dp"
                 android:paddingEnd="3dp"
                 android:gravity="center"
-                android:background="#22C55E"
+                android:background="@drawable/bg_badge_pill"
                 android:text="0"
                 android:textColor="#041008"
-                android:textSize="9sp"
+                android:textSize="8.5sp"
                 android:textStyle="bold" />
         </FrameLayout>
 
@@ -57,7 +57,7 @@
         <LinearLayout
             android:id="@+id/omnibox_pill"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="36dp"
             android:layout_weight="1"
             android:layout_marginStart="4dp"
             android:layout_marginEnd="4dp"
@@ -65,14 +65,14 @@
             android:gravity="center_vertical"
             android:paddingStart="10dp"
             android:paddingEnd="4dp"
-            android:background="@color/pac_surface_alt">
+            android:background="@drawable/bg_omnibox">
 
             <TextView
                 android:id="@+id/omnibox_lock"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="🟡"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:layout_marginEnd="6dp" />
 
             <EditText
@@ -84,7 +84,7 @@
                 android:hint="@string/omnibox_hint"
                 android:textColor="@color/pac_text"
                 android:textColorHint="@color/pac_muted"
-                android:textSize="13.5sp"
+                android:textSize="13sp"
                 android:singleLine="true"
                 android:imeOptions="actionGo"
                 android:inputType="textUri"
@@ -92,25 +92,52 @@
 
             <TextView
                 android:id="@+id/btn_bookmark"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
                 android:gravity="center"
                 android:text="☆"
-                android:textSize="16sp"
+                android:textSize="15sp"
                 android:textColor="@color/pac_muted"
                 android:clickable="true"
                 android:focusable="true"
                 android:background="?attr/selectableItemBackgroundBorderless" />
         </LinearLayout>
 
+        <!-- One-Click Theme Cycler -->
+        <TextView
+            android:id="@+id/btn_theme_cycle"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="3dp"
+            android:gravity="center"
+            android:background="@drawable/bg_toolbar_btn"
+            android:text="🎨"
+            android:textSize="14sp"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <!-- One-Click Work / Arcade (Landscape) Toggle -->
+        <TextView
+            android:id="@+id/btn_mode_toggle"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="3dp"
+            android:gravity="center"
+            android:background="@drawable/bg_toolbar_btn"
+            android:text="💼"
+            android:textSize="14sp"
+            android:clickable="true"
+            android:focusable="true" />
+
         <!-- Downloads Button -->
         <FrameLayout
             android:id="@+id/btn_downloads_wrap"
-            android:layout_width="38dp"
-            android:layout_height="40dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="3dp"
+            android:background="@drawable/bg_toolbar_btn"
             android:clickable="true"
-            android:focusable="true"
-            android:background="?attr/selectableItemBackgroundBorderless">
+            android:focusable="true">
 
             <TextView
                 android:id="@+id/btn_downloads_icon"
@@ -119,22 +146,22 @@
                 android:gravity="center"
                 android:text="⬇"
                 android:textColor="@color/pac_text"
-                android:textSize="16sp" />
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/downloads_badge"
                 android:layout_width="wrap_content"
-                android:layout_height="14dp"
+                android:layout_height="13dp"
                 android:layout_gravity="bottom|end"
-                android:layout_marginEnd="2dp"
-                android:layout_marginBottom="3dp"
-                android:minWidth="14dp"
+                android:layout_marginEnd="1dp"
+                android:layout_marginBottom="1dp"
+                android:minWidth="13dp"
                 android:paddingStart="3dp"
                 android:paddingEnd="3dp"
                 android:gravity="center"
-                android:background="@color/pac_accent"
+                android:background="@drawable/bg_badge_pill"
                 android:textColor="#041018"
-                android:textSize="9sp"
+                android:textSize="8.5sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
         </FrameLayout>
@@ -142,12 +169,11 @@
         <!-- Tabs Count Button -->
         <TextView
             android:id="@+id/btn_tabs"
-            android:layout_width="32dp"
-            android:layout_height="28dp"
-            android:layout_marginStart="2dp"
+            android:layout_width="30dp"
+            android:layout_height="32dp"
             android:layout_marginEnd="2dp"
             android:gravity="center"
-            android:background="@color/pac_surface_alt"
+            android:background="@drawable/bg_toolbar_btn"
             android:text="1"
             android:textColor="@color/pac_text"
             android:textSize="12sp"
@@ -158,12 +184,12 @@
         <!-- Overflow Menu Button -->
         <TextView
             android:id="@+id/btn_menu"
-            android:layout_width="36dp"
-            android:layout_height="40dp"
+            android:layout_width="30dp"
+            android:layout_height="36dp"
             android:gravity="center"
             android:text="⋮"
             android:textColor="@color/pac_text"
-            android:textSize="20sp"
+            android:textSize="19sp"
             android:textStyle="bold"
             android:clickable="true"
             android:focusable="true"

@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.Uri
@@ -82,6 +83,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shieldBadge: TextView
     private lateinit var btnDownloadsWrap: View
     private lateinit var downloadsBadge: TextView
+    private lateinit var btnThemeCycle: TextView
+    private lateinit var btnModeToggle: TextView
     private lateinit var btnTabs: TextView
     private lateinit var btnMenu: TextView
     private lateinit var pageProgress: ProgressBar
@@ -181,6 +184,8 @@ class MainActivity : AppCompatActivity() {
         createTab(launchUrl, select = true)
         updateShieldUi()
         updateDownloadsBadge()
+        updateThemeUi()
+        applyOrientationAndModeUi()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -213,6 +218,8 @@ class MainActivity : AppCompatActivity() {
         shieldBadge = findViewById(R.id.shield_badge)
         btnDownloadsWrap = findViewById(R.id.btn_downloads_wrap)
         downloadsBadge = findViewById(R.id.downloads_badge)
+        btnThemeCycle = findViewById(R.id.btn_theme_cycle)
+        btnModeToggle = findViewById(R.id.btn_mode_toggle)
         btnTabs = findViewById(R.id.btn_tabs)
         btnMenu = findViewById(R.id.btn_menu)
         pageProgress = findViewById(R.id.page_progress)
@@ -261,6 +268,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnDownloadsWrap.setOnClickListener { openDownloadsSheet() }
+        btnThemeCycle.setOnClickListener { cycleTheme() }
+        btnModeToggle.setOnClickListener { toggleWorkArcadeMode() }
         btnTabs.setOnClickListener { openTabsSheet() }
         btnMenu.setOnClickListener { showOverflowMenu(it) }
 
@@ -673,6 +682,49 @@ class MainActivity : AppCompatActivity() {
         btnTabs.text = tabs.size.toString()
     }
 
+    private fun cycleTheme() {
+        val order = listOf("arcade", "cyber", "matrix", "amber", "frost")
+        val idx = order.indexOf(data.settings.themeAccent)
+        val next = order[(idx + 1) % order.size]
+        data.settings.themeAccent = next
+        saveData()
+        updateThemeUi()
+        pushThemeToPages()
+        val label = next.replaceFirstChar { it.uppercase() }
+        toast("Theme: $label")
+    }
+
+    private fun updateThemeUi() {
+        val accentHex = when (data.settings.themeAccent) {
+            "cyber" -> "#F472B6"
+            "matrix" -> "#34D399"
+            "amber" -> "#FB923C"
+            "frost" -> "#BAE6FD"
+            else -> "#38BDF8"
+        }
+        val color = Color.parseColor(accentHex)
+        pageProgress.progressTintList = ColorStateList.valueOf(color)
+        btnThemeCycle.setTextColor(color)
+    }
+
+    private fun toggleWorkArcadeMode() {
+        data.settings.workMode = !data.settings.workMode
+        saveData()
+        applyOrientationAndModeUi()
+        pushWorkModeToPages()
+        toast(if (data.settings.workMode) "Work Mode (Portrait)" else "Arcade Mode (Landscape)")
+    }
+
+    private fun applyOrientationAndModeUi() {
+        val work = data.settings.workMode
+        btnModeToggle.text = if (work) "💼" else "🕹️"
+        requestedOrientation = if (work) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+
     private fun updateDownloadsBadge() {
         val active = data.downloads.count { it.status == "in_progress" }
         val total = data.downloads.size
@@ -870,11 +922,7 @@ class MainActivity : AppCompatActivity() {
                     tab?.webView?.reload()
                     toast(if (data.settings.desktopSite) "Desktop mode ON" else "Mobile mode ON")
                 }
-                10 -> {
-                    data.settings.workMode = !data.settings.workMode
-                    saveData()
-                    pushWorkModeToPages()
-                }
+                10 -> toggleWorkArcadeMode()
                 11 -> navigateCurrentTab("pacbrowse://settings")
                 12 -> {
                     val url = tab?.url ?: return@setOnMenuItemClickListener true
@@ -1160,6 +1208,7 @@ class MainActivity : AppCompatActivity() {
             "toggle_work_mode" -> {
                 data.settings.workMode = !data.settings.workMode
                 saveData()
+                applyOrientationAndModeUi()
                 pushWorkModeToPages()
             }
             "update_settings" -> {
@@ -1185,6 +1234,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 saveData()
                 updateShieldUi()
+                updateThemeUi()
+                applyOrientationAndModeUi()
                 pushAdblockToPages()
                 pushThemeToPages()
             }

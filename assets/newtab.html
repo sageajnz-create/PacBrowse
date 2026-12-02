@@ -349,12 +349,13 @@
     .sugg-url { font-size: 11px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
     .search-box {
         width: 100%;
+        box-sizing: border-box;
         display: flex;
         align-items: center;
         background: rgba(13, 19, 36, 0.9);
         border: 1.5px solid rgba(96, 165, 250, 0.42);
         border-radius: 999px;
-        padding: 5px 7px 5px 16px;
+        padding: 5px 6px 5px 14px;
         box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
         transition: border-color 0.2s, box-shadow 0.2s;
     }
@@ -371,6 +372,8 @@
     }
     .search-input {
         flex: 1;
+        min-width: 0;
+        width: 100%;
         background: transparent;
         border: none;
         outline: none;
@@ -379,15 +382,30 @@
     }
     .search-input::placeholder { color: #64748b; }
     .search-submit {
+        flex-shrink: 0;
         background: linear-gradient(135deg, #3b82f6, #1d4ed8);
         color: #fff;
         border: none;
         border-radius: 999px;
-        padding: 8px 20px;
+        padding: 8px 16px;
         font-size: 13px;
         font-weight: 700;
         cursor: pointer;
         transition: transform 0.12s, background 0.15s;
+    }
+    @media (max-width: 600px) {
+        .landing-hub, body.work-mode .landing-hub {
+            width: calc(100% - 24px);
+            padding: 18px 16px;
+            gap: 12px;
+        }
+        .brand-logo { width: 38px; height: 38px; }
+        .brand-title { font-size: 22px; letter-spacing: 0.8px; }
+        .brand-sub { font-size: 9.5px; letter-spacing: 1.5px; }
+        .search-input { font-size: 14px; }
+        .search-submit { padding: 8px 14px; font-size: 12.5px; }
+        .work-clock-row { flex-wrap: wrap; gap: 6px; font-size: 11.5px; }
+        .claim-bar { flex-wrap: wrap; }
     }
     .search-submit:hover {
         background: linear-gradient(135deg, #60a5fa, #2563eb);

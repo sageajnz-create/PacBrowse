@@ -37,6 +37,7 @@ class PageRendererTest {
 
         val newtab = PageRenderer.renderFromLoader("newtab", data, "", loader)
         assertTrue(newtab.contains("PacBrowseBridge.postMessage"))
+        assertFalse(newtab.contains("/*ICON_DATA_URI*/"))
         assertFalse(newtab.contains("/*PACMAN_JS*/"))
         assertFalse(newtab.contains("/*PACMAN_CSS*/"))
         assertFalse(newtab.contains("/*PACMAN_STATS_JSON*/{}"))

@@ -531,13 +531,17 @@
   const panels = {
     linux: document.getElementById('panel-linux'),
     windows: document.getElementById('panel-windows'),
+    android: document.getElementById('panel-android'),
   };
   function selectOs(os) {
     tabs.forEach(t => t.classList.toggle('active', t.dataset.os === os));
-    Object.entries(panels).forEach(([k, el]) => el.classList.toggle('active', k === os));
+    Object.entries(panels).forEach(([k, el]) => {
+      if (el) el.classList.toggle('active', k === os);
+    });
   }
   tabs.forEach(t => t.addEventListener('click', () => selectOs(t.dataset.os)));
-  if (navigator.userAgent.includes('Windows')) selectOs('windows');
+  if (/Android/i.test(navigator.userAgent)) selectOs('android');
+  else if (navigator.userAgent.includes('Windows')) selectOs('windows');
 
   document.querySelectorAll('.copy-btn').forEach(btn => {
     btn.addEventListener('click', async () => {

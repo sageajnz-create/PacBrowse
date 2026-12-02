@@ -185,7 +185,7 @@ data class Settings(
     var themeAccent: String = "arcade",
     var themeMode: String = "dark",
     var crtEnabled: Boolean = false,
-    var workMode: Boolean = false,
+    var workMode: Boolean = true,
     var desktopSite: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject()
@@ -217,7 +217,7 @@ data class Settings(
                 themeAccent = obj.optString("theme_accent", "arcade"),
                 themeMode = obj.optString("theme_mode", "dark"),
                 crtEnabled = obj.optBoolean("crt_enabled", false),
-                workMode = obj.optBoolean("work_mode", false),
+                workMode = obj.optBoolean("work_mode", true),
                 desktopSite = obj.optBoolean("desktop_site", false)
             )
         }
