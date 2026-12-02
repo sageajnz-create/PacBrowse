@@ -1935,7 +1935,7 @@ dependencies = [
 
 [[package]]
 name = "pacbrowse"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "chrono",
  "dirs 6.0.0",
