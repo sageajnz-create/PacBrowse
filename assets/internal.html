@@ -443,10 +443,15 @@
                         <div class="row-desc">Player ID: ${esc((DATA.pacman && DATA.pacman.player_id) || '')} • High Score: ${(DATA.pacman && DATA.pacman.high_score) || 0}</div>
                     </div>
                     <div style="display:flex;gap:8px">
+                        <button class="btn" id="settings-claim-tag" style="background:#0284c7">🏷️ ${DATA.pacman && DATA.pacman.username ? 'Change Tag' : 'Claim Tag'}</button>
                         <button class="btn" id="settings-customize-pac" style="background:#7c3aed">🎨 Customize Pac</button>
                         <button class="btn" id="settings-export-save">💾 Save</button>
                         <button class="btn" id="settings-import-btn" style="background:#334155">📂 Load</button>
                     </div>
+                </div>
+                <div class="toolbar-row" id="settings-tag-row" style="display:none;margin-top:10px;margin-bottom:0">
+                    <input type="text" id="settings-tag-input" maxlength="20" placeholder="e.g. NeonChomp (2-20 chars)" value="${esc((DATA.pacman && DATA.pacman.username) || '')}" style="flex:1">
+                    <button class="btn" id="settings-tag-save">Save Tag</button>
                 </div>
             </div>
 
@@ -507,6 +512,15 @@
         });
 
         window.__onSaveStatus = (msg) => alert(msg);
+        document.getElementById('settings-claim-tag').addEventListener('click', () => {
+            const row = document.getElementById('settings-tag-row');
+            row.style.display = row.style.display === 'none' ? 'flex' : 'none';
+            if (row.style.display === 'flex') document.getElementById('settings-tag-input').focus();
+        });
+        document.getElementById('settings-tag-save').addEventListener('click', () => {
+            const val = document.getElementById('settings-tag-input').value.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20);
+            if (val.length >= 2) sendIpc({ type: 'claim_username', username: val });
+        });
         document.getElementById('settings-customize-pac').addEventListener('click', () => {
             sendIpc({ type: 'navigate', url: 'pacbrowse://newtab?customize=pac' });
         });

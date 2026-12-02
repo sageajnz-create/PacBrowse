@@ -1547,6 +1547,7 @@
             <div class="pm-right"><span>›</span></div>
             <div class="pm-submenu">
                 <div class="pm-sub-title">Arcade Profile & Backup</div>
+                <div class="pm-item" id="pm-claim-tag"><div class="pm-left"><span>🏷️</span><span class="pm-label" id="pm-claim-tag-label">Claim Arcade Tag...</span></div></div>
                 <div class="pm-item" id="pm-customize-pac"><div class="pm-left"><span>🎨</span><span class="pm-label">Customize Your Pac</span></div></div>
                 <div class="pm-sep"></div>
                 <div class="pm-item" id="sd-save-btn"><div class="pm-left"><span>💾</span><span class="pm-label">Save Profile Backup</span></div></div>
@@ -2212,6 +2213,17 @@
         closeSettingsDropdown();
         sendIpc({ type: 'navigate', url: 'pacbrowse://newtab?customize=pac' });
     }
+    document.getElementById('pm-claim-tag').addEventListener('click', async () => {
+        closeSettingsDropdown();
+        if (!window.__openInlinePrompt) return;
+        const cur = document.getElementById('pm-username').textContent;
+        const next = await window.__openInlinePrompt('Claim Your Arcade Tag (2-20 chars)', cur === 'Guest' ? '' : cur);
+        if (next === null) return;
+        const clean = next.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20);
+        if (clean.length >= 2) {
+            sendIpc({ type: 'claim_username', username: clean });
+        }
+    });
     document.getElementById('pm-customize-pac').addEventListener('click', openPacCustomizer);
     document.getElementById('pm-appearance-pac').addEventListener('click', openPacCustomizer);
     document.getElementById('sd-save-btn').addEventListener('click', () => {
@@ -2736,6 +2748,8 @@
         }
         const uname = state.username || 'Guest';
         document.getElementById('pm-username').textContent = uname;
+        const claimLbl = document.getElementById('pm-claim-tag-label');
+        if (claimLbl) claimLbl.textContent = state.username ? 'Change Arcade Tag...' : 'Claim Arcade Tag...';
         document.getElementById('pm-avatar').innerHTML = renderPacSvg(state.pacStyle, 20);
         document.getElementById('btn-settings').innerHTML = renderPacSvg(state.pacStyle, 18);
         document.getElementById('sd-adblock').checked = !!state.adblockEnabled;
@@ -3122,6 +3136,7 @@
                 };
             });
         }
+        window.__openInlinePrompt = openInlinePrompt;
 
         function closeBmCtxMenu() {
             if (bmCtxMenu.classList.contains('visible')) {

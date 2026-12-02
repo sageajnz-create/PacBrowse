@@ -1596,10 +1596,15 @@ fn main() {
                                 let mut g = data.write().unwrap();
                                 g.pacman.username = Some(clean.clone());
                                 g.save();
+                                sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                 let pac_json = serde_json::to_string(&g.pacman).unwrap_or_else(|_| "{}".to_string());
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
-                                    let js = format!("window.__onProfileUpdated && window.__onProfileUpdated({});", pac_json);
-                                    let _ = t.webview.evaluate_script(&js);
+                                    if t.url.starts_with("pacbrowse://settings") {
+                                        let _ = t.webview.evaluate_script("location.reload()");
+                                    } else {
+                                        let js = format!("window.__onProfileUpdated && window.__onProfileUpdated({});", pac_json);
+                                        let _ = t.webview.evaluate_script(&js);
+                                    }
                                 }
                             }
                         }
