@@ -617,7 +617,46 @@ fn sync_shared_blocker(shared: &Arc<RwLock<SharedBlockerState>>, data: &BrowserD
     }
 }
 
+fn cleanup_update_residuals() {
+    let tmp = std::env::temp_dir();
+    for name in [
+        "pacbrowse-update.tar.gz",
+        "pacbrowse-update.exe",
+        "PacBrowseSetup-update.exe",
+    ] {
+        let _ = std::fs::remove_file(tmp.join(name));
+    }
+    let _ = std::fs::remove_dir_all(tmp.join("pacbrowse-update-extract"));
+
+    if let Ok(exe_path) = std::env::current_exe()
+        && let Some(exe_dir) = exe_path.parent()
+        && let Ok(entries) = std::fs::read_dir(exe_dir)
+    {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() || path == exe_path {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .unwrap_or_default();
+            let is_residual = matches!(ext.as_str(), "old" | "bak" | "tmp" | "new")
+                || name.starts_with("pacbrowse-update")
+                || name.starts_with("pacbrowse-old")
+                || name.starts_with("pacbrowse.old")
+                || name.starts_with("pacbrowsesetup-update");
+            if is_residual {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+}
+
 fn perform_self_update(url: &str, is_setup_exe: bool) -> Result<(), String> {
+    cleanup_update_residuals();
     #[cfg(target_os = "linux")]
     {
         let _ = is_setup_exe;
@@ -637,6 +676,8 @@ fn perform_self_update(url: &str, is_setup_exe: bool) -> Result<(), String> {
             .status()
             .map_err(|e| format!("Failed to run curl: {e}"))?;
         if !status.success() {
+            let _ = std::fs::remove_file(&tmp_tar);
+            let _ = std::fs::remove_dir_all(&tmp_dir);
             return Err("Failed to download update archive".to_string());
         }
 
@@ -648,11 +689,15 @@ fn perform_self_update(url: &str, is_setup_exe: bool) -> Result<(), String> {
             .status()
             .map_err(|e| format!("Failed to extract update: {e}"))?;
         if !untar.success() {
+            let _ = std::fs::remove_file(&tmp_tar);
+            let _ = std::fs::remove_dir_all(&tmp_dir);
             return Err("Failed to extract update archive".to_string());
         }
 
         let new_bin = tmp_dir.join("pacbrowse");
         if !new_bin.exists() {
+            let _ = std::fs::remove_file(&tmp_tar);
+            let _ = std::fs::remove_dir_all(&tmp_dir);
             return Err("Update archive missing pacbrowse binary".to_string());
         }
         let staged_bin = exe_dir.join("pacbrowse.new");
@@ -668,6 +713,7 @@ fn perform_self_update(url: &str, is_setup_exe: bool) -> Result<(), String> {
         }
         let _ = std::fs::remove_file(&tmp_tar);
         let _ = std::fs::remove_dir_all(&tmp_dir);
+        cleanup_update_residuals();
 
         std::process::Command::new(&exe_path)
             .spawn()
@@ -705,11 +751,17 @@ fn perform_self_update(url: &str, is_setup_exe: bool) -> Result<(), String> {
             return Ok(());
         }
         let pid = std::process::id();
+        let exe_dir_str = exe_path
+            .parent()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+            .replace('\'', "''");
         let swap_cmd = format!(
-            "while (Get-Process -Id {} -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 150 }}; Move-Item -Force '{}' '{}'; Start-Process '{}'",
+            "while (Get-Process -Id {} -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 150 }}; Move-Item -Force '{}' '{}'; Get-ChildItem -Path '{}' -File -ErrorAction SilentlyContinue | Where-Object {{ $_.Extension -in '.old','.bak','.tmp','.new' }} | Remove-Item -Force -ErrorAction SilentlyContinue; Start-Process '{}'",
             pid,
             tmp_file.display().to_string().replace('\'', "''"),
             exe_path.display().to_string().replace('\'', "''"),
+            exe_dir_str,
             exe_path.display().to_string().replace('\'', "''"),
         );
         std::process::Command::new("powershell")
@@ -728,6 +780,7 @@ fn perform_self_update(url: &str, is_setup_exe: bool) -> Result<(), String> {
 }
 
 fn main() {
+    std::thread::spawn(cleanup_update_residuals);
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
