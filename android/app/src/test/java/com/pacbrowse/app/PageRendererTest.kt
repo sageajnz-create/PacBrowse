@@ -27,7 +27,8 @@ class PageRendererTest {
         val assetsRoot = candidates.firstOrNull { File(it, "newtab.html").exists() }
             ?: error("Could not locate shared assets folder from ${File(".").absolutePath}")
 
-        assertTrue(File(assetsRoot, "sfx/waka.wav").exists())
+        assertTrue(File(assetsRoot, "sfx/eat_dot_0.wav").exists())
+        assertTrue(File(assetsRoot, "sfx/start.wav").exists())
         assertTrue(File(assetsRoot, "icon.png").exists())
         assertTrue(File(assetsRoot, "arcade-bg.jpg").exists())
 

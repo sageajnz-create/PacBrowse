@@ -83,7 +83,8 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk dist/PacBrowse-android.apk
           unzip -l dist/PacBrowse-android.apk | grep -q "assets/newtab.html"
           unzip -l dist/PacBrowse-android.apk | grep -q "assets/pacman.js"
-          unzip -l dist/PacBrowse-android.apk | grep -q "assets/sfx/waka.wav"
+          unzip -l dist/PacBrowse-android.apk | grep -q "assets/sfx/eat_dot_0.wav"
+          unzip -l dist/PacBrowse-android.apk | grep -q "assets/sfx/start.wav"
 
       - uses: actions/upload-artifact@v4
         with:
