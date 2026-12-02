@@ -21,6 +21,7 @@ pub struct WindowInfo {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum WindowCmd {
     AdoptTabs { urls: Vec<String> },
+    RefreshWindows,
 }
 
 fn windows_dir() -> PathBuf {
@@ -57,6 +58,10 @@ pub fn start_listener(proxy: EventLoopProxy<UserEvent>) -> Option<u16> {
                         }
                         let _ = proxy.send_event(UserEvent::FocusWindow);
                     }
+                    WindowCmd::RefreshWindows => {
+                        let list = list_other_windows();
+                        let _ = proxy.send_event(UserEvent::OtherWindows(list));
+                    }
                 }
             }
         }
@@ -78,8 +83,41 @@ pub fn publish_self(port: u16, title: &str, tab_count: usize) {
     }
 }
 
+pub fn broadcast_refresh_windows() {
+    let my_pid = std::process::id();
+    let Ok(entries) = fs::read_dir(windows_dir()) else {
+        return;
+    };
+    let Ok(payload) = serde_json::to_string(&WindowCmd::RefreshWindows) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(info) = serde_json::from_str::<WindowInfo>(&raw) else {
+            continue;
+        };
+        if info.pid == my_pid {
+            continue;
+        }
+        let addr = format!("127.0.0.1:{}", info.port);
+        if let Ok(addr_parsed) = addr.parse()
+            && let Ok(mut stream) =
+                TcpStream::connect_timeout(&addr_parsed, Duration::from_millis(50))
+        {
+            let _ = writeln!(stream, "{payload}");
+        }
+    }
+}
+
 pub fn cleanup_self() {
     let _ = fs::remove_file(descriptor_path(std::process::id()));
+    broadcast_refresh_windows();
 }
 
 pub fn list_other_windows() -> Vec<WindowInfo> {

@@ -209,6 +209,22 @@
     body.work-mode #work-bg-canvas {
         display: block;
     }
+    html:not(.no-crt) body.work-mode::after {
+        content: "";
+        position: fixed;
+        inset: 0;
+        background:
+            repeating-linear-gradient(
+                to bottom,
+                rgba(0, 0, 0, 0.28) 0px,
+                rgba(0, 0, 0, 0.28) 2px,
+                rgba(255, 255, 255, 0.03) 2px,
+                rgba(255, 255, 255, 0.03) 4px
+            );
+        box-shadow: inset 0 0 64px rgba(0, 0, 0, 0.42);
+        pointer-events: none;
+        z-index: 2;
+    }
     body.work-mode #pacman-stage,
     body.work-mode #launch-pacman-btn,
     body.work-mode #scoreboard-card,

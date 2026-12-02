@@ -1884,6 +1884,7 @@ fn main() {
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             window.set_visible(true);
                             refresh_other_windows_async(&proxy);
+                            std::thread::spawn(window_ipc::broadcast_refresh_windows);
                             let mut seen_hosts = std::collections::HashSet::new();
                             for bm in g.bookmarks.iter().take(12) {
                                 if let Ok(u) = url::Url::parse(&bm.url)
