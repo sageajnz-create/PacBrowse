@@ -53,16 +53,32 @@
         v: 0.35 + (i % 4) * 0.22,
     }));
 
-    // Authentic Arcade Pac-Man Web Audio Synthesizer
-    class RetroAudio {
+    // Authentic 1980 Arcade Pac-Man Audio Engine (Web Audio API + real WAV assets)
+    const SFX_FILES = [
+        'credit', 'start', 'eat_dot_0', 'eat_dot_1', 'eat_fruit', 'eat_ghost',
+        'death_0', 'death_1', 'extend', 'intermission',
+        'siren0', 'siren0_firstloop', 'siren1', 'siren1_firstloop',
+        'siren2', 'siren2_firstloop', 'siren3', 'siren3_firstloop',
+        'siren4', 'siren4_firstloop', 'fright', 'fright_firstloop',
+        'eyes', 'eyes_firstloop',
+    ];
+
+    class ArcadeAudio {
         constructor() {
             this.ctx = null;
             this.muted = false;
             this.chompFlip = false;
+            this.buffers = Object.create(null);
+            this.loading = Object.create(null);
+            this.preloaded = false;
+            this.loopKey = null;
+            this.loopNodes = [];
+            this.jingleNodes = [];
+            this.loopUnlockTime = 0;
         }
-        ensure() {
+        ensure(create = true) {
             if (this.muted) return null;
-            if (!this.ctx) {
+            if (!this.ctx && create) {
                 const AC = window.AudioContext || window.webkitAudioContext;
                 if (AC) this.ctx = new AC();
             }
@@ -71,95 +87,220 @@
             }
             return this.ctx;
         }
-        sweep(fStart, fEnd, dur, type = 'triangle', gainVal = 0.13, delay = 0) {
-            const ctx = this.ensure();
-            if (!ctx) return;
-            const play = () => {
-                const now = ctx.currentTime + delay;
-                const osc = ctx.createOscillator();
+        loadBuffer(name) {
+            if (this.buffers[name]) return Promise.resolve(this.buffers[name]);
+            if (this.loading[name]) return this.loading[name];
+            const ctx = this.ensure(true);
+            if (!ctx) return Promise.resolve(null);
+            const p = fetch(`/sfx/${name}.wav`)
+                .then(r => {
+                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                    return r.arrayBuffer();
+                })
+                .then(ab => ctx.decodeAudioData(ab))
+                .then(decoded => {
+                    this.buffers[name] = decoded;
+                    delete this.loading[name];
+                    return decoded;
+                })
+                .catch(() => {
+                    delete this.loading[name];
+                    return null;
+                });
+            this.loading[name] = p;
+            return p;
+        }
+        preload() {
+            if (this.preloaded || this.muted) return;
+            if (hasLanding && window.__pacbrowseWorkMode) return;
+            this.preloaded = true;
+            SFX_FILES.forEach(name => { this.loadBuffer(name); });
+        }
+        playBuffer(buf, gainVal = 0.72, delay = 0, trackJingle = false) {
+            const ctx = this.ensure(true);
+            if (!ctx || !buf || this.muted) return null;
+            const startPlay = () => {
+                if (this.muted) return;
+                const when = ctx.currentTime + Math.max(0, delay);
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
                 const gain = ctx.createGain();
-                osc.type = type;
-                osc.frequency.setValueAtTime(fStart, now);
-                osc.frequency.exponentialRampToValueAtTime(Math.max(20, fEnd), now + dur);
-                gain.gain.setValueAtTime(gainVal, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-                osc.connect(gain);
+                gain.gain.setValueAtTime(gainVal, when);
+                src.connect(gain);
                 gain.connect(ctx.destination);
-                osc.start(now);
-                osc.stop(now + dur);
+                src.start(when);
+                if (trackJingle) {
+                    this.jingleNodes.push(src);
+                    src.onended = () => {
+                        const i = this.jingleNodes.indexOf(src);
+                        if (i >= 0) this.jingleNodes.splice(i, 1);
+                    };
+                }
             };
             if (ctx.state === 'suspended') {
-                ctx.resume().then(play).catch(() => {});
+                ctx.resume().then(startPlay).catch(() => {});
             } else {
-                play();
+                startPlay();
+            }
+            return buf.duration;
+        }
+        playSfx(name, { gain = 0.72, delay = 0, trackJingle = false, waitDecode = false } = {}) {
+            const ctx = this.ensure(true);
+            if (!ctx || this.muted) return;
+            const cached = this.buffers[name];
+            if (cached) {
+                this.playBuffer(cached, gain, delay, trackJingle);
+            } else if (waitDecode) {
+                this.loadBuffer(name).then(buf => {
+                    if (buf && !this.muted) this.playBuffer(buf, gain, delay, trackJingle);
+                });
+            } else {
+                this.loadBuffer(name);
             }
         }
-        tone(freq, dur, type = 'square', gainVal = 0.11, delay = 0) {
-            const ctx = this.ensure();
-            if (!ctx) return;
-            const play = () => {
-                const now = ctx.currentTime + delay;
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.type = type;
-                osc.frequency.setValueAtTime(freq, now);
-                gain.gain.setValueAtTime(gainVal, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.start(now);
-                osc.stop(now + dur);
-            };
-            if (ctx.state === 'suspended') {
-                ctx.resume().then(play).catch(() => {});
-            } else {
-                play();
+        stopLoop() {
+            this.loopKey = null;
+            while (this.loopNodes.length) {
+                const node = this.loopNodes.pop();
+                try { node.stop(); } catch (_) {}
+                try { node.disconnect(); } catch (_) {}
             }
+        }
+        stopJingles() {
+            while (this.jingleNodes.length) {
+                const node = this.jingleNodes.pop();
+                try { node.stop(); } catch (_) {}
+                try { node.disconnect(); } catch (_) {}
+            }
+        }
+        stopAll() {
+            this.stopLoop();
+            this.stopJingles();
+            this.loopUnlockTime = 0;
+        }
+        updateLoop(desiredKey) {
+            if (!desiredKey || this.muted || document.hidden) {
+                if (this.loopKey !== null) this.stopLoop();
+                return;
+            }
+            const ctx = this.ensure(false);
+            if (!ctx || ctx.state === 'suspended') return;
+            if (ctx.currentTime < this.loopUnlockTime) {
+                if (this.loopKey !== null) this.stopLoop();
+                return;
+            }
+            if (this.loopKey === desiredKey) return;
+
+            this.stopLoop();
+            const firstKey = `${desiredKey}_firstloop`;
+            const firstBuf = this.buffers[firstKey];
+            const mainBuf = this.buffers[desiredKey];
+            if (!mainBuf) {
+                this.loadBuffer(firstKey);
+                this.loadBuffer(desiredKey);
+                return;
+            }
+
+            this.loopKey = desiredKey;
+            const gainVal = desiredKey === 'fright' || desiredKey === 'eyes' ? 0.56 : 0.62;
+            const t0 = ctx.currentTime;
+            if (firstBuf) {
+                const s1 = ctx.createBufferSource();
+                s1.buffer = firstBuf;
+                const g1 = ctx.createGain();
+                g1.gain.setValueAtTime(gainVal, t0);
+                s1.connect(g1);
+                g1.connect(ctx.destination);
+                s1.start(t0);
+                s1.stop(t0 + firstBuf.duration);
+                this.loopNodes.push(s1);
+
+                const s2 = ctx.createBufferSource();
+                s2.buffer = mainBuf;
+                s2.loop = true;
+                const g2 = ctx.createGain();
+                g2.gain.setValueAtTime(gainVal, t0 + firstBuf.duration);
+                s2.connect(g2);
+                g2.connect(ctx.destination);
+                s2.start(t0 + firstBuf.duration);
+                this.loopNodes.push(s2);
+            } else {
+                this.loadBuffer(firstKey);
+                const s2 = ctx.createBufferSource();
+                s2.buffer = mainBuf;
+                s2.loop = true;
+                const g2 = ctx.createGain();
+                g2.gain.setValueAtTime(gainVal, t0);
+                s2.connect(g2);
+                g2.connect(ctx.destination);
+                s2.start(t0);
+                this.loopNodes.push(s2);
+            }
+        }
+        credit() {
+            this.preload();
+            this.playSfx('credit', { gain: 0.72, waitDecode: true });
         }
         chomp() {
             this.chompFlip = !this.chompFlip;
-            if (this.chompFlip) {
-                this.sweep(540, 300, 0.07, 'triangle', 0.14);
-            } else {
-                this.sweep(300, 560, 0.07, 'triangle', 0.14);
-            }
+            this.playSfx(this.chompFlip ? 'eat_dot_0' : 'eat_dot_1', { gain: 0.72 });
         }
         power() {
-            this.sweep(240, 920, 0.15, 'square', 0.11, 0);
-            this.sweep(920, 340, 0.15, 'square', 0.11, 0.14);
+            this.loadBuffer('fright_firstloop');
+            this.loadBuffer('fright');
         }
         eatGhost() {
-            this.sweep(320, 1250, 0.12, 'square', 0.14, 0);
-            this.tone(1480, 0.11, 'square', 0.12, 0.11);
+            this.playSfx('eat_ghost', { gain: 0.80, waitDecode: true });
         }
         fruit() {
-            [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.08, 'sine', 0.14, i * 0.06));
+            this.playSfx('eat_fruit', { gain: 0.80, waitDecode: true });
+        }
+        extend() {
+            this.playSfx('extend', { gain: 0.76, waitDecode: true });
+        }
+        intermission() {
+            this.stopLoop();
+            this.stopJingles();
+            this.preload();
+            const ctx = this.ensure(true);
+            if (!ctx || this.muted) return;
+            this.loadBuffer('intermission').then(buf => {
+                if (!buf || this.muted) return;
+                this.loopUnlockTime = ctx.currentTime + buf.duration;
+                this.playBuffer(buf, 0.72, 0, true);
+            });
         }
         death() {
-            // Classic 1980 arcade descending warble + final 2-tone pop
-            const steps = [680, 620, 560, 500, 440, 380, 320, 270, 220, 175, 135];
-            steps.forEach((f, i) => {
-                this.sweep(f, f * 0.76, 0.09, 'sawtooth', 0.13, i * 0.075);
+            this.stopLoop();
+            this.stopJingles();
+            const ctx = this.ensure(true);
+            if (!ctx || this.muted) return;
+            Promise.all([this.loadBuffer('death_0'), this.loadBuffer('death_1')]).then(([d0, d1]) => {
+                if (this.muted) return;
+                const d0Dur = d0 ? d0.duration : 0;
+                this.loopUnlockTime = ctx.currentTime + d0Dur + (d1 ? d1.duration * 2 + 0.05 : 0);
+                if (d0) this.playBuffer(d0, 0.78, 0, true);
+                if (d1) {
+                    this.playBuffer(d1, 0.78, d0Dur, true);
+                    this.playBuffer(d1, 0.78, d0Dur + d1.duration + 0.03, true);
+                }
             });
-            this.sweep(180, 75, 0.11, 'square', 0.15, steps.length * 0.075);
-            this.sweep(260, 95, 0.14, 'square', 0.15, steps.length * 0.075 + 0.12);
         }
-        start() {
-            const seq = [
-                [494, 0.09], [988, 0.09], [740, 0.09], [622, 0.09],
-                [988, 0.06], [740, 0.12], [622, 0.15],
-                [523, 0.09], [1046, 0.09], [784, 0.09], [659, 0.09],
-                [1046, 0.06], [784, 0.12], [659, 0.15],
-            ];
-            let t = 0;
-            seq.forEach(([f, d]) => {
-                this.tone(f, d * 0.9, 'square', 0.095, t);
-                t += d;
+        start(delay = 0) {
+            this.stopAll();
+            this.preload();
+            const ctx = this.ensure(true);
+            if (!ctx || this.muted) return;
+            this.loopUnlockTime = ctx.currentTime + delay + 4.22;
+            this.loadBuffer('start').then(buf => {
+                if (!buf || this.muted) return;
+                this.loopUnlockTime = ctx.currentTime + delay + buf.duration;
+                this.playBuffer(buf, 0.72, delay, true);
             });
         }
     }
 
-    const audio = new RetroAudio();
+    const audio = new ArcadeAudio();
 
     const canvas = document.getElementById('pacman-canvas');
     if (!canvas) return;
@@ -230,10 +371,12 @@
     let readyTimer = 0;
     let scoreSubmitted = false;
     let maze = [];
+    let totalDots = 0;
     let dotsLeft = 0;
     let score = 0;
     let level = 1;
     let lives = 3;
+    let bonusLifeAwarded = false;
     let frightTimer = 0;
     let ghostCombo = 0;
     let modeTimer = 0;
@@ -291,6 +434,7 @@
                 if (maze[r][c] === 0 || maze[r][c] === 3) dotsLeft++;
             }
         }
+        totalDots = Math.max(1, dotsLeft);
     }
 
     function resetPositions() {
@@ -320,6 +464,16 @@
         ghostCombo = 0;
         modeTimer = 0;
         scatterMode = true;
+    }
+
+    function addScore(pts) {
+        score += pts;
+        if (!bonusLifeAwarded && score >= 10000) {
+            bonusLifeAwarded = true;
+            lives++;
+            popups.push({ x: pacman.x, y: pacman.y - 10, text: '1UP!', timer: 75 });
+            audio.extend();
+        }
     }
 
     function reportHighScore() {
@@ -417,6 +571,7 @@
 
     function exitToLanding() {
         if (!hasLanding) return;
+        audio.stopAll();
         if (state === 'playing' || state === 'ready' || state === 'paused') {
             submitFinalScore();
         }
@@ -445,6 +600,7 @@
         score = 0;
         level = 1;
         lives = 3;
+        bonusLifeAwarded = false;
         fruit = null;
         popups = [];
         particles = [];
@@ -456,12 +612,14 @@
         hideOverlay();
         stageWrap.focus();
         if (btnPause) btnPause.textContent = '⏸ Pause';
-        audio.start();
+        audio.credit();
+        audio.start(0.20);
     }
 
     function togglePause() {
         if (state === 'playing' || state === 'ready') {
             state = 'paused';
+            audio.stopLoop();
             showOverlay('PAUSED', 'Press Esc, Space, or Resume — or search below to open a new tab', 'Resume', true);
             if (btnPause) btnPause.textContent = '▶ Resume';
         } else if (state === 'paused') {
@@ -614,7 +772,7 @@
                 maze[curRow][curCol] = 2;
                 dotsLeft--;
                 if (!isAttract) {
-                    score += 10;
+                    addScore(10);
                     audio.chomp();
                     reportHighScore();
                     updateHUD();
@@ -631,7 +789,7 @@
                     }
                 });
                 if (!isAttract) {
-                    score += 50;
+                    addScore(50);
                     audio.power();
                     reportHighScore();
                     updateHUD();
@@ -654,7 +812,7 @@
         if (fruit) {
             fruit.timer--;
             if (Math.hypot(pacman.x - fruit.x, pacman.y - fruit.y) < TILE * 0.78) {
-                score += fruit.pts;
+                addScore(fruit.pts);
                 popups.push({ x: fruit.x, y: fruit.y, text: `+${fruit.pts}`, timer: 55 });
                 spawnParticles(fruit.x, fruit.y, '#38bdf8', 16);
                 fruit = null;
@@ -677,8 +835,13 @@
                 resetPositions();
                 updateHUD();
                 state = 'ready';
-                readyTimer = 50;
-                audio.start();
+                if ((level - 1) % 2 === 0) {
+                    readyTimer = 95;
+                    audio.intermission();
+                } else {
+                    readyTimer = 50;
+                    audio.start();
+                }
             }
         }
     }
@@ -814,7 +977,7 @@
                     if (!isAttract) {
                         ghostCombo++;
                         const pts = 200 * Math.pow(2, ghostCombo - 1);
-                        score += pts;
+                        addScore(pts);
                         popups.push({ x: g.x, y: g.y, text: `+${pts}`, timer: 50 });
                         spawnParticles(g.x, g.y, g.color, 20);
                         audio.eatGhost();
@@ -1245,8 +1408,29 @@
     let accumulator = 0;
     let pacRafId = null;
 
+    function syncBackgroundAudio() {
+        if (state !== 'playing' || audio.muted || document.hidden || (hasLanding && window.__pacbrowseWorkMode)) {
+            audio.updateLoop(null);
+            return;
+        }
+        if (ghosts.some(g => g.eaten)) {
+            audio.updateLoop('eyes');
+        } else if (frightTimer > 0) {
+            audio.updateLoop('fright');
+        } else {
+            const frac = dotsLeft / totalDots;
+            const siren = frac > 0.78 ? 'siren0'
+                : frac > 0.56 ? 'siren1'
+                : frac > 0.36 ? 'siren2'
+                : frac > 0.16 ? 'siren3'
+                : 'siren4';
+            audio.updateLoop(siren);
+        }
+    }
+
     function loop(now) {
         if ((hasLanding && window.__pacbrowseWorkMode) || document.hidden) {
+            audio.stopLoop();
             pacRafId = null;
             return;
         }
@@ -1267,6 +1451,7 @@
             stepEffects();
             accumulator -= FIXED_STEP_MS;
         }
+        syncBackgroundAudio();
         draw();
         pacRafId = requestAnimationFrame(loop);
     }
@@ -1274,6 +1459,7 @@
     window.__setPacWorkMode = function(on) {
         if (!hasLanding) return;
         if (on) {
+            audio.stopAll();
             if (document.body.classList.contains('game-active')) {
                 exitToLanding();
             }
@@ -1368,6 +1554,11 @@
 
     function toggleMute() {
         audio.muted = !audio.muted;
+        if (audio.muted) {
+            audio.stopAll();
+        } else {
+            audio.preload();
+        }
         if (btnMute) {
             btnMute.textContent = audio.muted ? '🔇 Muted' : '🔊 Sound';
             btnMute.classList.toggle('active', !audio.muted);
@@ -1375,6 +1566,7 @@
     }
 
     if (stageWrap) {
+        stageWrap.addEventListener('mouseenter', () => audio.preload(), { once: true });
         stageWrap.addEventListener('click', () => {
             stageWrap.focus();
             if (state === 'idle' || state === 'attract' || state === 'gameover') {
@@ -1383,6 +1575,7 @@
         });
     }
     if (launchPlayBtn) {
+        launchPlayBtn.addEventListener('mouseenter', () => audio.preload(), { once: true });
         launchPlayBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             startNewGame();
@@ -1448,7 +1641,9 @@
     }
     resizeCanvas();
     document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && !(hasLanding && window.__pacbrowseWorkMode) && pacRafId === null) {
+        if (document.hidden) {
+            audio.stopLoop();
+        } else if (!(hasLanding && window.__pacbrowseWorkMode) && pacRafId === null) {
             lastTime = 0;
             pacRafId = requestAnimationFrame(loop);
         }

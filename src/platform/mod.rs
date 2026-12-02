@@ -112,3 +112,62 @@ pub fn prefetch_dns(webview: &WebView, host: &str) {
         let _ = (webview, host);
     }
 }
+
+pub fn cancel_download(id: &str) {
+    #[cfg(target_os = "windows")]
+    windows::cancel_download(id);
+
+    #[cfg(target_os = "linux")]
+    linux::cancel_download(id);
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = id;
+    }
+}
+
+pub fn pause_download(id: &str) {
+    #[cfg(target_os = "windows")]
+    windows::pause_download(id);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = id;
+    }
+}
+
+pub fn resume_download(id: &str) {
+    #[cfg(target_os = "windows")]
+    windows::resume_download(id);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = id;
+    }
+}
+
+pub fn open_download_file(path: &str) {
+    #[cfg(target_os = "windows")]
+    windows::open_download_file(path);
+
+    #[cfg(target_os = "linux")]
+    linux::open_download_file(path);
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = path;
+    }
+}
+
+pub fn show_in_folder(path: &str) {
+    #[cfg(target_os = "windows")]
+    windows::show_in_folder(path);
+
+    #[cfg(target_os = "linux")]
+    linux::show_in_folder(path);
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = path;
+    }
+}

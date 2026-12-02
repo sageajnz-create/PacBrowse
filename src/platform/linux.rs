@@ -20,6 +20,12 @@ use wry::{WebView, WebViewExtUnix};
 
 static DOWNLOAD_HOOKED: AtomicBool = AtomicBool::new(false);
 static CONTEXT_TUNED: AtomicBool = AtomicBool::new(false);
+static DL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+thread_local! {
+    static ACTIVE_DOWNLOADS: std::cell::RefCell<std::collections::HashMap<String, webkit2gtk::Download>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
 
 fn is_whitelisted(page_url: &str, whitelisted: &std::collections::HashSet<String>) -> bool {
     if whitelisted.is_empty() {
@@ -349,7 +355,19 @@ pub fn install_tab_hooks(
                 .and_then(|r| r.uri())
                 .map(|u| u.to_string())
                 .unwrap_or_default();
+            let seq = DL_SEQ.fetch_add(1, Ordering::Relaxed);
+            let dl_id = format!("dl-{}-{seq}", chrono::Utc::now().timestamp_millis());
+
+            ACTIVE_DOWNLOADS.with(|map| {
+                map.borrow_mut().insert(dl_id.clone(), download.clone());
+            });
+
+            let received = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let failed = Arc::new(AtomicBool::new(false));
+            let last_emit_ms = Arc::new(std::sync::atomic::AtomicI64::new(0));
+
             let proxy_dest = proxy_dl.clone();
+            let id_dest = dl_id.clone();
             download.connect_decide_destination(move |dl, suggested| {
                 let dl_dir = dirs::download_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
                 let base = std::path::Path::new(suggested)
@@ -375,14 +393,99 @@ pub fn install_tab_hooks(
                     .to_string();
                 dl.set_destination(&format!("file://{path_str}"));
                 let _ = proxy_dest.send_event(UserEvent::DownloadStarted {
+                    id: id_dest.clone(),
                     filename,
                     url: url.clone(),
                     path: path_str,
+                    total_bytes: 0,
                 });
                 true
             });
+
+            let proxy_prog = proxy_dl.clone();
+            let id_prog = dl_id.clone();
+            let recv_prog = received.clone();
+            download.connect_received_data(move |dl, chunk_len| {
+                let total_recv = recv_prog.fetch_add(chunk_len, Ordering::Relaxed) + chunk_len;
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                let prev = last_emit_ms.load(Ordering::Relaxed);
+                if now_ms - prev >= 100 {
+                    last_emit_ms.store(now_ms, Ordering::Relaxed);
+                    let pct = dl.estimated_progress();
+                    let est_total = if pct > 0.01 && pct <= 1.0 {
+                        (total_recv as f64 / pct).round() as u64
+                    } else {
+                        0
+                    };
+                    let _ = proxy_prog.send_event(UserEvent::DownloadProgress {
+                        id: id_prog.clone(),
+                        bytes_received: total_recv,
+                        total_bytes: est_total,
+                    });
+                }
+            });
+
+            let failed_flag = failed.clone();
+            download.connect_failed(move |_dl, _err| {
+                failed_flag.store(true, Ordering::Relaxed);
+            });
+
+            let proxy_fin = proxy_dl.clone();
+            let id_fin = dl_id;
+            let recv_fin = received;
+            let failed_fin = failed;
+            download.connect_finished(move |dl| {
+                ACTIVE_DOWNLOADS.with(|map| {
+                    map.borrow_mut().remove(&id_fin);
+                });
+                let is_failed = failed_fin.load(Ordering::Relaxed);
+                let recv_bytes = recv_fin.load(Ordering::Relaxed);
+                let dest_path = dl
+                    .destination()
+                    .map(|d| d.to_string())
+                    .map(|s| s.strip_prefix("file://").unwrap_or(&s).to_string());
+                let file_len = dest_path
+                    .as_deref()
+                    .and_then(|p| std::fs::metadata(p).ok())
+                    .map(|m| m.len())
+                    .unwrap_or(recv_bytes);
+                let final_bytes = file_len.max(recv_bytes);
+                let _ = proxy_fin.send_event(UserEvent::DownloadStateChanged {
+                    id: id_fin.clone(),
+                    status: if is_failed { "Failed" } else { "Completed" }.to_string(),
+                    bytes_received: final_bytes,
+                    total_bytes: final_bytes,
+                    path: dest_path,
+                });
+            });
         });
     }
+}
+
+pub fn cancel_download(id: &str) {
+    ACTIVE_DOWNLOADS.with(|map| {
+        if let Some(dl) = map.borrow().get(id) {
+            dl.cancel();
+        }
+    });
+}
+
+pub fn open_download_file(path: &str) {
+    if path.trim().is_empty() {
+        return;
+    }
+    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+}
+
+pub fn show_in_folder(path: &str) {
+    if path.trim().is_empty() {
+        return;
+    }
+    let target = std::path::Path::new(path)
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string());
+    let _ = std::process::Command::new("xdg-open").arg(target).spawn();
 }
 
 pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState>>) {

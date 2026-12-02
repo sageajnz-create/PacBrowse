@@ -30,6 +30,10 @@ pub struct DownloadEntry {
     pub path: String,
     pub status: String,
     pub started_at: DateTime<Utc>,
+    #[serde(default)]
+    pub bytes_received: u64,
+    #[serde(default)]
+    pub total_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -209,6 +213,16 @@ impl BrowserData {
             if data.settings.leaderboard_endpoint.trim().is_empty() {
                 data.settings.leaderboard_endpoint =
                     "https://pacbrowse-leaderboard.pacbrowselb.workers.dev".to_string();
+                data.save();
+            }
+            let mut normalized_dl = false;
+            for dl in &mut data.downloads {
+                if dl.status == "In Progress" || dl.status == "Started" || dl.status == "Paused" {
+                    dl.status = "Interrupted".to_string();
+                    normalized_dl = true;
+                }
+            }
+            if normalized_dl {
                 data.save();
             }
             return data;

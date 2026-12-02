@@ -5,11 +5,18 @@ use std::sync::{Arc, RwLock};
 use tao::event_loop::EventLoopProxy;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    DownloadStartingEventHandler, NavigationCompletedEventHandler, NewWindowRequestedEventHandler,
+    BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
+    NavigationCompletedEventHandler, NewWindowRequestedEventHandler, StateChangedEventHandler,
     WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::core::{HSTRING, Interface, PWSTR, w};
 use wry::{WebView, WebViewExtWindows};
+
+thread_local! {
+    static ACTIVE_DOWNLOADS: std::cell::RefCell<std::collections::HashMap<String, ICoreWebView2DownloadOperation>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+static DL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 pub fn install_tab_hooks(
     webview: &WebView,
@@ -196,27 +203,34 @@ pub fn install_tab_hooks(
         let _ = core.add_NewWindowRequested(&handler, &mut token);
     }
 
-    // 4. DownloadStarting -> record downloads in BrowserData
+    // 4. DownloadStarting -> suppress default WebView2 UI & track downloads in PacBrowse
     unsafe {
         if let Ok(core4) = core.cast::<ICoreWebView2_4>() {
             let mut token = 0i64;
             let proxy_dl = proxy.clone();
             let handler = DownloadStartingEventHandler::create(Box::new(move |_sender, args| {
                 let Some(args) = args else { return Ok(()) };
+                let _ = args.SetHandled(true);
+
                 let mut path_ptr = PWSTR::null();
                 let path = if args.ResultFilePath(&mut path_ptr).is_ok() {
                     take_pwstr(path_ptr)
                 } else {
                     String::new()
                 };
-                let url = args
-                    .DownloadOperation()
-                    .ok()
-                    .and_then(|op| {
-                        let mut u = PWSTR::null();
-                        op.Uri(&mut u).ok().map(|_| take_pwstr(u))
-                    })
-                    .unwrap_or_default();
+                let Ok(op) = args.DownloadOperation() else {
+                    return Ok(());
+                };
+                let url = {
+                    let mut u = PWSTR::null();
+                    op.Uri(&mut u)
+                        .ok()
+                        .map(|_| take_pwstr(u))
+                        .unwrap_or_default()
+                };
+                let mut total_i64 = 0i64;
+                let _ = op.TotalBytesToReceive(&mut total_i64);
+                let total_bytes = total_i64.max(0) as u64;
 
                 let filename = std::path::Path::new(&path)
                     .file_name()
@@ -224,15 +238,166 @@ pub fn install_tab_hooks(
                     .unwrap_or("download")
                     .to_string();
 
+                let seq = DL_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let dl_id = format!("dl-{}-{seq}", chrono::Utc::now().timestamp_millis());
+
+                ACTIVE_DOWNLOADS.with(|map| {
+                    map.borrow_mut().insert(dl_id.clone(), op.clone());
+                });
+
                 let _ = proxy_dl.send_event(UserEvent::DownloadStarted {
+                    id: dl_id.clone(),
                     filename,
                     url,
                     path,
+                    total_bytes,
                 });
+
+                let last_emit_ms = Arc::new(std::sync::atomic::AtomicI64::new(0));
+                let proxy_prog = proxy_dl.clone();
+                let id_prog = dl_id.clone();
+                let mut tok_bytes = 0i64;
+                let _ = op.add_BytesReceivedChanged(
+                    &BytesReceivedChangedEventHandler::create(Box::new(move |dl_op, _| {
+                        let Some(dl_op) = dl_op else { return Ok(()) };
+                        let mut recv_i64 = 0i64;
+                        let mut tot_i64 = 0i64;
+                        let _ = dl_op.BytesReceived(&mut recv_i64);
+                        let _ = dl_op.TotalBytesToReceive(&mut tot_i64);
+                        let recv = recv_i64.max(0) as u64;
+                        let tot = tot_i64.max(0) as u64;
+                        let now_ms = chrono::Utc::now().timestamp_millis();
+                        let prev = last_emit_ms.load(std::sync::atomic::Ordering::Relaxed);
+                        if now_ms - prev >= 100 || (tot > 0 && recv >= tot) {
+                            last_emit_ms.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+                            let _ = proxy_prog.send_event(UserEvent::DownloadProgress {
+                                id: id_prog.clone(),
+                                bytes_received: recv,
+                                total_bytes: tot,
+                            });
+                        }
+                        Ok(())
+                    })),
+                    &mut tok_bytes,
+                );
+
+                let proxy_state = proxy_dl.clone();
+                let id_state = dl_id;
+                let mut tok_state = 0i64;
+                let _ = op.add_StateChanged(
+                    &StateChangedEventHandler::create(Box::new(move |dl_op, _| {
+                        let Some(dl_op) = dl_op else { return Ok(()) };
+                        let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+                        let _ = dl_op.State(&mut state);
+                        let mut recv_i64 = 0i64;
+                        let mut tot_i64 = 0i64;
+                        let _ = dl_op.BytesReceived(&mut recv_i64);
+                        let _ = dl_op.TotalBytesToReceive(&mut tot_i64);
+                        let recv = recv_i64.max(0) as u64;
+                        let tot = tot_i64.max(0) as u64;
+
+                        let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+                        let _ = dl_op.InterruptReason(&mut reason);
+
+                        let (status, remove_active) = if state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
+                            ("In Progress".to_string(), false)
+                        } else if state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
+                            ("Completed".to_string(), true)
+                        } else if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED {
+                            ("Paused".to_string(), false)
+                        } else if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED {
+                            ("Cancelled".to_string(), true)
+                        } else {
+                            ("Failed".to_string(), true)
+                        };
+
+                        if remove_active {
+                            ACTIVE_DOWNLOADS.with(|map| {
+                                map.borrow_mut().remove(&id_state);
+                            });
+                        }
+
+                        let final_path = {
+                            let mut p = PWSTR::null();
+                            dl_op.ResultFilePath(&mut p).ok().map(|_| take_pwstr(p))
+                        };
+
+                        let _ = proxy_state.send_event(UserEvent::DownloadStateChanged {
+                            id: id_state.clone(),
+                            status,
+                            bytes_received: recv,
+                            total_bytes: if tot > 0 { tot } else { recv },
+                            path: final_path,
+                        });
+                        Ok(())
+                    })),
+                    &mut tok_state,
+                );
+
                 Ok(())
             }));
             let _ = core4.add_DownloadStarting(&handler, &mut token);
         }
+    }
+}
+
+pub fn cancel_download(id: &str) {
+    ACTIVE_DOWNLOADS.with(|map| {
+        if let Some(op) = map.borrow().get(id) {
+            unsafe {
+                let _ = op.Cancel();
+            }
+        }
+    });
+}
+
+pub fn pause_download(id: &str) {
+    ACTIVE_DOWNLOADS.with(|map| {
+        if let Some(op) = map.borrow().get(id) {
+            unsafe {
+                let _ = op.Pause();
+            }
+        }
+    });
+}
+
+pub fn resume_download(id: &str) {
+    ACTIVE_DOWNLOADS.with(|map| {
+        if let Some(op) = map.borrow().get(id) {
+            unsafe {
+                let _ = op.Resume();
+            }
+        }
+    });
+}
+
+pub fn open_download_file(path: &str) {
+    if path.trim().is_empty() {
+        return;
+    }
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "", path])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+}
+
+pub fn show_in_folder(path: &str) {
+    if path.trim().is_empty() {
+        return;
+    }
+    use std::os::windows::process::CommandExt;
+    let p = std::path::Path::new(path);
+    if p.exists() {
+        let escaped = path.replace('"', "");
+        let _ = std::process::Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{escaped}\""))
+            .spawn();
+    } else if let Some(parent) = p.parent() {
+        let _ = std::process::Command::new("explorer.exe")
+            .arg(parent)
+            .spawn();
     }
 }
 

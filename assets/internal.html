@@ -673,32 +673,62 @@
         document.getElementById('hist-filter').addEventListener('input', (e) => render(e.target.value));
         document.getElementById('hist-clear').addEventListener('click', () => sendIpc({ type: 'clear_history' }));
     } else if (PAGE === 'downloads') {
-        const dls = DATA.downloads || [];
+        let dls = DATA.downloads || [];
         content.innerHTML = `
             <h1>Downloads</h1>
             <p class="subtitle">Files downloaded during your browsing sessions.</p>
             <div class="toolbar-row">
-                <button class="btn btn-danger" id="dl-clear">Clear List</button>
+                <button class="btn btn-danger" id="dl-clear">Clear Completed</button>
             </div>
             <div id="dl-list"></div>
         `;
         const list = document.getElementById('dl-list');
-        if (dls.length === 0) {
-            list.innerHTML = '<div class="row-desc">No downloads yet.</div>';
-        } else {
+        function fmtSize(b) {
+            const n = Number(b) || 0;
+            if (n < 1024) return n + ' B';
+            if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+            if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+            return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+        }
+        function renderDlPage() {
+            list.innerHTML = '';
+            if (dls.length === 0) {
+                list.innerHTML = '<div class="row-desc">No downloads yet.</div>';
+                return;
+            }
             dls.forEach(d => {
                 const div = document.createElement('div');
                 div.className = 'list-item';
+                const recv = Number(d.bytes_received) || 0;
+                const tot = Number(d.total_bytes) || 0;
+                const szText = tot > 0 ? `${fmtSize(recv)} / ${fmtSize(tot)}` : (recv > 0 ? fmtSize(recv) : '');
+                const isDone = d.status === 'Completed';
                 div.innerHTML = `
-                    <div>
+                    <div style="min-width:0;flex:1">
                         <div class="row-label">${esc(d.filename)}</div>
-                        <div class="list-meta">${esc(d.path)}</div>
+                        <div class="list-meta">${esc(d.path)}${szText ? ' • ' + esc(szText) : ''}</div>
                     </div>
-                    <span class="stat-badge">${esc(d.status)}</span>
+                    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+                        <span class="stat-badge">${esc(d.status)}</span>
+                        ${isDone ? `<button type="button" class="btn dl-open-btn">Open</button><button type="button" class="btn dl-folder-btn">Folder</button>` : ''}
+                        <button type="button" class="btn btn-danger dl-rm-btn">✕</button>
+                    </div>
                 `;
+                if (isDone) {
+                    div.querySelector('.dl-open-btn').addEventListener('click', () => sendIpc({ type: 'open_download_file', path: d.path }));
+                    div.querySelector('.dl-folder-btn').addEventListener('click', () => sendIpc({ type: 'show_download_in_folder', path: d.path }));
+                }
+                div.querySelector('.dl-rm-btn').addEventListener('click', () => sendIpc({ type: 'remove_download', id: d.id }));
                 list.appendChild(div);
             });
         }
+        renderDlPage();
+        window.__onDownloadsPageUpdated = function(next) {
+            if (Array.isArray(next)) {
+                dls = next;
+                renderDlPage();
+            }
+        };
         document.getElementById('dl-clear').addEventListener('click', () => sendIpc({ type: 'clear_downloads' }));
     }
 </script>
