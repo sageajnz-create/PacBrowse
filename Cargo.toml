@@ -1,6 +1,6 @@
 [package]
 name = "pacbrowse"
-version = "0.1.13"
+version = "0.1.14"
 edition = "2024"
 default-run = "pacbrowse"
 description = "Blazingly fast cross-platform web browser with built-in old-school Pac-Man and AdBlock"
@@ -23,6 +23,7 @@ url = "2"
 chrono = { version = "0.4", features = ["serde"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = "0.15"
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"

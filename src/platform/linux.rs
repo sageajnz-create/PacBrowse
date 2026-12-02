@@ -289,6 +289,71 @@ pub fn install_tab_hooks(
                 |_| {},
             );
         }
+        if matches!(event, LoadEvent::Finished)
+            && let Ok(parsed_uri) = Url::parse(cur_str)
+            && let Some(host) = parsed_uri.host_str()
+        {
+            let host_lower = host.to_ascii_lowercase();
+            let creds: Vec<(&str, &str)> = Vec::new();
+            let _ = creds;
+            let matched_json = shared_nav
+                .read()
+                .map(|g| {
+                    let list: Vec<serde_json::Value> = g
+                        .saved_credentials
+                        .iter()
+                        .filter(|(orig, _, _)| {
+                            let o = orig.as_str();
+                            !o.is_empty()
+                                && (host_lower == o || host_lower.ends_with(&format!(".{o}")))
+                        })
+                        .map(|(_, u, p)| serde_json::json!({ "u": u, "p": p }))
+                        .collect();
+                    serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string())
+                })
+                .unwrap_or_else(|_| "[]".to_string());
+            let autofill_js = format!(
+                r#"(function(){{
+  if(window.__pbCredHooked) return; window.__pbCredHooked = true;
+  const creds = {matched_json};
+  const fire = (el, val) => {{
+    if(!el || el.value) return;
+    el.value = val;
+    el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+    el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+  }};
+  const tryFill = () => {{
+    if(!creds.length) return;
+    const c = creds[0];
+    const u = document.querySelector('input[type="email"], input[autocomplete="username"], input[name*="user" i], input[name*="email" i], input[id*="identifier" i]');
+    const p = document.querySelector('input[type="password"]');
+    if(u && c.u) fire(u, c.u);
+    if(p && c.p) fire(p, c.p);
+  }};
+  tryFill();
+  setTimeout(tryFill, 650);
+  const capture = () => {{
+    const p = document.querySelector('input[type="password"]');
+    const u = document.querySelector('input[type="email"], input[autocomplete="username"], input[name*="user" i], input[name*="email" i], input[id*="identifier" i], input[type="text"]');
+    if(u && u.value && !p) {{
+      try {{ sessionStorage.setItem('__pb_pending_user', u.value.trim()); }} catch(_){{}}
+    }}
+    if(p && p.value) {{
+      let user = (u && u.value) ? u.value.trim() : '';
+      if(!user) {{ try {{ user = sessionStorage.getItem('__pb_pending_user') || ''; }} catch(_){{}} }}
+      if(user && window.ipc && window.ipc.postMessage) {{
+        window.ipc.postMessage(JSON.stringify({{ type: 'save_credential', origin: location.hostname, username: user, password: p.value }}));
+      }}
+    }}
+  }};
+  document.addEventListener('submit', capture, true);
+  document.addEventListener('change', (e) => {{
+    if(e.target && e.target.tagName === 'INPUT') capture();
+  }}, true);
+}})();"#,
+            );
+            view.run_javascript(&autofill_js, None::<&gio::Cancellable>, |_| {});
+        }
     });
 
     // 4. Offline / network error detection
@@ -507,23 +572,30 @@ pub fn bring_to_front(webview: &WebView) {
 
 thread_local! {
     static CHROME_OVERLAY_SIZE: std::cell::Cell<(i32, i32)> = const { std::cell::Cell::new((1280, 114)) };
+    static OVERLAY_ALLOC_SIZE: std::cell::Cell<(i32, i32)> = const { std::cell::Cell::new((0, 0)) };
     static CHROME_WIDGET_PTR: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static SPLIT_DIVIDER: std::cell::RefCell<Option<(gtk::EventBox, gtk::Fixed)>> = const { std::cell::RefCell::new(None) };
     static SPLIT_WIN_W: std::cell::Cell<f64> = const { std::cell::Cell::new(1280.0) };
 }
 
 unsafe extern "C" fn on_get_child_position(
-    _overlay: *mut gtk::ffi::GtkOverlay,
+    overlay: *mut gtk::ffi::GtkOverlay,
     widget: *mut gtk::ffi::GtkWidget,
     allocation: *mut gdk::ffi::GdkRectangle,
     _user_data: glib::ffi::gpointer,
 ) -> glib::ffi::gboolean {
     if widget as usize == CHROME_WIDGET_PTR.with(|c| c.get()) && !allocation.is_null() {
         let (w, h) = CHROME_OVERLAY_SIZE.with(|c| c.get());
+        let ov_w = if overlay.is_null() {
+            0
+        } else {
+            unsafe { gtk::ffi::gtk_widget_get_allocated_width(overlay as *mut gtk::ffi::GtkWidget) }
+        };
+        let actual_w = if ov_w > 1 { ov_w } else { w.max(1) };
         unsafe {
             (*allocation).x = 0;
             (*allocation).y = 0;
-            (*allocation).width = w.max(1);
+            (*allocation).width = actual_w;
             (*allocation).height = h.max(1);
         }
         return 1;
@@ -543,6 +615,18 @@ pub fn setup_overlay_containers(
     overlay.add(&tab_fixed);
     overlay.add_overlay(&chrome_box);
     vbox.pack_start(&overlay, true, true, 0);
+
+    let proxy_alloc = proxy.clone();
+    overlay.connect_size_allocate(move |_ov, alloc| {
+        let w = alloc.width();
+        let h = alloc.height();
+        if w > 1 && h > 1 {
+            let prev = OVERLAY_ALLOC_SIZE.with(|c| c.replace((w, h)));
+            if prev != (w, h) {
+                let _ = proxy_alloc.send_event(UserEvent::Relayout);
+            }
+        }
+    });
 
     // Draggable 6px vertical split-screen divider inside tab_fixed
     let divider = gtk::EventBox::new();
@@ -642,14 +726,27 @@ pub fn update_split_divider(visible: bool, x: f64, y: f64, h: f64, win_w: f64) {
     });
 }
 
+pub fn window_logical_size(window: &tao::window::Window) -> (f64, f64) {
+    let alloc = OVERLAY_ALLOC_SIZE.with(|c| c.get());
+    if alloc.0 > 1 && alloc.1 > 1 {
+        return (alloc.0 as f64, alloc.1 as f64);
+    }
+    let scale = window.scale_factor();
+    let phys = window.inner_size();
+    (
+        (phys.width as f64 / scale).max(320.0),
+        (phys.height as f64 / scale).max(240.0),
+    )
+}
+
 pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {
     let wk = chrome.webview();
     let w = width.round().max(1.0) as i32;
     let h = height.round().max(1.0) as i32;
     CHROME_OVERLAY_SIZE.with(|c| c.set((w, h)));
-    wk.set_size_request(w, h);
+    wk.set_size_request(-1, h);
     if let Some(parent) = wk.parent() {
-        parent.set_size_request(w, h);
+        parent.set_size_request(-1, h);
         parent.queue_resize();
         if let Some(overlay) = parent.parent() {
             overlay.queue_resize();

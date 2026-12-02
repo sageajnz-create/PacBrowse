@@ -29,5 +29,6 @@ pub enum UserEvent {
     UpdateStatus { ok: bool, message: String },
     ResizeSplit { ratio: f64 },
     FocusWindow,
+    Relayout,
     OtherWindows(Vec<crate::window_ipc::WindowInfo>),
 }

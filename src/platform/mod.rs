@@ -17,6 +17,7 @@ pub struct SharedBlockerState {
     pub whitelisted_domains: HashSet<String>,
     pub custom_block_rules: Vec<String>,
     pub tab_urls: std::collections::HashMap<u64, String>,
+    pub saved_credentials: Vec<(String, String, String)>,
 }
 
 pub fn install_tab_hooks(
@@ -80,6 +81,22 @@ pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (webview, shared);
+    }
+}
+
+pub fn window_logical_size(window: &tao::window::Window) -> (f64, f64) {
+    #[cfg(target_os = "linux")]
+    {
+        linux::window_logical_size(window)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let scale = window.scale_factor();
+        let phys = window.inner_size();
+        (
+            (phys.width as f64 / scale).max(320.0),
+            (phys.height as f64 / scale).max(240.0),
+        )
     }
 }
 

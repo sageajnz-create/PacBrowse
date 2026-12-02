@@ -181,6 +181,13 @@ enum IpcMsg {
         folder: String,
     },
     ImportBrowserBookmarks { browser_ids: Vec<String> },
+    SaveCredential {
+        origin: String,
+        username: String,
+        password: String,
+    },
+    ImportPasswordsCsv { csv: String },
+    DeleteCredential { id: String },
     ClearHistory,
     ClearDownloads,
     DownloadBarToggled { open: bool },
@@ -358,7 +365,7 @@ fn render_custom_page(
         "settings" | "bookmarks" | "history" | "downloads" => {
             let page_json = serde_json::to_string(page).unwrap_or_else(|_| "\"settings\"".to_string());
             let data_json = serde_json::to_string(data).unwrap_or_else(|_| "{}".to_string());
-            let browsers_json = if page == "bookmarks" {
+            let browsers_json = if page == "bookmarks" || page == "settings" {
                 serde_json::to_string(&state::detect_installed_browsers())
                     .unwrap_or_else(|_| "[]".to_string())
             } else {
@@ -531,10 +538,7 @@ fn layout_views(
     chrome_h: u32,
     dropdown_extra: u32,
 ) {
-    let scale = window.scale_factor();
-    let phys = window.inner_size();
-    let win_w = (phys.width as f64 / scale).max(320.0);
-    let win_h = (phys.height as f64 / scale).max(240.0);
+    let (win_w, win_h) = platform::window_logical_size(window);
     let ch = chrome_h as f64;
     let chrome_total_h = ((chrome_h + dropdown_extra) as f64).min(win_h);
     let content_h = (win_h - ch).max(100.0);
@@ -863,6 +867,11 @@ fn main() {
         whitelisted_domains: initial_data.settings.whitelisted_domains.clone(),
         custom_block_rules: initial_data.settings.custom_block_rules.clone(),
         tab_urls: HashMap::new(),
+        saved_credentials: initial_data
+            .saved_credentials
+            .iter()
+            .map(|c| (c.origin.clone(), c.username.clone(), c.password.clone()))
+            .collect(),
     }));
 
     let data = Arc::new(RwLock::new(initial_data));
@@ -1001,7 +1010,7 @@ fn main() {
                 refresh_other_windows_async(&proxy);
             }
             Event::WindowEvent {
-                event: WindowEvent::Resized(_),
+                event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },
                 ..
             } => {
                 let ch = {
@@ -1011,6 +1020,13 @@ fn main() {
                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
             }
             Event::UserEvent(ue) => match ue {
+                UserEvent::Relayout => {
+                    let ch = {
+                        let g = data.read().unwrap();
+                        chrome_height(&g, find_bar_open, dl_bar_open)
+                    };
+                    layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                }
                 UserEvent::PageTitleChanged { tab_id, title } => {
                     let clean_title = if title.trim().is_empty() {
                         "New Tab".to_string()
@@ -1987,6 +2003,53 @@ fn main() {
                                     "window.__onImportResult && window.__onImportResult({added});"
                                 );
                                 let _ = t.webview.evaluate_script(&js);
+                            }
+                        }
+                        IpcMsg::SaveCredential { origin, username, password } => {
+                            let mut g = data.write().unwrap();
+                            g.upsert_credential(origin, username, password);
+                            g.save_debounced();
+                            if let Ok(mut sb) = shared_blocker.write() {
+                                sb.saved_credentials = g
+                                    .saved_credentials
+                                    .iter()
+                                    .map(|c| (c.origin.clone(), c.username.clone(), c.password.clone()))
+                                    .collect();
+                            }
+                        }
+                        IpcMsg::ImportPasswordsCsv { csv } => {
+                            let mut g = data.write().unwrap();
+                            let added = g.import_credentials_csv(&csv);
+                            if let Ok(mut sb) = shared_blocker.write() {
+                                sb.saved_credentials = g
+                                    .saved_credentials
+                                    .iter()
+                                    .map(|c| (c.origin.clone(), c.username.clone(), c.password.clone()))
+                                    .collect();
+                            }
+                            if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
+                                let js = format!(
+                                    "window.__onPasswordImportResult && window.__onPasswordImportResult({});",
+                                    added
+                                );
+                                let _ = t.webview.evaluate_script(&js);
+                            }
+                        }
+                        IpcMsg::DeleteCredential { id } => {
+                            let mut g = data.write().unwrap();
+                            g.saved_credentials.retain(|c| c.id != id);
+                            g.save();
+                            if let Ok(mut sb) = shared_blocker.write() {
+                                sb.saved_credentials = g
+                                    .saved_credentials
+                                    .iter()
+                                    .map(|c| (c.origin.clone(), c.username.clone(), c.password.clone()))
+                                    .collect();
+                            }
+                            if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
+                                && t.url.starts_with("pacbrowse://settings")
+                            {
+                                let _ = t.webview.evaluate_script("location.reload()");
                             }
                         }
                         IpcMsg::ClearHistory => {

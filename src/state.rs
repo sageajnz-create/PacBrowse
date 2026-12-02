@@ -139,6 +139,15 @@ pub struct PacBrowseSave {
     pub bookmarks: Vec<Bookmark>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedCredential {
+    pub id: String,
+    pub origin: String,
+    pub username: String,
+    pub password: String,
+    pub updated_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrowserData {
@@ -148,6 +157,7 @@ pub struct BrowserData {
     pub downloads: Vec<DownloadEntry>,
     pub pacman: PacManStats,
     pub total_ads_blocked: u64,
+    pub saved_credentials: Vec<SavedCredential>,
 }
 
 impl BrowserData {
@@ -411,6 +421,111 @@ impl BrowserData {
             true
         }
     }
+
+    pub fn upsert_credential(&mut self, origin: String, username: String, password: String) {
+        let clean_origin = origin.trim().to_ascii_lowercase();
+        let clean_user = username.trim().to_string();
+        if clean_origin.is_empty() || clean_user.is_empty() || password.is_empty() {
+            return;
+        }
+        if let Some(existing) = self
+            .saved_credentials
+            .iter_mut()
+            .find(|c| c.origin.eq_ignore_ascii_case(&clean_origin) && c.username == clean_user)
+        {
+            existing.password = password;
+            existing.updated_at = Utc::now();
+        } else {
+            self.saved_credentials.insert(
+                0,
+                SavedCredential {
+                    id: format!("cred-{}-{}", Utc::now().timestamp_millis(), self.saved_credentials.len()),
+                    origin: clean_origin,
+                    username: clean_user,
+                    password,
+                    updated_at: Utc::now(),
+                },
+            );
+        }
+    }
+
+    pub fn import_credentials_csv(&mut self, csv_text: &str) -> usize {
+        fn parse_csv_line(line: &str) -> Vec<String> {
+            let mut cols = Vec::new();
+            let mut cur = String::new();
+            let mut in_quotes = false;
+            let mut chars = line.chars().peekable();
+            while let Some(c) = chars.next() {
+                if in_quotes {
+                    if c == '"' {
+                        if chars.peek() == Some(&'"') {
+                            chars.next();
+                            cur.push('"');
+                        } else {
+                            in_quotes = false;
+                        }
+                    } else {
+                        cur.push(c);
+                    }
+                } else if c == '"' {
+                    in_quotes = true;
+                } else if c == ',' {
+                    cols.push(cur.trim().to_string());
+                    cur.clear();
+                } else {
+                    cur.push(c);
+                }
+            }
+            cols.push(cur.trim().to_string());
+            cols
+        }
+
+        let mut lines = csv_text.lines().filter(|l| !l.trim().is_empty());
+        let Some(first) = lines.next() else {
+            return 0;
+        };
+        let header = parse_csv_line(first);
+        let lower_hdr: Vec<String> = header.iter().map(|h| h.to_ascii_lowercase()).collect();
+        let is_header = lower_hdr.iter().any(|h| h == "url" || h == "username" || h == "password");
+        let (url_idx, user_idx, pass_idx) = if is_header {
+            let u = lower_hdr.iter().position(|h| h == "url" || h == "origin").unwrap_or(1);
+            let usr = lower_hdr.iter().position(|h| h == "username" || h == "user").unwrap_or(2);
+            let pwd = lower_hdr.iter().position(|h| h == "password" || h == "pass").unwrap_or(3);
+            (u, usr, pwd)
+        } else {
+            (1, 2, 3)
+        };
+
+        let mut added = 0usize;
+        let mut handle_row = |cols: Vec<String>| {
+            let url_raw = cols.get(url_idx).cloned().unwrap_or_default();
+            let user = cols.get(user_idx).cloned().unwrap_or_default();
+            let pass = cols.get(pass_idx).cloned().unwrap_or_default();
+            if user.is_empty() || pass.is_empty() || url_raw.is_empty() {
+                return;
+            }
+            let origin = url::Url::parse(&url_raw)
+                .ok()
+                .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+                .unwrap_or_else(|| url_raw.to_ascii_lowercase());
+            let before = self.saved_credentials.len();
+            self.upsert_credential(origin, user, pass);
+            if self.saved_credentials.len() > before {
+                added += 1;
+            }
+        };
+
+        if !is_header {
+            handle_row(header);
+        }
+        for line in lines {
+            handle_row(parse_csv_line(line));
+        }
+        if added > 0 {
+            self.save();
+        }
+        added
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -420,6 +535,8 @@ pub struct DetectedBrowser {
     pub count: usize,
     #[serde(skip_serializing)]
     pub path: PathBuf,
+    #[serde(default)]
+    pub has_logins: bool,
 }
 
 fn collect_chromium_bookmarks(node: &serde_json::Value, out: &mut Vec<(String, String)>) {
@@ -443,7 +560,54 @@ fn collect_chromium_bookmarks(node: &serde_json::Value, out: &mut Vec<(String, S
     }
 }
 
+fn read_firefox_bookmarks(path: &Path) -> Vec<(String, String)> {
+    let tmp_dir = std::env::temp_dir();
+    let stamp = format!(
+        "pacbrowse-ff-{}-{}",
+        std::process::id(),
+        Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    );
+    let tmp_db = tmp_dir.join(format!("{stamp}.sqlite"));
+    if fs::copy(path, &tmp_db).is_err() {
+        return Vec::new();
+    }
+    for suffix in ["-wal", "-shm"] {
+        let src_side = PathBuf::from(format!("{}{}", path.display(), suffix));
+        if src_side.is_file() {
+            let dst_side = PathBuf::from(format!("{}{}", tmp_db.display(), suffix));
+            let _ = fs::copy(&src_side, &dst_side);
+        }
+    }
+
+    let mut out = Vec::new();
+    if let Ok(conn) = rusqlite::Connection::open_with_flags(
+        &tmp_db,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) && let Ok(mut stmt) = conn.prepare(
+        "SELECT COALESCE(NULLIF(mb.title, ''), NULLIF(mp.title, ''), mp.url), mp.url \
+         FROM moz_bookmarks mb \
+         JOIN moz_places mp ON mb.fk = mp.id \
+         WHERE mb.type = 1 AND (mp.url LIKE 'http://%' OR mp.url LIKE 'https://%') \
+         ORDER BY mb.dateAdded ASC",
+    ) && let Ok(rows) = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    }) {
+        for r in rows.flatten() {
+            out.push(r);
+        }
+    }
+
+    let _ = fs::remove_file(&tmp_db);
+    for suffix in ["-wal", "-shm"] {
+        let _ = fs::remove_file(format!("{}{}", tmp_db.display(), suffix));
+    }
+    out
+}
+
 pub fn read_chromium_bookmarks(path: &Path) -> Vec<(String, String)> {
+    if path.file_name().and_then(|n| n.to_str()) == Some("places.sqlite") {
+        return read_firefox_bookmarks(path);
+    }
     let Ok(raw) = fs::read_to_string(path) else {
         return Vec::new();
     };
@@ -472,21 +636,33 @@ fn friendly_browser_name(path: &Path) -> (String, String) {
 
     let (id_base, label) = if lower.contains("/perplexity/comet/") {
         ("comet", "Comet")
-    } else if lower.contains("/google/chrome/") || lower.contains("/google-chrome/") || lower.contains("/com.google.chrome/") {
+    } else if lower.contains("/org.mozilla.firefox/") || lower.contains("/mozilla/firefox/") {
+        ("firefox", "Firefox")
+    } else if lower.contains("librewolf") {
+        ("librewolf", "LibreWolf")
+    } else if lower.contains("waterfox") {
+        ("waterfox", "Waterfox")
+    } else if lower.contains("zen_browser") || lower.contains("/.zen/") || lower.contains("/zen/") {
+        ("zen", "Zen Browser")
+    } else if lower.contains("/floorp/") {
+        ("floorp", "Floorp")
+    } else if lower.contains("/google/chrome/") || lower.contains("/google-chrome/") || lower.contains("/com.google.chrome") {
         ("chrome", "Google Chrome")
-    } else if lower.contains("/microsoft/edge/") || lower.contains("/microsoft-edge/") || lower.contains("/com.microsoft.edge/") {
+    } else if lower.contains("/microsoft/edge/") || lower.contains("/microsoft-edge/") || lower.contains("/com.microsoft.edge") {
         ("edge", "Microsoft Edge")
-    } else if lower.contains("/bravesoftware/brave-browser/") || lower.contains("/com.brave.browser/") {
+    } else if lower.contains("/bravesoftware/brave-browser/") || lower.contains("/com.brave.browser") {
         ("brave", "Brave")
     } else if lower.contains("/opera gx stable/") {
         ("operagx", "Opera GX")
     } else if lower.contains("/opera stable/") || lower.contains("/opera/") {
         ("opera", "Opera")
-    } else if lower.contains("/vivaldi/") || lower.contains("/com.vivaldi.vivaldi/") {
+    } else if lower.contains("/vivaldi/") || lower.contains("/com.vivaldi.vivaldi") {
         ("vivaldi", "Vivaldi")
     } else if lower.contains("/arc/") {
         ("arc", "Arc")
-    } else if lower.contains("/chromium/") || lower.contains("/org.chromium.chromium/") {
+    } else if lower.contains("ungoogled") {
+        ("ungoogled-chromium", "Ungoogled Chromium")
+    } else if lower.contains("/chromium/") || lower.contains("/org.chromium.chromium") {
         ("chromium", "Chromium")
     } else {
         let fallback = path
@@ -503,8 +679,8 @@ fn friendly_browser_name(path: &Path) -> (String, String) {
     (format!("{id_base}{profile_tag}"), format!("{label}{profile_tag}"))
 }
 
-fn scan_for_bookmarks(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    if depth > 4 {
+fn scan_for_bookmarks(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<PathBuf>) {
+    if depth > max_depth {
         return;
     }
     let Ok(entries) = fs::read_dir(dir) else {
@@ -520,7 +696,7 @@ fn scan_for_bookmarks(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
         let p = entry.path();
-        if ft.is_file() && name_str == "Bookmarks" {
+        if ft.is_file() && (name_str == "Bookmarks" || name_str == "places.sqlite") {
             out.push(p);
             continue;
         }
@@ -533,23 +709,32 @@ fn scan_for_bookmarks(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
                 | "Packages"
                 | "CrashDumps"
                 | "Crashpad"
+                | "Crash Reports"
+                | "Pending Pings"
                 | "Programs"
                 | "D3DSCache"
                 | "CEF"
                 | "pip"
                 | "npm-cache"
+                | "cache"
                 | "Cache"
                 | "Code Cache"
                 | "GPUCache"
                 | "DawnCache"
                 | "GrShaderCache"
                 | "ShaderCache"
+                | "mesa_shader_cache"
+                | "extensions"
                 | "Extensions"
                 | "Service Worker"
                 | "IndexedDB"
                 | "Local Storage"
                 | "Session Storage"
                 | "blob_storage"
+                | "storage"
+                | "datareporting"
+                | "security_state"
+                | ".ld.so"
                 | "Application Data"
                 | "node_modules"
                 | ".git"
@@ -559,27 +744,40 @@ fn scan_for_bookmarks(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         if depth == 0 && name_str == "Microsoft" {
             let edge = p.join("Edge");
             if edge.is_dir() {
-                scan_for_bookmarks(&edge, depth + 1, out);
+                scan_for_bookmarks(&edge, depth + 1, max_depth, out);
             }
             continue;
         }
-        scan_for_bookmarks(&p, depth + 1, out);
+        scan_for_bookmarks(&p, depth + 1, max_depth, out);
     }
 }
 
 pub fn detect_installed_browsers() -> Vec<DetectedBrowser> {
     let mut bookmark_files = Vec::new();
     if let Some(local) = dirs::data_local_dir() {
-        scan_for_bookmarks(&local, 0, &mut bookmark_files);
+        scan_for_bookmarks(&local, 0, 4, &mut bookmark_files);
     }
     if let Some(roaming) = dirs::data_dir() {
-        scan_for_bookmarks(&roaming, 0, &mut bookmark_files);
+        scan_for_bookmarks(&roaming, 0, 4, &mut bookmark_files);
     }
     #[cfg(target_os = "linux")]
-    if let Some(home) = dirs::home_dir() {
-        let flatpak = home.join(".var/app");
-        if flatpak.is_dir() {
-            scan_for_bookmarks(&flatpak, 0, &mut bookmark_files);
+    {
+        if let Some(cfg) = dirs::config_dir() {
+            scan_for_bookmarks(&cfg, 0, 4, &mut bookmark_files);
+        }
+        if let Some(home) = dirs::home_dir() {
+            for rel in [".mozilla", ".librewolf", ".waterfox", ".zen"] {
+                let d = home.join(rel);
+                if d.is_dir() {
+                    scan_for_bookmarks(&d, 0, 4, &mut bookmark_files);
+                }
+            }
+            for rel in [".var/app", "snap"] {
+                let d = home.join(rel);
+                if d.is_dir() {
+                    scan_for_bookmarks(&d, 0, 6, &mut bookmark_files);
+                }
+            }
         }
     }
 
@@ -590,12 +788,20 @@ pub fn detect_installed_browsers() -> Vec<DetectedBrowser> {
             continue;
         }
         let count = read_chromium_bookmarks(&path).len();
+        let has_logins = path
+            .parent()
+            .map(|dir| dir.join("Login Data").is_file() || dir.join("logins.json").is_file())
+            .unwrap_or(false);
+        if count == 0 && !has_logins {
+            continue;
+        }
         let (id, name) = friendly_browser_name(&path);
         results.push(DetectedBrowser {
             id,
             name,
             count,
             path,
+            has_logins,
         });
     }
     results.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
@@ -691,5 +897,32 @@ mod tests {
         let browsers = detect_installed_browsers();
         assert!(start.elapsed().as_secs_f32() < 5.0);
         let _ = browsers.len();
+    }
+
+    #[test]
+    fn test_import_credentials_csv_and_firefox_sqlite() {
+        let mut d = BrowserData::default();
+        let csv = "name,url,username,password\nGoogle,https://accounts.google.com,sage@gmail.com,s3cr3t!\nGitHub,https://github.com,\"sage,dev\",\"p\"\"ass\"\n";
+        let added = d.import_credentials_csv(csv);
+        assert_eq!(added, 2);
+        assert_eq!(d.saved_credentials[0].origin, "github.com");
+        assert_eq!(d.saved_credentials[0].password, "p\"ass");
+        assert_eq!(d.saved_credentials[1].origin, "accounts.google.com");
+
+        let db_path = std::env::temp_dir().join("pacbrowse_test_places").join("places.sqlite");
+        let _ = fs::create_dir_all(db_path.parent().unwrap());
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, title TEXT);
+                 CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, title TEXT, dateAdded INTEGER);
+                 INSERT INTO moz_places VALUES (1, 'https://example.org', 'Example');
+                 INSERT INTO moz_bookmarks VALUES (1, 1, 1, 'My Example', 100);",
+            )
+            .unwrap();
+        }
+        let bms = read_chromium_bookmarks(&db_path);
+        assert_eq!(bms, vec![("My Example".to_string(), "https://example.org".to_string())]);
+        let _ = fs::remove_dir_all(db_path.parent().unwrap());
     }
 }

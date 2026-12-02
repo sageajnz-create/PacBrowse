@@ -451,6 +451,22 @@
             </div>
 
             <div class="card">
+                <div class="card-title">Saved Logins &amp; Credentials</div>
+                <div class="row">
+                    <div>
+                        <div class="row-label">Auto-Save &amp; Autofill Logins</div>
+                        <div class="row-desc" id="cred-detected-desc">Logins entered on sites (including Google) are stored per user profile. You can also import a Chrome/Edge/Brave/Firefox Passwords CSV.</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px">
+                        <input type="file" id="cred-csv-input" accept=".csv,text/csv" style="display:none">
+                        <button class="btn" id="cred-import-csv-btn">📥 Import Passwords CSV</button>
+                    </div>
+                </div>
+                <div id="cred-import-status" style="font-size:12.5px;color:#6ee7b7;margin-bottom:8px"></div>
+                <div id="cred-list"></div>
+            </div>
+
+            <div class="card">
                 <div class="card-title">Whitelisted Domains (AdBlock Paused)</div>
                 <div class="toolbar-row">
                     <input type="text" id="wl-input" placeholder="e.g. example.com" style="flex:1">
@@ -496,6 +512,56 @@
         });
         document.getElementById('settings-export-save').addEventListener('click', () => sendIpc({ type: 'save_to_documents' }));
         document.getElementById('settings-import-btn').addEventListener('click', () => sendIpc({ type: 'load_from_documents' }));
+
+        const loginBrowsers = (DETECTED_BROWSERS || []).filter(b => b.has_logins).map(b => b.name);
+        if (loginBrowsers.length > 0) {
+            document.getElementById('cred-detected-desc').textContent =
+                `Detected login stores in: ${loginBrowsers.join(', ')}. OS keyrings encrypt external DBs, so export Passwords.csv from your browser and import it here — new logins in PacBrowse auto-save per user.`;
+        }
+        window.__onPasswordImportResult = (added) => {
+            const st = document.getElementById('cred-import-status');
+            if (st) st.textContent = added > 0 ? `Imported ${added} credentials!` : 'No new credentials found in CSV.';
+            if (added > 0) setTimeout(() => location.reload(), 650);
+        };
+        document.getElementById('cred-import-csv-btn').addEventListener('click', () => {
+            document.getElementById('cred-csv-input').click();
+        });
+        document.getElementById('cred-csv-input').addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => sendIpc({ type: 'import_passwords_csv', csv: String(reader.result || '') });
+            reader.readAsText(file);
+        });
+        const credList = document.getElementById('cred-list');
+        const creds = DATA.saved_credentials || [];
+        if (creds.length === 0) {
+            credList.innerHTML = '<div class="row-desc">No saved credentials yet. Sign in to any site or import a Passwords CSV.</div>';
+        } else {
+            creds.forEach(c => {
+                const div = document.createElement('div');
+                div.className = 'list-item';
+                div.innerHTML = `
+                    <div style="min-width:0;flex:1">
+                        <div style="font-weight:600">${esc(c.origin)}</div>
+                        <div class="list-meta">${esc(c.username)} • <span class="cred-pass" data-shown="0">••••••••</span></div>
+                    </div>
+                    <div style="display:flex;gap:6px">
+                        <button class="btn" style="padding:5px 10px;background:#1e293b">👁️</button>
+                        <button class="btn btn-danger" style="padding:5px 10px">Delete</button>
+                    </div>
+                `;
+                const btns = div.querySelectorAll('button');
+                const passEl = div.querySelector('.cred-pass');
+                btns[0].addEventListener('click', () => {
+                    const shown = passEl.dataset.shown === '1';
+                    passEl.dataset.shown = shown ? '0' : '1';
+                    passEl.textContent = shown ? '••••••••' : c.password;
+                });
+                btns[1].addEventListener('click', () => sendIpc({ type: 'delete_credential', id: c.id }));
+                credList.appendChild(div);
+            });
+        }
 
         const wlList = document.getElementById('wl-list');
         if (wl.length === 0) {
@@ -553,7 +619,7 @@
                         <input type="checkbox" class="bm-browser-cb" value="${esc(b.id)}" ${b.count > 0 ? 'checked' : ''}>
                         <span style="font-weight:600">${esc(b.name)}</span>
                     </div>
-                    <span class="list-meta">${b.count} bookmarks</span>
+                    <span class="list-meta">${b.count} bookmarks${b.has_logins ? ' • saved logins' : ''}</span>
                 `;
                 bListEl.appendChild(label);
             });
