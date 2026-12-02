@@ -609,10 +609,17 @@ pub fn setup_overlay_containers(
 ) -> (gtk::Container, gtk::Container) {
     let overlay = gtk::Overlay::new();
     let tab_fixed = gtk::Fixed::new();
+    let tab_viewport = gtk::Viewport::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+    tab_viewport.set_shadow_type(gtk::ShadowType::None);
+    tab_viewport.add(&tab_fixed);
+    let tab_scroll = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+    tab_scroll.set_policy(gtk::PolicyType::External, gtk::PolicyType::External);
+    tab_scroll.set_shadow_type(gtk::ShadowType::None);
+    tab_scroll.add(&tab_viewport);
     let chrome_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
     CHROME_WIDGET_PTR.with(|c| c.set(chrome_box.as_ptr() as usize));
 
-    overlay.add(&tab_fixed);
+    overlay.add(&tab_scroll);
     overlay.add_overlay(&chrome_box);
     vbox.pack_start(&overlay, true, true, 0);
 
@@ -727,16 +734,15 @@ pub fn update_split_divider(visible: bool, x: f64, y: f64, h: f64, win_w: f64) {
 }
 
 pub fn window_logical_size(window: &tao::window::Window) -> (f64, f64) {
-    let alloc = OVERLAY_ALLOC_SIZE.with(|c| c.get());
-    if alloc.0 > 1 && alloc.1 > 1 {
-        return (alloc.0 as f64, alloc.1 as f64);
-    }
     let scale = window.scale_factor();
     let phys = window.inner_size();
-    (
-        (phys.width as f64 / scale).max(320.0),
-        (phys.height as f64 / scale).max(240.0),
-    )
+    let win_w = (phys.width as f64 / scale).max(320.0);
+    let win_h = (phys.height as f64 / scale).max(240.0);
+    let alloc = OVERLAY_ALLOC_SIZE.with(|c| c.get());
+    if alloc.0 > 1 && alloc.1 > 1 {
+        return (win_w.min(alloc.0 as f64).max(320.0), win_h.min(alloc.1 as f64).max(240.0));
+    }
+    (win_w, win_h)
 }
 
 pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {

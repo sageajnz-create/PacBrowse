@@ -1054,6 +1054,27 @@
         font-size: 11.5px;
         outline: none;
     }
+    .pb-sd-select { position: relative; }
+    .pb-sd-btn {
+        display: flex; align-items: center; gap: 6px;
+        background: #070b14; border: 1px solid rgba(148, 163, 184, 0.28);
+        color: #f8fafc; border-radius: 7px; padding: 4px 8px;
+        font-size: 11.5px; cursor: pointer;
+    }
+    .pb-sd-menu {
+        display: none; position: absolute; top: calc(100% + 4px); right: 0;
+        min-width: 120px; background: var(--bg-surface);
+        border: 1px solid var(--border-subtle); border-radius: 9px;
+        padding: 4px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.8);
+        z-index: 80; flex-direction: column; gap: 2px;
+    }
+    .pb-sd-select.open .pb-sd-menu { display: flex; }
+    .pb-sd-opt {
+        padding: 5px 8px; border-radius: 6px; font-size: 11.5px;
+        color: #e2e8f0; cursor: pointer;
+    }
+    .pb-sd-opt:hover { background: rgba(59, 130, 246, 0.25); color: #fff; }
+    .pb-sd-opt.active { background: rgba(59, 130, 246, 0.35); color: #fff; font-weight: 600; }
 
     /* Download Toolbar Button Progress Ring */
     #btn-downloads {
@@ -1623,12 +1644,21 @@
                 <div class="pm-item"><span class="pm-label">Cosmetic Filtering</span><label class="sd-switch"><input type="checkbox" id="sd-cosmetic"><span class="sd-slider"></span></label></div>
                 <div class="pm-item">
                     <span class="pm-label">Search Engine</span>
-                    <select class="sd-select" id="sd-engine">
+                    <select class="sd-select" id="sd-engine" style="display:none">
                         <option value="google">Google</option>
                         <option value="duckduckgo">DuckDuckGo</option>
                         <option value="bing">Bing</option>
                         <option value="brave">Brave</option>
                     </select>
+                    <div class="pb-sd-select" id="sd-engine-custom">
+                        <button type="button" class="pb-sd-btn" id="sd-engine-btn"><span id="sd-engine-lbl">Google</span><span>▾</span></button>
+                        <div class="pb-sd-menu" id="sd-engine-menu">
+                            <div class="pb-sd-opt" data-val="google">Google</div>
+                            <div class="pb-sd-opt" data-val="duckduckgo">DuckDuckGo</div>
+                            <div class="pb-sd-opt" data-val="bing">Bing</div>
+                            <div class="pb-sd-opt" data-val="brave">Brave</div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -2195,6 +2225,27 @@
     ['sd-adblock', 'sd-cosmetic', 'sd-popups', 'sd-engine', 'sd-crt', 'sd-workmode'].forEach(id => {
         document.getElementById(id).addEventListener('change', () => pushQuickSettings());
     });
+    const sdEngWrap = document.getElementById('sd-engine-custom');
+    const sdEngBtn = document.getElementById('sd-engine-btn');
+    const sdEngMenu = document.getElementById('sd-engine-menu');
+    if (sdEngBtn && sdEngWrap && sdEngMenu) {
+        sdEngBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            sdEngWrap.classList.toggle('open');
+        });
+        sdEngMenu.querySelectorAll('.pb-sd-opt').forEach(opt => {
+            opt.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const val = opt.dataset.val;
+                const sel = document.getElementById('sd-engine');
+                sel.value = val;
+                document.getElementById('sd-engine-lbl').textContent = opt.textContent;
+                sdEngMenu.querySelectorAll('.pb-sd-opt').forEach(o => o.classList.toggle('active', o === opt));
+                sdEngWrap.classList.remove('open');
+                pushQuickSettings({ search_engine: val });
+            });
+        });
+    }
     document.querySelectorAll('.pm-mode-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             const mode = btn.getAttribute('data-mode');
@@ -2756,7 +2807,13 @@
         document.getElementById('sd-cosmetic').checked = cachedSettings.cosmetic_filtering !== false;
         document.getElementById('sd-popups').checked = cachedSettings.block_popups !== false;
         document.getElementById('pm-bm-bar-check').textContent = state.showBookmarksBar ? '✓' : '';
-        if (cachedSettings.search_engine) document.getElementById('sd-engine').value = cachedSettings.search_engine;
+        if (cachedSettings.search_engine) {
+            document.getElementById('sd-engine').value = cachedSettings.search_engine;
+            const sel = document.getElementById('sd-engine');
+            const lbl = document.getElementById('sd-engine-lbl');
+            if (lbl && sel.options[sel.selectedIndex]) lbl.textContent = sel.options[sel.selectedIndex].textContent;
+            document.querySelectorAll('#sd-engine-menu .pb-sd-opt').forEach(o => o.classList.toggle('active', o.dataset.val === sel.value));
+        }
 
         // Populate Tabs submenu
         const pmTabsList = document.getElementById('pm-tabs-list');

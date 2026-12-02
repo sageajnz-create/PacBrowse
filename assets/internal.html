@@ -218,10 +218,61 @@
         padding: 8px 12px;
         font-size: 13px;
         outline: none;
+        appearance: none;
+        -webkit-appearance: none;
     }
     select:focus, input[type="text"]:focus, textarea:focus {
         border-color: #60a5fa;
     }
+    .pb-select-wrap {
+        position: relative;
+        display: inline-block;
+        min-width: 170px;
+    }
+    .pb-select-btn {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: #090d16;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        color: #f1f5f9;
+        border-radius: 8px;
+        padding: 8px 12px;
+        font-size: 13px;
+        cursor: pointer;
+        text-align: left;
+    }
+    .pb-select-btn:hover, .pb-select-wrap.open .pb-select-btn {
+        border-color: #60a5fa;
+    }
+    .pb-select-menu {
+        display: none;
+        position: absolute;
+        top: calc(100% + 4px);
+        right: 0;
+        min-width: 100%;
+        background: #0f172a;
+        border: 1px solid rgba(96, 165, 250, 0.35);
+        border-radius: 10px;
+        padding: 4px;
+        box-shadow: 0 16px 36px rgba(0, 0, 0, 0.75);
+        z-index: 99;
+        flex-direction: column;
+        gap: 2px;
+    }
+    .pb-select-wrap.open .pb-select-menu { display: flex; }
+    .pb-select-opt {
+        padding: 7px 10px;
+        border-radius: 6px;
+        font-size: 13px;
+        color: #e2e8f0;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+    .pb-select-opt:hover { background: rgba(59, 130, 246, 0.25); color: #fff; }
+    .pb-select-opt.active { background: rgba(59, 130, 246, 0.35); color: #fff; font-weight: 600; }
     .btn {
         background: #2563eb;
         color: #fff;
@@ -509,6 +560,56 @@
         };
         ['set-adblock', 'set-cosmetic', 'set-popups', 'set-bmbar', 'set-engine', 'set-lb-endpoint', 'set-theme', 'set-mode', 'set-crt', 'set-workmode'].forEach(id => {
             document.getElementById(id).addEventListener('change', sendSettings);
+        });
+        document.querySelectorAll('select').forEach(sel => {
+            if (sel.dataset.pbEnhanced) return;
+            sel.dataset.pbEnhanced = '1';
+            sel.style.display = 'none';
+            const wrap = document.createElement('div');
+            wrap.className = 'pb-select-wrap';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'pb-select-btn';
+            const lbl = document.createElement('span');
+            const arr = document.createElement('span');
+            arr.textContent = '▾';
+            arr.style.opacity = '0.75';
+            btn.append(lbl, arr);
+            const menu = document.createElement('div');
+            menu.className = 'pb-select-menu';
+            const syncLabel = () => {
+                const cur = sel.options[sel.selectedIndex];
+                lbl.textContent = cur ? cur.textContent : '';
+                menu.querySelectorAll('.pb-select-opt').forEach(o => {
+                    o.classList.toggle('active', o.dataset.value === sel.value);
+                });
+            };
+            Array.from(sel.options).forEach(opt => {
+                const item = document.createElement('div');
+                item.className = 'pb-select-opt';
+                item.dataset.value = opt.value;
+                item.textContent = opt.textContent;
+                item.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    sel.value = opt.value;
+                    wrap.classList.remove('open');
+                    syncLabel();
+                    sel.dispatchEvent(new Event('change', { bubbles: true }));
+                });
+                menu.appendChild(item);
+            });
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const wasOpen = wrap.classList.contains('open');
+                document.querySelectorAll('.pb-select-wrap.open').forEach(w => w.classList.remove('open'));
+                if (!wasOpen) wrap.classList.add('open');
+            });
+            wrap.append(btn, menu);
+            sel.parentNode.insertBefore(wrap, sel.nextSibling);
+            syncLabel();
+        });
+        document.addEventListener('click', () => {
+            document.querySelectorAll('.pb-select-wrap.open').forEach(w => w.classList.remove('open'));
         });
 
         window.__onSaveStatus = (msg) => alert(msg);

@@ -1010,7 +1010,10 @@ fn main() {
                 refresh_other_windows_async(&proxy);
             }
             Event::WindowEvent {
-                event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },
+                event:
+                    WindowEvent::Resized(_)
+                    | WindowEvent::Moved(_)
+                    | WindowEvent::ScaleFactorChanged { .. },
                 ..
             } => {
                 let ch = {
