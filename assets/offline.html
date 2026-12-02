@@ -85,7 +85,42 @@
         <div class="topbar-controls">
             <button class="arcade-btn" id="pac-btn-pause" type="button">⏸ Pause</button>
             <button class="arcade-btn" id="pac-btn-restart" type="button">↻ Restart</button>
-            <button class="arcade-btn active" id="pac-btn-mute" type="button">🔊 Sound</button>
+            <div class="pac-sound-wrap" id="pac-sound-wrap">
+                <button class="arcade-btn active" id="pac-btn-mute" type="button" title="Sound Mixer (press M to mute)">🔊 85% ▾</button>
+                <div class="pac-mixer-pop" id="pac-mixer-pop">
+                    <div class="pac-mixer-head">
+                        <span class="pac-mixer-title">🎛️ Sound Mixer</span>
+                        <div class="pac-mixer-head-btns">
+                            <button type="button" class="pac-mixer-mini" id="pac-mixer-reset" title="Reset defaults">Reset</button>
+                            <button type="button" class="pac-mixer-mini" id="pac-mixer-mute-all" title="Mute all (M)">Mute</button>
+                        </div>
+                    </div>
+                    <div class="pac-mixer-row" data-ch-row="master">
+                        <button type="button" class="pac-mixer-ch-btn" data-ch-mute="master" title="Mute All (M)">🔊</button>
+                        <span class="pac-mixer-lbl">Master</span>
+                        <input type="range" class="pac-mixer-slider" id="pac-vol-master" min="0" max="100" value="85" />
+                        <span class="pac-mixer-val" id="pac-val-master">85%</span>
+                    </div>
+                    <div class="pac-mixer-row" data-ch-row="sfx">
+                        <button type="button" class="pac-mixer-ch-btn" data-ch-mute="sfx" title="Toggle SFX">🟡</button>
+                        <span class="pac-mixer-lbl">SFX</span>
+                        <input type="range" class="pac-mixer-slider" id="pac-vol-sfx" min="0" max="100" value="90" />
+                        <span class="pac-mixer-val" id="pac-val-sfx">90%</span>
+                    </div>
+                    <div class="pac-mixer-row" data-ch-row="sirens">
+                        <button type="button" class="pac-mixer-ch-btn" data-ch-mute="sirens" title="Toggle Sirens">👻</button>
+                        <span class="pac-mixer-lbl">Sirens</span>
+                        <input type="range" class="pac-mixer-slider" id="pac-vol-sirens" min="0" max="100" value="65" />
+                        <span class="pac-mixer-val" id="pac-val-sirens">65%</span>
+                    </div>
+                    <div class="pac-mixer-row" data-ch-row="jingles">
+                        <button type="button" class="pac-mixer-ch-btn" data-ch-mute="jingles" title="Toggle Jingles">🎵</button>
+                        <span class="pac-mixer-lbl">Jingles</span>
+                        <input type="range" class="pac-mixer-slider" id="pac-vol-jingles" min="0" max="100" value="85" />
+                        <span class="pac-mixer-val" id="pac-val-jingles">85%</span>
+                    </div>
+                </div>
+            </div>
             <button class="arcade-btn active" id="pac-btn-crt" type="button">📺 CRT</button>
             <button class="arcade-btn" id="pac-btn-turbo" type="button">⚡ Turbo</button>
         </div>

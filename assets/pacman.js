@@ -33,25 +33,152 @@
     };
     const ALL_DIRS = [DIRS.UP, DIRS.LEFT, DIRS.DOWN, DIRS.RIGHT];
 
-    // Level Themes (walls, fill, pellets, bg tint, ambient fx, name)
+    // Level Themes: 5 distinct animated ASCII + PCB circuit worlds
     const LEVEL_THEMES = [
-        { name: 'NEON ARCADE',     fx: 'stars',  wall: '#38bdf8', inner: '#1e3a8a', fill: 'rgba(10, 25, 72, 0.88)',  dot: '#fde68a', bg1: '#040818', bg2: '#0c1b44', grid: 'rgba(56, 189, 248, 0.10)' },
-        { name: 'CYBER SYNTHWAVE', fx: 'bars',   wall: '#f472b6', inner: '#701a75', fill: 'rgba(59, 7, 100, 0.86)',  dot: '#67e8f9', bg1: '#120424', bg2: '#2e084d', grid: 'rgba(244, 114, 182, 0.11)' },
-        { name: 'EMERALD MATRIX',  fx: 'matrix', wall: '#34d399', inner: '#065f46', fill: 'rgba(4, 52, 38, 0.88)',   dot: '#bbf7d0', bg1: '#02120c', bg2: '#052e1f', grid: 'rgba(52, 211, 153, 0.10)' },
-        { name: 'SOLAR FLARE',     fx: 'embers', wall: '#fb923c', inner: '#9a3412', fill: 'rgba(67, 20, 7, 0.88)',   dot: '#fef08a', bg1: '#180602', bg2: '#3b1105', grid: 'rgba(251, 146, 60, 0.11)' },
-        { name: 'FROSTBITE',       fx: 'snow',   wall: '#22d3ee', inner: '#155e75', fill: 'rgba(8, 51, 68, 0.88)',   dot: '#e0f2fe', bg1: '#03121c', bg2: '#082c40', grid: 'rgba(34, 211, 238, 0.11)' },
+        {
+            name: 'NEON CIRCUIT',
+            fx: 'circuit',
+            wall: '#38bdf8',
+            wallGlow: 'rgba(56, 189, 248, 0.28)',
+            inner: '#0c2a5e',
+            innerLine: 'rgba(56, 189, 248, 0.42)',
+            fill: 'rgba(5, 16, 44, 0.74)',
+            trace: 'rgba(56, 189, 248, 0.52)',
+            traceAlt: 'rgba(255, 215, 0, 0.46)',
+            pulse: '#7dd3fc',
+            pulseAlt: '#ffd700',
+            dot: '#fde68a',
+            dotGlow: 'rgba(255, 215, 0, 0.28)',
+            bg1: '#020714',
+            bg2: '#071636',
+            grid: 'rgba(56, 189, 248, 0.08)',
+            ascii: '#38bdf8',
+            asciiAlt: '#fbbf24',
+            gate: '#38bdf8',
+        },
+        {
+            name: 'CYBER SYNTHWAVE',
+            fx: 'synth',
+            wall: '#f472b6',
+            wallGlow: 'rgba(244, 114, 182, 0.28)',
+            inner: '#4a0b52',
+            innerLine: 'rgba(34, 211, 238, 0.48)',
+            fill: 'rgba(26, 5, 48, 0.76)',
+            trace: 'rgba(34, 211, 238, 0.50)',
+            traceAlt: 'rgba(244, 114, 182, 0.50)',
+            pulse: '#67e8f9',
+            pulseAlt: '#f472b6',
+            dot: '#67e8f9',
+            dotGlow: 'rgba(34, 211, 238, 0.30)',
+            bg1: '#0b021a',
+            bg2: '#23063d',
+            grid: 'rgba(244, 114, 182, 0.09)',
+            ascii: '#f472b6',
+            asciiAlt: '#22d3ee',
+            gate: '#22d3ee',
+        },
+        {
+            name: 'EMERALD MATRIX',
+            fx: 'matrix',
+            wall: '#34d399',
+            wallGlow: 'rgba(52, 211, 153, 0.26)',
+            inner: '#054433',
+            innerLine: 'rgba(163, 230, 53, 0.42)',
+            fill: 'rgba(2, 26, 19, 0.78)',
+            trace: 'rgba(52, 211, 153, 0.52)',
+            traceAlt: 'rgba(163, 230, 53, 0.45)',
+            pulse: '#a7f3d0',
+            pulseAlt: '#bef264',
+            dot: '#bbf7d0',
+            dotGlow: 'rgba(52, 211, 153, 0.28)',
+            bg1: '#010a06',
+            bg2: '#042116',
+            grid: 'rgba(52, 211, 153, 0.08)',
+            ascii: '#34d399',
+            asciiAlt: '#bef264',
+            gate: '#a3e635',
+        },
+        {
+            name: 'SOLAR FORGE',
+            fx: 'forge',
+            wall: '#fb923c',
+            wallGlow: 'rgba(251, 146, 60, 0.28)',
+            inner: '#69220a',
+            innerLine: 'rgba(253, 224, 71, 0.42)',
+            fill: 'rgba(38, 11, 4, 0.78)',
+            trace: 'rgba(251, 146, 60, 0.52)',
+            traceAlt: 'rgba(253, 224, 71, 0.45)',
+            pulse: '#fed7aa',
+            pulseAlt: '#fde047',
+            dot: '#fef08a',
+            dotGlow: 'rgba(251, 146, 60, 0.30)',
+            bg1: '#120402',
+            bg2: '#2e0c03',
+            grid: 'rgba(251, 146, 60, 0.09)',
+            ascii: '#fb923c',
+            asciiAlt: '#fde047',
+            gate: '#fbbf24',
+        },
+        {
+            name: 'FROSTBITE CORE',
+            fx: 'frost',
+            wall: '#bae6fd',
+            wallGlow: 'rgba(186, 230, 253, 0.32)',
+            inner: '#163b5c',
+            innerLine: 'rgba(255, 255, 255, 0.52)',
+            fill: 'rgba(6, 24, 44, 0.72)',
+            trace: 'rgba(186, 230, 253, 0.54)',
+            traceAlt: 'rgba(165, 180, 252, 0.52)',
+            pulse: '#ffffff',
+            pulseAlt: '#a5b4fc',
+            dot: '#f0f9ff',
+            dotGlow: 'rgba(186, 230, 253, 0.36)',
+            bg1: '#030918',
+            bg2: '#0b2242',
+            grid: 'rgba(186, 230, 253, 0.09)',
+            ascii: '#bae6fd',
+            asciiAlt: '#c7d2fe',
+            gate: '#e0f2fe',
+        },
     ];
     function getTheme() {
         return LEVEL_THEMES[(level - 1) % LEVEL_THEMES.length];
     }
 
-    // Ambient background particles for themed levels
-    const bgMotes = Array.from({ length: 42 }, (_, i) => ({
+    // Deterministic pseudo-random helper for crisp procedural PCB & ASCII textures
+    function hash2d(x, y, seed = 1) {
+        const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
+        return n - Math.floor(n);
+    }
+
+    // Ambient backdrop particles / rain columns / constellation nodes
+    const matrixCols = Array.from({ length: COLS * 2 }, (_, i) => ({
+        x: i * (TILE / 2) + 6,
+        y: ((i * 59) % LOGICAL_H),
+        speed: 0.75 + (i % 5) * 0.28,
+        len: 5 + (i % 6),
+        seed: i * 17 + 3,
+    }));
+    const emberMotes = Array.from({ length: 56 }, (_, i) => ({
         x: (i * 97) % LOGICAL_W,
         y: (i * 53) % LOGICAL_H,
-        s: 1 + (i % 3) * 0.7,
-        v: 0.35 + (i % 4) * 0.22,
+        s: 0.9 + (i % 3) * 0.45,
+        v: 0.35 + (i % 5) * 0.18,
+        phase: i * 0.7,
     }));
+    const constellationNodes = Array.from({ length: 24 }, (_, i) => ({
+        bx: ((i * 139 + 29) % (LOGICAL_W - 24)) + 12,
+        by: ((i * 89 + 19) % (LOGICAL_H - 24)) + 12,
+        phase: i * 0.63,
+        amp: 4 + (i % 4) * 2.5,
+    }));
+
+    // Offscreen 2x static PCB wall & floor cache (rebuilt only when level theme changes)
+    const CACHE_SCALE = 2;
+    let wallCacheCanvas = null;
+    let wallCacheThemeIdx = -1;
+    let circuitPulses = [];
+    let wallViaDots = [];
 
     // Authentic 1980 Arcade Pac-Man Audio Engine (Web Audio API + real WAV assets)
     const SFX_FILES = [
@@ -63,10 +190,45 @@
         'eyes', 'eyes_firstloop',
     ];
 
+    const MIXER_STORAGE_KEY = 'pacbrowse_pacman_mixer';
+    const DEFAULT_MIXER = {
+        muted: false,
+        master: 0.85,
+        sfx: 0.90,
+        sirens: 0.65,
+        jingles: 0.85,
+        chMuted: { sfx: false, sirens: false, jingles: false },
+    };
+
+    function loadMixerSettings() {
+        try {
+            const raw = localStorage.getItem(MIXER_STORAGE_KEY);
+            if (!raw) return { ...DEFAULT_MIXER, chMuted: { ...DEFAULT_MIXER.chMuted } };
+            const p = JSON.parse(raw);
+            const clamp01 = (v, fb) => (typeof v === 'number' && isFinite(v)) ? Math.max(0, Math.min(1, v)) : fb;
+            return {
+                muted: !!p.muted,
+                master: clamp01(p.master, DEFAULT_MIXER.master),
+                sfx: clamp01(p.sfx, DEFAULT_MIXER.sfx),
+                sirens: clamp01(p.sirens, DEFAULT_MIXER.sirens),
+                jingles: clamp01(p.jingles, DEFAULT_MIXER.jingles),
+                chMuted: {
+                    sfx: !!(p.chMuted && p.chMuted.sfx),
+                    sirens: !!(p.chMuted && p.chMuted.sirens),
+                    jingles: !!(p.chMuted && p.chMuted.jingles),
+                },
+            };
+        } catch (_) {
+            return { ...DEFAULT_MIXER, chMuted: { ...DEFAULT_MIXER.chMuted } };
+        }
+    }
+
     class ArcadeAudio {
         constructor() {
             this.ctx = null;
-            this.muted = false;
+            this.buses = null;
+            this.mixer = loadMixerSettings();
+            this.muted = this.mixer.muted;
             this.chompFlip = false;
             this.buffers = Object.create(null);
             this.loading = Object.create(null);
@@ -76,14 +238,49 @@
             this.jingleNodes = [];
             this.loopUnlockTime = 0;
         }
+        saveMixer() {
+            this.mixer.muted = this.muted;
+            try { localStorage.setItem(MIXER_STORAGE_KEY, JSON.stringify(this.mixer)); } catch (_) {}
+        }
+        ensureBuses() {
+            if (!this.ctx || this.buses) return;
+            const master = this.ctx.createGain();
+            const sfx = this.ctx.createGain();
+            const sirens = this.ctx.createGain();
+            const jingles = this.ctx.createGain();
+            sfx.connect(master);
+            sirens.connect(master);
+            jingles.connect(master);
+            master.connect(this.ctx.destination);
+            this.buses = { master, sfx, sirens, jingles };
+            this.applyMixerGains();
+        }
+        applyMixerGains() {
+            if (!this.ctx || !this.buses) return;
+            const now = this.ctx.currentTime;
+            const m = this.muted ? 0 : this.mixer.master;
+            this.buses.master.gain.setTargetAtTime(m, now, 0.012);
+            ['sfx', 'sirens', 'jingles'].forEach(ch => {
+                const v = this.mixer.chMuted[ch] ? 0 : this.mixer[ch];
+                this.buses[ch].gain.setTargetAtTime(v, now, 0.012);
+            });
+        }
+        getBus(channel = 'sfx') {
+            this.ensureBuses();
+            if (!this.buses) return this.ctx ? this.ctx.destination : null;
+            return this.buses[channel] || this.buses.master;
+        }
         ensure(create = true) {
             if (this.muted) return null;
             if (!this.ctx && create) {
                 const AC = window.AudioContext || window.webkitAudioContext;
                 if (AC) this.ctx = new AC();
             }
-            if (this.ctx && this.ctx.state === 'suspended') {
-                this.ctx.resume().catch(() => {});
+            if (this.ctx) {
+                this.ensureBuses();
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
             }
             return this.ctx;
         }
@@ -116,7 +313,7 @@
             this.preloaded = true;
             SFX_FILES.forEach(name => { this.loadBuffer(name); });
         }
-        playBuffer(buf, gainVal = 0.72, delay = 0, trackJingle = false) {
+        playBuffer(buf, gainVal = 0.72, delay = 0, trackJingle = false, channel = 'sfx') {
             const ctx = this.ensure(true);
             if (!ctx || !buf || this.muted) return null;
             const startPlay = () => {
@@ -127,7 +324,7 @@
                 const gain = ctx.createGain();
                 gain.gain.setValueAtTime(gainVal, when);
                 src.connect(gain);
-                gain.connect(ctx.destination);
+                gain.connect(this.getBus(channel));
                 src.start(when);
                 if (trackJingle) {
                     this.jingleNodes.push(src);
@@ -144,15 +341,15 @@
             }
             return buf.duration;
         }
-        playSfx(name, { gain = 0.72, delay = 0, trackJingle = false, waitDecode = false } = {}) {
+        playSfx(name, { gain = 0.72, delay = 0, trackJingle = false, waitDecode = false, channel = 'sfx' } = {}) {
             const ctx = this.ensure(true);
             if (!ctx || this.muted) return;
             const cached = this.buffers[name];
             if (cached) {
-                this.playBuffer(cached, gain, delay, trackJingle);
+                this.playBuffer(cached, gain, delay, trackJingle, channel);
             } else if (waitDecode) {
                 this.loadBuffer(name).then(buf => {
-                    if (buf && !this.muted) this.playBuffer(buf, gain, delay, trackJingle);
+                    if (buf && !this.muted) this.playBuffer(buf, gain, delay, trackJingle, channel);
                 });
             } else {
                 this.loadBuffer(name);
@@ -202,7 +399,8 @@
             }
 
             this.loopKey = desiredKey;
-            const gainVal = desiredKey === 'fright' || desiredKey === 'eyes' ? 0.56 : 0.62;
+            const gainVal = desiredKey === 'fright' || desiredKey === 'eyes' ? 0.65 : 0.72;
+            const bus = this.getBus('sirens');
             const t0 = ctx.currentTime;
             if (firstBuf) {
                 const s1 = ctx.createBufferSource();
@@ -210,7 +408,7 @@
                 const g1 = ctx.createGain();
                 g1.gain.setValueAtTime(gainVal, t0);
                 s1.connect(g1);
-                g1.connect(ctx.destination);
+                g1.connect(bus);
                 s1.start(t0);
                 s1.stop(t0 + firstBuf.duration);
                 this.loopNodes.push(s1);
@@ -221,7 +419,7 @@
                 const g2 = ctx.createGain();
                 g2.gain.setValueAtTime(gainVal, t0 + firstBuf.duration);
                 s2.connect(g2);
-                g2.connect(ctx.destination);
+                g2.connect(bus);
                 s2.start(t0 + firstBuf.duration);
                 this.loopNodes.push(s2);
             } else {
@@ -232,31 +430,31 @@
                 const g2 = ctx.createGain();
                 g2.gain.setValueAtTime(gainVal, t0);
                 s2.connect(g2);
-                g2.connect(ctx.destination);
+                g2.connect(bus);
                 s2.start(t0);
                 this.loopNodes.push(s2);
             }
         }
         credit() {
             this.preload();
-            this.playSfx('credit', { gain: 0.72, waitDecode: true });
+            this.playSfx('credit', { gain: 0.72, waitDecode: true, channel: 'sfx' });
         }
         chomp() {
             this.chompFlip = !this.chompFlip;
-            this.playSfx(this.chompFlip ? 'eat_dot_0' : 'eat_dot_1', { gain: 0.72 });
+            this.playSfx(this.chompFlip ? 'eat_dot_0' : 'eat_dot_1', { gain: 0.72, channel: 'sfx' });
         }
         power() {
             this.loadBuffer('fright_firstloop');
             this.loadBuffer('fright');
         }
         eatGhost() {
-            this.playSfx('eat_ghost', { gain: 0.80, waitDecode: true });
+            this.playSfx('eat_ghost', { gain: 0.80, waitDecode: true, channel: 'sfx' });
         }
         fruit() {
-            this.playSfx('eat_fruit', { gain: 0.80, waitDecode: true });
+            this.playSfx('eat_fruit', { gain: 0.80, waitDecode: true, channel: 'sfx' });
         }
         extend() {
-            this.playSfx('extend', { gain: 0.76, waitDecode: true });
+            this.playSfx('extend', { gain: 0.78, waitDecode: true, channel: 'jingles' });
         }
         intermission() {
             this.stopLoop();
@@ -267,7 +465,7 @@
             this.loadBuffer('intermission').then(buf => {
                 if (!buf || this.muted) return;
                 this.loopUnlockTime = ctx.currentTime + buf.duration;
-                this.playBuffer(buf, 0.72, 0, true);
+                this.playBuffer(buf, 0.74, 0, true, 'jingles');
             });
         }
         death() {
@@ -279,10 +477,10 @@
                 if (this.muted) return;
                 const d0Dur = d0 ? d0.duration : 0;
                 this.loopUnlockTime = ctx.currentTime + d0Dur + (d1 ? d1.duration * 2 + 0.05 : 0);
-                if (d0) this.playBuffer(d0, 0.78, 0, true);
+                if (d0) this.playBuffer(d0, 0.80, 0, true, 'jingles');
                 if (d1) {
-                    this.playBuffer(d1, 0.78, d0Dur, true);
-                    this.playBuffer(d1, 0.78, d0Dur + d1.duration + 0.03, true);
+                    this.playBuffer(d1, 0.80, d0Dur, true, 'jingles');
+                    this.playBuffer(d1, 0.80, d0Dur + d1.duration + 0.03, true, 'jingles');
                 }
             });
         }
@@ -295,7 +493,7 @@
             this.loadBuffer('start').then(buf => {
                 if (!buf || this.muted) return;
                 this.loopUnlockTime = ctx.currentTime + delay + buf.duration;
-                this.playBuffer(buf, 0.72, delay, true);
+                this.playBuffer(buf, 0.74, delay, true, 'jingles');
             });
         }
     }
@@ -571,6 +769,7 @@
 
     function exitToLanding() {
         if (!hasLanding) return;
+        closeMixerPop();
         audio.stopAll();
         if (state === 'playing' || state === 'ready' || state === 'paused') {
             submitFinalScore();
@@ -1011,85 +1210,571 @@
 
     function isWall(c, r) {
         if (r < 0 || r >= MAZE_ROWS || c < 0 || c >= COLS) return false;
-        return maze[r][c] === 1;
+        return BASE_MAZE[r][c] === 1;
     }
 
-    function drawMaze() {
-        const theme = getTheme();
-        const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_H);
-        grad.addColorStop(0, theme.bg1);
-        grad.addColorStop(1, theme.bg2);
+    function buildLevelCache(themeIdx) {
+        const theme = LEVEL_THEMES[themeIdx];
+        if (!wallCacheCanvas) {
+            wallCacheCanvas = document.createElement('canvas');
+            wallCacheCanvas.width = LOGICAL_W * CACHE_SCALE;
+            wallCacheCanvas.height = LOGICAL_H * CACHE_SCALE;
+        }
+        const oc = wallCacheCanvas.getContext('2d');
+        oc.setTransform(CACHE_SCALE, 0, 0, CACHE_SCALE, 0, 0);
+        oc.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+        // 1. Sub-tile Blueprint PCB Grid + Intersection Crosses
+        oc.strokeStyle = theme.grid;
+        oc.lineWidth = 0.75;
+        oc.beginPath();
+        for (let x = 0; x <= LOGICAL_W; x += TILE / 2) {
+            oc.moveTo(x, 0);
+            oc.lineTo(x, LOGICAL_H);
+        }
+        for (let y = 0; y <= LOGICAL_H; y += TILE / 2) {
+            oc.moveTo(0, y);
+            oc.lineTo(LOGICAL_W, y);
+        }
+        oc.stroke();
+
+        // Major tile intersection '+' ticks
+        oc.strokeStyle = theme.innerLine;
+        oc.globalAlpha = 0.28;
+        oc.lineWidth = 0.8;
+        oc.beginPath();
+        for (let r = 1; r < MAZE_ROWS; r++) {
+            for (let c = 1; c < COLS; c++) {
+                if (BASE_MAZE[r][c] !== 1) {
+                    const ix = c * TILE;
+                    const iy = r * TILE;
+                    oc.moveTo(ix - 2.5, iy);
+                    oc.lineTo(ix + 2.5, iy);
+                    oc.moveTo(ix, iy - 2.5);
+                    oc.lineTo(ix, iy + 2.5);
+                }
+            }
+        }
+        oc.stroke();
+        oc.globalAlpha = 1;
+
+        // 2. Subtle Corridor Circuit Bus Lines (connecting open corridors like Ref Image 1)
+        const pulsePaths = [];
+        oc.strokeStyle = theme.traceAlt;
+        oc.lineWidth = 1.0;
+        oc.globalAlpha = 0.35;
+        oc.beginPath();
+        for (let r = 1; r < MAZE_ROWS - 1; r++) {
+            for (let c = 1; c < COLS - 1; c++) {
+                const cell = BASE_MAZE[r][c];
+                if (cell !== 0 && cell !== 2 && cell !== 3) continue;
+                const cx = c * TILE + TILE / 2;
+                const cy = r * TILE + TILE / 2;
+                const rightOpen = BASE_MAZE[r][c + 1] === 0 || BASE_MAZE[r][c + 1] === 3;
+                const downOpen = BASE_MAZE[r + 1][c] === 0 || BASE_MAZE[r + 1][c] === 3;
+                if (rightOpen && (r % 3 === 0 || hash2d(c, r, themeIdx + 1) > 0.72)) {
+                    oc.moveTo(cx, cy);
+                    oc.lineTo(cx + TILE, cy);
+                }
+                if (downOpen && (c % 4 === 1 || hash2d(c, r, themeIdx + 7) > 0.76)) {
+                    oc.moveTo(cx, cy);
+                    oc.lineTo(cx, cy + TILE);
+                }
+            }
+        }
+        oc.stroke();
+        oc.globalAlpha = 1;
+
+        // 3. Wall Translucent Silicon-Glass Fills + Recessed Inner Plates
+        for (let r = 0; r < MAZE_ROWS; r++) {
+            for (let c = 0; c < COLS; c++) {
+                if (!isWall(c, r)) continue;
+                const x = c * TILE;
+                const y = r * TILE;
+                const u = isWall(c, r - 1);
+                const d = isWall(c, r + 1);
+                const l = isWall(c - 1, r);
+                const ri = isWall(c + 1, r);
+                const padT = u ? 0 : 1.5;
+                const padB = d ? 0 : 1.5;
+                const padL = l ? 0 : 1.5;
+                const padR = ri ? 0 : 1.5;
+
+                oc.fillStyle = theme.fill;
+                oc.fillRect(x + padL, y + padT, TILE - padL - padR, TILE - padT - padB);
+
+                // Recessed inner plate
+                const inT = u ? 0 : 5;
+                const inB = d ? 0 : 5;
+                const inL = l ? 0 : 5;
+                const inR = ri ? 0 : 5;
+                oc.fillStyle = theme.inner;
+                oc.globalAlpha = 0.42;
+                oc.fillRect(x + inL, y + inT, TILE - inL - inR, TILE - inT - inB);
+                oc.globalAlpha = 1;
+            }
+        }
+
+        // 4. Internal PCB Circuit Traces, 45° Bends, Solder Vias, and Micro-ASCII inside Walls
+        const chipTags = ['0x4F', '::', '┼', '01', '═╪', '░▒', '◈', 'A7'];
+        const nextVias = [];
+        oc.strokeStyle = theme.trace;
+        oc.lineWidth = 1.05;
+        oc.font = '600 6.5px "Cascadia Mono", Consolas, monospace';
+        oc.textAlign = 'center';
+        oc.textBaseline = 'middle';
+
+        for (let r = 0; r < MAZE_ROWS; r++) {
+            for (let c = 0; c < COLS; c++) {
+                if (!isWall(c, r)) continue;
+                const x = c * TILE;
+                const y = r * TILE;
+                const cx = x + TILE / 2;
+                const cy = y + TILE / 2;
+                const u = isWall(c, r - 1);
+                const d = isWall(c, r + 1);
+                const l = isWall(c - 1, r);
+                const ri = isWall(c + 1, r);
+                const deg = (u ? 1 : 0) + (d ? 1 : 0) + (l ? 1 : 0) + (ri ? 1 : 0);
+
+                // Parallel twin PCB traces along connected wall axes
+                oc.beginPath();
+                if (l && ri && !u && !d) {
+                    oc.moveTo(x, cy - 3); oc.lineTo(x + TILE, cy - 3);
+                    oc.moveTo(x, cy + 3); oc.lineTo(x + TILE, cy + 3);
+                } else if (u && d && !l && !ri) {
+                    oc.moveTo(cx - 3, y); oc.lineTo(cx - 3, y + TILE);
+                    oc.moveTo(cx + 3, y); oc.lineTo(cx + 3, y + TILE);
+                } else {
+                    // 45° chamfered PCB traces around corners and junctions
+                    if (l) { oc.moveTo(x, cy); oc.lineTo(cx - 3, cy); }
+                    if (ri) { oc.moveTo(x + TILE, cy); oc.lineTo(cx + 3, cy); }
+                    if (u) { oc.moveTo(cx, y); oc.lineTo(cx, cy - 3); }
+                    if (d) { oc.moveTo(cx, y + TILE); oc.lineTo(cx, cy + 3); }
+                    if (l && u) { oc.moveTo(cx - 3, cy); oc.lineTo(cx, cy - 3); }
+                    if (ri && u) { oc.moveTo(cx + 3, cy); oc.lineTo(cx, cy - 3); }
+                    if (l && d) { oc.moveTo(cx - 3, cy); oc.lineTo(cx, cy + 3); }
+                    if (ri && d) { oc.moveTo(cx + 3, cy); oc.lineTo(cx, cy + 3); }
+                }
+                oc.stroke();
+
+                // Secondary parallel fine trace + IC pin ticks on straight segments
+                if ((l || ri) && !u && !d && (c + r) % 2 === 0) {
+                    oc.strokeStyle = theme.traceAlt;
+                    oc.globalAlpha = 0.55;
+                    oc.beginPath();
+                    oc.moveTo(x + 4, cy);
+                    oc.lineTo(x + TILE - 4, cy);
+                    oc.moveTo(cx - 4, cy - 3); oc.lineTo(cx - 4, cy - 6);
+                    oc.moveTo(cx + 4, cy + 3); oc.lineTo(cx + 4, cy + 6);
+                    oc.stroke();
+                    oc.globalAlpha = 1;
+                    oc.strokeStyle = theme.trace;
+                }
+
+                // Solder vias at caps, corners, and junctions
+                const isCorner = (u || d) && (l || ri) && !(u && d && l && ri);
+                if (deg <= 1 || isCorner || ((c * 5 + r * 3) % 7 === 0)) {
+                    oc.fillStyle = theme.bg1;
+                    oc.beginPath();
+                    oc.arc(cx, cy, 2.3, 0, Math.PI * 2);
+                    oc.fill();
+                    oc.strokeStyle = deg <= 1 ? theme.pulseAlt : theme.wall;
+                    oc.lineWidth = 1.0;
+                    oc.stroke();
+                    oc.strokeStyle = theme.trace;
+
+                    if (deg <= 1 || (c + r) % 4 === 0) {
+                        nextVias.push({
+                            x: cx,
+                            y: cy,
+                            alt: deg <= 1 || hash2d(c, r, 11) > 0.5,
+                            phase: c * 0.45 + r * 0.7,
+                        });
+                    }
+                }
+
+                // Micro-ASCII telemetry etched subtly inside select blocks
+                if (deg >= 2 && hash2d(c, r, themeIdx + 31) > 0.78) {
+                    const tag = chipTags[(c * 3 + r * 5 + themeIdx) % chipTags.length];
+                    oc.fillStyle = theme.innerLine;
+                    oc.globalAlpha = 0.55;
+                    oc.fillText(tag, cx, cy - (u && d ? 0 : 0.5));
+                    oc.globalAlpha = 1;
+                }
+            }
+        }
+
+        // 5. Double-Bevel Glowing Neon Wall Borders (Wide Glow Pass + Crisp Core + Inner Hairline)
+        const strokeWallEdges = (inset, color, width, alpha) => {
+            oc.save();
+            oc.strokeStyle = color;
+            oc.lineWidth = width;
+            oc.lineCap = 'round';
+            oc.globalAlpha = alpha;
+            oc.beginPath();
+            for (let r = 0; r < MAZE_ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (!isWall(c, r)) continue;
+                    const x = c * TILE;
+                    const y = r * TILE;
+                    const u = isWall(c, r - 1);
+                    const d = isWall(c, r + 1);
+                    const l = isWall(c - 1, r);
+                    const ri = isWall(c + 1, r);
+                    const x0 = l ? x : x + inset;
+                    const x1 = ri ? x + TILE : x + TILE - inset;
+                    const y0 = u ? y : y + inset;
+                    const y1 = d ? y + TILE : y + TILE - inset;
+                    if (!u) { oc.moveTo(x0, y + inset); oc.lineTo(x1, y + inset); }
+                    if (!d) { oc.moveTo(x0, y + TILE - inset); oc.lineTo(x1, y + TILE - inset); }
+                    if (!l) { oc.moveTo(x + inset, y0); oc.lineTo(x + inset, y1); }
+                    if (!ri) { oc.moveTo(x + TILE - inset, y0); oc.lineTo(x + TILE - inset, y1); }
+                }
+            }
+            oc.stroke();
+            oc.restore();
+        };
+
+        strokeWallEdges(1.5, theme.wallGlow, 5.2, 0.65);
+        strokeWallEdges(1.5, theme.wall, 1.8, 0.96);
+        strokeWallEdges(4.2, theme.innerLine, 0.9, 0.72);
+
+        // Build contiguous horizontal & vertical trace segments for animated energy pulses
+        for (let r = 0; r < MAZE_ROWS; r++) {
+            let runStart = -1;
+            for (let c = 0; c <= COLS; c++) {
+                if (c < COLS && isWall(c, r)) {
+                    if (runStart < 0) runStart = c;
+                } else {
+                    if (runStart >= 0 && c - runStart >= 3) {
+                        pulsePaths.push({
+                            x1: runStart * TILE + TILE / 2,
+                            y1: r * TILE + TILE / 2,
+                            x2: (c - 1) * TILE + TILE / 2,
+                            y2: r * TILE + TILE / 2,
+                            speed: 0.008 + ((r + runStart) % 4) * 0.003,
+                            offset: ((r * 37 + runStart * 19) % 100) / 100,
+                            alt: (r + runStart) % 3 === 0,
+                        });
+                    }
+                    runStart = -1;
+                }
+            }
+        }
+        for (let c = 0; c < COLS; c++) {
+            let runStart = -1;
+            for (let r = 0; r <= MAZE_ROWS; r++) {
+                if (r < MAZE_ROWS && isWall(c, r)) {
+                    if (runStart < 0) runStart = r;
+                } else {
+                    if (runStart >= 0 && r - runStart >= 3) {
+                        pulsePaths.push({
+                            x1: c * TILE + TILE / 2,
+                            y1: runStart * TILE + TILE / 2,
+                            x2: c * TILE + TILE / 2,
+                            y2: (r - 1) * TILE + TILE / 2,
+                            speed: 0.009 + ((c + runStart) % 4) * 0.003,
+                            offset: ((c * 29 + runStart * 41) % 100) / 100,
+                            alt: (c + runStart) % 2 === 0,
+                        });
+                    }
+                    runStart = -1;
+                }
+            }
+        }
+        // Add a few glowing corridor bus pulse routes
+        [3, 9, 15].forEach((r, idx) => {
+            pulsePaths.push({
+                x1: 1.5 * TILE,
+                y1: r * TILE + TILE / 2,
+                x2: (COLS - 1.5) * TILE,
+                y2: r * TILE + TILE / 2,
+                speed: 0.0055 + idx * 0.0015,
+                offset: idx * 0.31,
+                alt: true,
+            });
+        });
+
+        circuitPulses = pulsePaths.slice(0, 34);
+        wallViaDots = nextVias;
+        wallCacheThemeIdx = themeIdx;
+    }
+
+    function drawAnimatedBackdrop(theme) {
+        const grad = ctx.createRadialGradient(
+            LOGICAL_W * 0.5, LOGICAL_H * 0.48, 30,
+            LOGICAL_W * 0.5, LOGICAL_H * 0.5, LOGICAL_W * 0.72
+        );
+        grad.addColorStop(0, theme.bg2);
+        grad.addColorStop(1, theme.bg1);
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-        // Animated themed ambient backdrop
-        bgMotes.forEach(m => {
-            if (theme.fx === 'matrix' || theme.fx === 'snow') {
-                m.y = (m.y + m.v) % LOGICAL_H;
-            } else if (theme.fx === 'embers') {
-                m.y = (m.y - m.v + LOGICAL_H) % LOGICAL_H;
-            } else {
-                m.x = (m.x + m.v * 0.5) % LOGICAL_W;
+        const t = tickCount * 0.03;
+
+        if (theme.fx === 'circuit') {
+            // Level 1: Blueprint ASCII telemetry wave + glowing constellation links + golden bus nodes
+            ctx.save();
+            ctx.font = '600 10px "Cascadia Mono", Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const glyphs = '┌┐└┘┼═║·01:+░';
+            for (let r = 0; r < MAZE_ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (BASE_MAZE[r][c] === 1) continue;
+                    const wave = 0.5 + 0.5 * Math.sin(c * 0.38 - t * 1.4 + r * 0.25);
+                    if (wave < 0.36) continue;
+                    const gi = Math.floor(wave * glyphs.length + c + r + t * 0.4) % glyphs.length;
+                    ctx.globalAlpha = (wave - 0.30) * 0.30;
+                    ctx.fillStyle = (c + r) % 6 === 0 ? theme.asciiAlt : theme.ascii;
+                    ctx.fillText(glyphs[gi], c * TILE + TILE / 2, r * TILE + TILE / 2);
+                }
             }
-            ctx.fillStyle = theme.wall;
-            ctx.globalAlpha = theme.fx === 'stars' ? 0.22 + 0.15 * Math.sin(tickCount * 0.05 + m.x) : 0.2;
+            // Subtle micro-ASCII telemetry labels inside the ghost house & corner zones
+            ctx.globalAlpha = 0.24 + 0.08 * Math.sin(t * 2);
+            ctx.fillStyle = theme.ascii;
+            ctx.font = '700 8px "Cascadia Mono", Consolas, monospace';
+            ctx.fillText('SYS::OK', 13.5 * TILE, 7.2 * TILE);
+            ctx.fillStyle = theme.asciiAlt;
+            ctx.fillText('0xFF', 13.5 * TILE, 8.1 * TILE);
+
+            // Faint pulsing constellation links in background
+            ctx.strokeStyle = theme.ascii;
+            ctx.lineWidth = 0.85;
+            for (let i = 0; i < constellationNodes.length; i++) {
+                const a = constellationNodes[i];
+                const ax = a.bx + Math.sin(t * 0.5 + a.phase) * a.amp;
+                const ay = a.by + Math.cos(t * 0.45 + a.phase) * a.amp;
+                const b = constellationNodes[(i + 5) % constellationNodes.length];
+                const bx = b.bx + Math.sin(t * 0.5 + b.phase) * b.amp;
+                const by = b.by + Math.cos(t * 0.45 + b.phase) * b.amp;
+                if (Math.hypot(ax - bx, ay - by) < 175) {
+                    ctx.globalAlpha = 0.14 + 0.08 * Math.sin(t + i);
+                    ctx.beginPath();
+                    ctx.moveTo(ax, ay);
+                    ctx.lineTo(bx, by);
+                    ctx.stroke();
+                }
+                ctx.globalAlpha = 0.32 + 0.20 * Math.sin(t * 1.6 + a.phase);
+                ctx.fillStyle = i % 3 === 0 ? theme.asciiAlt : theme.ascii;
+                ctx.beginPath();
+                ctx.arc(ax, ay, 1.6, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        } else if (theme.fx === 'synth') {
+            // Level 2: Synthwave ASCII equalizer skyline + sweeping neon wave bands
+            ctx.save();
+            ctx.font = '700 10.5px "Cascadia Mono", Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const eqChars = '▁▂▃▄▅▆▇█░▒◈';
+            for (let c = 0; c < COLS * 2; c++) {
+                const colH = 4 + Math.floor((0.5 + 0.5 * Math.sin(c * 0.34 + t * 1.8) * Math.cos(c * 0.17 - t * 0.9)) * 10);
+                const x = c * (TILE / 2) + 6;
+                for (let k = 0; k < colH; k++) {
+                    const y = LOGICAL_H - 8 - k * 14;
+                    const ch = eqChars[(k + c + Math.floor(t * 2)) % eqChars.length];
+                    ctx.globalAlpha = 0.14 + (k / 13) * 0.24;
+                    ctx.fillStyle = k > colH - 3 ? theme.asciiAlt : theme.ascii;
+                    ctx.fillText(ch, x, y);
+                }
+            }
+            // Sweeping horizontal synth scan bar
+            const scanY = ((tickCount * 1.4) % (LOGICAL_H + 60)) - 30;
+            const scanGrad = ctx.createLinearGradient(0, scanY - 26, 0, scanY + 26);
+            scanGrad.addColorStop(0, 'transparent');
+            scanGrad.addColorStop(0.5, 'rgba(34, 211, 238, 0.20)');
+            scanGrad.addColorStop(1, 'transparent');
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = scanGrad;
+            ctx.fillRect(0, scanY - 26, LOGICAL_W, 52);
+            ctx.restore();
+        } else if (theme.fx === 'matrix') {
+            // Level 3: Cascading ASCII/Katakana Matrix digital rain behind glass walls
+            ctx.save();
+            ctx.font = '700 10.5px "Cascadia Mono", Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const mChars = '01ｱｲｳｴｶｷｻｼ┼:*·';
+            matrixCols.forEach(col => {
+                col.y = (col.y + col.speed) % (LOGICAL_H + col.len * 13);
+                for (let k = 0; k < col.len; k++) {
+                    const cy = col.y - k * 13;
+                    if (cy < -12 || cy > LOGICAL_H + 12) continue;
+                    const ch = mChars[(col.seed + k + Math.floor(tickCount * 0.14)) % mChars.length];
+                    ctx.globalAlpha = k === 0 ? 0.56 : Math.max(0.06, (1 - k / col.len) * 0.30);
+                    ctx.fillStyle = k === 0 ? theme.asciiAlt : theme.ascii;
+                    ctx.fillText(ch, col.x, cy);
+                }
+            });
+            ctx.restore();
+        } else if (theme.fx === 'forge') {
+            // Level 4: Concentric ASCII reactor waves + rising thermal embers
+            ctx.save();
+            const cx = 13.5 * TILE;
+            const cy = 7.5 * TILE;
+            for (let ring = 0; ring < 4; ring++) {
+                const rad = ((tickCount * 1.1 + ring * 85) % 340) + 18;
+                ctx.globalAlpha = Math.max(0, (1 - rad / 360) * 0.28);
+                ctx.strokeStyle = ring % 2 === 0 ? theme.ascii : theme.asciiAlt;
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            ctx.font = '700 11px "Cascadia Mono", Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const fChars = '~≈^*✦+·°';
+            emberMotes.forEach((m, i) => {
+                m.y = (m.y - m.v + LOGICAL_H) % LOGICAL_H;
+                const drift = Math.sin(t + m.phase) * 5;
+                ctx.globalAlpha = 0.20 + 0.22 * (0.5 + 0.5 * Math.sin(t * 2 + m.phase));
+                ctx.fillStyle = i % 3 === 0 ? theme.asciiAlt : theme.ascii;
+                ctx.fillText(fChars[i % fChars.length], m.x + drift, m.y);
+            });
+            ctx.restore();
+        } else {
+            // Level 5: Cryo-aurora ribbon + geometric ice constellation + drifting ASCII frost crystals
+            ctx.save();
+            const aurY = LOGICAL_H * 0.45 + Math.sin(t * 0.7) * 35;
+            const aurGrad = ctx.createLinearGradient(0, aurY - 75, LOGICAL_W, aurY + 75);
+            aurGrad.addColorStop(0, 'rgba(165, 180, 252, 0.04)');
+            aurGrad.addColorStop(0.5, 'rgba(224, 242, 254, 0.16)');
+            aurGrad.addColorStop(1, 'rgba(186, 230, 253, 0.04)');
+            ctx.fillStyle = aurGrad;
+            ctx.fillRect(0, aurY - 75, LOGICAL_W, 150);
+
+            ctx.strokeStyle = theme.asciiAlt;
+            ctx.lineWidth = 0.8;
+            for (let i = 0; i < constellationNodes.length; i++) {
+                const a = constellationNodes[i];
+                const b = constellationNodes[(i + 3) % constellationNodes.length];
+                if (Math.hypot(a.bx - b.bx, a.by - b.by) < 170) {
+                    ctx.globalAlpha = 0.13 + 0.06 * Math.cos(t + i);
+                    ctx.beginPath();
+                    ctx.moveTo(a.bx, a.by);
+                    ctx.lineTo(b.bx, b.by);
+                    ctx.stroke();
+                }
+            }
+
+            ctx.font = '600 10.5px "Cascadia Mono", Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const cChars = '*❄✦·◦◇┼';
+            emberMotes.forEach((m, i) => {
+                m.y = (m.y + m.v * 0.75) % LOGICAL_H;
+                const drift = Math.sin(t * 0.9 + m.phase) * 7;
+                ctx.globalAlpha = 0.22 + 0.22 * (0.5 + 0.5 * Math.cos(t * 1.4 + m.phase));
+                ctx.fillStyle = i % 3 === 0 ? theme.asciiAlt : theme.ascii;
+                ctx.fillText(cChars[i % cChars.length], (m.x + drift + LOGICAL_W) % LOGICAL_W, m.y);
+            });
+            ctx.restore();
+        }
+    }
+
+    function drawMaze() {
+        const themeIdx = (level - 1) % LEVEL_THEMES.length;
+        const theme = LEVEL_THEMES[themeIdx];
+        if (wallCacheThemeIdx !== themeIdx || !wallCacheCanvas) {
+            buildLevelCache(themeIdx);
+        }
+
+        // 1. Unique Animated ASCII Backdrop Layer
+        drawAnimatedBackdrop(theme);
+
+        // 2. Cached 2x Crisp PCB Walls, Blueprint Grid, and Double-Bevel Neon Rails
+        ctx.drawImage(wallCacheCanvas, 0, 0, LOGICAL_W, LOGICAL_H);
+
+        // 3. Animated Circuit Pulses & Breathing Solder Vias
+        ctx.save();
+        const t = tickCount;
+        for (let i = 0; i < wallViaDots.length; i++) {
+            const v = wallViaDots[i];
+            const glow = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 0.09 + v.phase));
+            ctx.globalAlpha = glow;
+            ctx.fillStyle = v.alt ? theme.pulseAlt : theme.pulse;
             ctx.beginPath();
-            ctx.arc(m.x, m.y, m.s, 0, Math.PI * 2);
+            ctx.arc(v.x, v.y, 1.3, 0, Math.PI * 2);
             ctx.fill();
-        });
-        ctx.globalAlpha = 1;
-
-        // Subtle themed background grid
-        ctx.strokeStyle = theme.grid;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let c = 0; c <= COLS; c++) {
-            ctx.moveTo(c * TILE, 0);
-            ctx.lineTo(c * TILE, LOGICAL_H);
         }
-        for (let r = 0; r <= MAZE_ROWS; r++) {
-            ctx.moveTo(0, r * TILE);
-            ctx.lineTo(LOGICAL_W, r * TILE);
-        }
-        ctx.stroke();
 
+        ctx.lineCap = 'round';
+        for (let i = 0; i < circuitPulses.length; i++) {
+            const p = circuitPulses[i];
+            const prog = (t * p.speed + p.offset) % 1;
+            const px = p.x1 + (p.x2 - p.x1) * prog;
+            const py = p.y1 + (p.y2 - p.y1) * prog;
+            const tail = 0.08;
+            const tProg = Math.max(0, prog - tail);
+            const tx = p.x1 + (p.x2 - p.x1) * tProg;
+            const ty = p.y1 + (p.y2 - p.y1) * tProg;
+
+            ctx.globalAlpha = 0.65;
+            ctx.strokeStyle = p.alt ? theme.pulseAlt : theme.pulse;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(tx, ty);
+            ctx.lineTo(px, py);
+            ctx.stroke();
+
+            ctx.globalAlpha = 0.95;
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(px, py, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        // 4. Ghost Gate, Glowing Pellets, and Pulsing Energy Orbs
+        const orbWave = 0.5 + 0.5 * Math.sin(t * 0.14);
         for (let r = 0; r < MAZE_ROWS; r++) {
             for (let c = 0; c < COLS; c++) {
                 const cell = maze[r][c];
                 const x = c * TILE;
                 const y = r * TILE;
-                if (cell === 1) {
-                    ctx.fillStyle = theme.fill;
-                    ctx.fillRect(x, y, TILE, TILE);
-                    // Inner bevel accent
-                    ctx.fillStyle = theme.inner;
-                    ctx.fillRect(x + 4, y + 4, TILE - 8, TILE - 8);
-                    // Draw neon rail borders only on edges adjacent to non-wall tiles
-                    ctx.strokeStyle = theme.wall;
-                    ctx.lineWidth = 2.2;
-                    ctx.beginPath();
-                    if (!isWall(c, r - 1)) { ctx.moveTo(x, y + 1); ctx.lineTo(x + TILE, y + 1); }
-                    if (!isWall(c, r + 1)) { ctx.moveTo(x, y + TILE - 1); ctx.lineTo(x + TILE, y + TILE - 1); }
-                    if (!isWall(c - 1, r)) { ctx.moveTo(x + 1, y); ctx.lineTo(x + 1, y + TILE); }
-                    if (!isWall(c + 1, r)) { ctx.moveTo(x + TILE - 1, y); ctx.lineTo(x + TILE - 1, y + TILE); }
-                    ctx.stroke();
-                } else if (cell === 5) {
-                    ctx.fillStyle = '#f472b6';
-                    ctx.fillRect(x, y + TILE / 2 - 2, TILE, 4);
+                if (cell === 5) {
+                    ctx.fillStyle = theme.gate;
+                    ctx.globalAlpha = 0.28 + orbWave * 0.18;
+                    ctx.fillRect(x, y + TILE / 2 - 4, TILE, 8);
+                    ctx.globalAlpha = 0.95;
+                    ctx.fillRect(x, y + TILE / 2 - 1.5, TILE, 3);
+                    ctx.globalAlpha = 1;
                 } else if (cell === 0) {
+                    const cx = x + TILE / 2;
+                    const cy = y + TILE / 2;
+                    ctx.fillStyle = theme.dotGlow;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, 5.2, 0, Math.PI * 2);
+                    ctx.fill();
                     ctx.fillStyle = theme.dot;
                     ctx.beginPath();
-                    ctx.arc(x + TILE / 2, y + TILE / 2, 2.5, 0, Math.PI * 2);
+                    ctx.arc(cx, cy, 2.3, 0, Math.PI * 2);
                     ctx.fill();
                 } else if (cell === 3) {
-                    const pulse = 5.2 + Math.sin(tickCount * 0.18) * 1.6;
-                    ctx.fillStyle = '#ffd700';
-                    ctx.shadowColor = '#ffd700';
-                    ctx.shadowBlur = 11;
+                    const cx = x + TILE / 2;
+                    const cy = y + TILE / 2;
+                    const pulse = 5.0 + orbWave * 1.8;
+                    ctx.fillStyle = 'rgba(255, 215, 0, 0.22)';
                     ctx.beginPath();
-                    ctx.arc(x + TILE / 2, y + TILE / 2, pulse, 0, Math.PI * 2);
+                    ctx.arc(cx, cy, pulse + 4.5, 0, Math.PI * 2);
                     ctx.fill();
-                    ctx.shadowBlur = 0;
+                    ctx.strokeStyle = 'rgba(255, 215, 0, 0.55)';
+                    ctx.lineWidth = 1.1;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, pulse + 2.2, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.fillStyle = '#ffd700';
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, pulse, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#fffbeb';
+                    ctx.beginPath();
+                    ctx.arc(cx - 1.4, cy - 1.4, pulse * 0.36, 0, Math.PI * 2);
+                    ctx.fill();
                 }
             }
         }
@@ -1544,13 +2229,61 @@
             case 'r': case 'R': e.preventDefault(); startNewGame(); break;
             case 'm': case 'M': e.preventDefault(); toggleMute(); break;
             case 'Escape':
-                if (state === 'playing' || state === 'ready' || state === 'paused') {
+                if (mixerPop && mixerPop.classList.contains('visible')) {
+                    e.preventDefault();
+                    closeMixerPop();
+                    stageWrap.focus();
+                } else if (state === 'playing' || state === 'ready' || state === 'paused') {
                     e.preventDefault();
                     togglePause();
                 }
                 break;
         }
     }, true);
+
+    const soundWrap = document.getElementById('pac-sound-wrap');
+    const mixerPop = document.getElementById('pac-mixer-pop');
+    const mixerResetBtn = document.getElementById('pac-mixer-reset');
+    const mixerMuteAllBtn = document.getElementById('pac-mixer-mute-all');
+    const mixerSliders = {
+        master: document.getElementById('pac-vol-master'),
+        sfx: document.getElementById('pac-vol-sfx'),
+        sirens: document.getElementById('pac-vol-sirens'),
+        jingles: document.getElementById('pac-vol-jingles'),
+    };
+    const mixerVals = {
+        master: document.getElementById('pac-val-master'),
+        sfx: document.getElementById('pac-val-sfx'),
+        sirens: document.getElementById('pac-val-sirens'),
+        jingles: document.getElementById('pac-val-jingles'),
+    };
+
+    function closeMixerPop() {
+        if (mixerPop) mixerPop.classList.remove('visible');
+    }
+
+    function syncMixerUI() {
+        const masterPct = Math.round(audio.mixer.master * 100);
+        const isMuted = audio.muted || masterPct === 0;
+        if (btnMute) {
+            btnMute.textContent = audio.muted ? '🔇 Muted ▾' : (masterPct === 0 ? '🔇 0% ▾' : `🔊 ${masterPct}% ▾`);
+            btnMute.classList.toggle('active', !isMuted);
+        }
+        if (mixerMuteAllBtn) {
+            mixerMuteAllBtn.textContent = audio.muted ? 'Unmute' : 'Mute';
+            mixerMuteAllBtn.classList.toggle('is-muted', audio.muted);
+        }
+        ['master', 'sfx', 'sirens', 'jingles'].forEach(ch => {
+            const pct = Math.round(audio.mixer[ch] * 100);
+            if (mixerSliders[ch]) mixerSliders[ch].value = String(pct);
+            if (mixerVals[ch]) mixerVals[ch].textContent = `${pct}%`;
+            const row = document.querySelector(`[data-ch-row="${ch}"]`);
+            if (row) {
+                const chMuted = ch === 'master' ? audio.muted : (audio.muted || audio.mixer.chMuted[ch]);
+                row.classList.toggle('is-muted', chMuted);
+            }
+        });
+    }
 
     function toggleMute() {
         audio.muted = !audio.muted;
@@ -1559,15 +2292,70 @@
         } else {
             audio.preload();
         }
-        if (btnMute) {
-            btnMute.textContent = audio.muted ? '🔇 Muted' : '🔊 Sound';
-            btnMute.classList.toggle('active', !audio.muted);
-        }
+        audio.applyMixerGains();
+        audio.saveMixer();
+        syncMixerUI();
     }
+
+    if (mixerPop) {
+        mixerPop.addEventListener('click', (e) => e.stopPropagation());
+    }
+    if (mixerMuteAllBtn) {
+        mixerMuteAllBtn.addEventListener('click', () => {
+            toggleMute();
+        });
+    }
+    if (mixerResetBtn) {
+        mixerResetBtn.addEventListener('click', () => {
+            audio.muted = false;
+            audio.mixer = { ...DEFAULT_MIXER, chMuted: { ...DEFAULT_MIXER.chMuted } };
+            audio.preload();
+            audio.applyMixerGains();
+            audio.saveMixer();
+            syncMixerUI();
+        });
+    }
+    ['master', 'sfx', 'sirens', 'jingles'].forEach(ch => {
+        const sl = mixerSliders[ch];
+        if (!sl) return;
+        sl.addEventListener('input', () => {
+            const val = Math.max(0, Math.min(1, Number(sl.value) / 100));
+            audio.mixer[ch] = val;
+            if (ch === 'master' && val > 0 && audio.muted) {
+                audio.muted = false;
+                audio.preload();
+            } else if (ch !== 'master' && val > 0 && audio.mixer.chMuted[ch]) {
+                audio.mixer.chMuted[ch] = false;
+            }
+            audio.applyMixerGains();
+            audio.saveMixer();
+            syncMixerUI();
+        });
+    });
+    document.querySelectorAll('[data-ch-mute]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const ch = btn.getAttribute('data-ch-mute');
+            if (ch === 'master') {
+                toggleMute();
+                return;
+            }
+            audio.mixer.chMuted[ch] = !audio.mixer.chMuted[ch];
+            audio.applyMixerGains();
+            audio.saveMixer();
+            syncMixerUI();
+        });
+    });
+    document.addEventListener('click', (e) => {
+        if (mixerPop && mixerPop.classList.contains('visible') && soundWrap && !soundWrap.contains(e.target)) {
+            closeMixerPop();
+        }
+    });
+    syncMixerUI();
 
     if (stageWrap) {
         stageWrap.addEventListener('mouseenter', () => audio.preload(), { once: true });
         stageWrap.addEventListener('click', () => {
+            closeMixerPop();
             stageWrap.focus();
             if (state === 'idle' || state === 'attract' || state === 'gameover') {
                 startNewGame();
@@ -1590,7 +2378,15 @@
     }
     if (btnPause) btnPause.addEventListener('click', togglePause);
     if (btnRestart) btnRestart.addEventListener('click', startNewGame);
-    if (btnMute) btnMute.addEventListener('click', toggleMute);
+    if (btnMute) btnMute.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (mixerPop) {
+            const open = mixerPop.classList.toggle('visible');
+            if (open) syncMixerUI();
+        } else {
+            toggleMute();
+        }
+    });
     if (btnCrt) btnCrt.addEventListener('click', () => {
         const on = stageWrap.classList.toggle('crt');
         btnCrt.classList.toggle('active', on);
