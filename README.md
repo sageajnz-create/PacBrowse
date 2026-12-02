@@ -28,6 +28,9 @@ curl -fsSL https://raw.githubusercontent.com/sageajnz-create/PacBrowse/main/inst
 ```
 Or download [`PacBrowseSetup-linux-x86_64`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowseSetup-linux-x86_64) or [`PacBrowse-linux-x86_64.tar.gz`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-linux-x86_64.tar.gz) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest).
 
+### Android (APK)
+Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-android.apk) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest) and install it on Android 8.0+ (API 26+). Includes full multi-tab browsing, Ghost-Shield AdBlock, Chrome-style Downloads, touch swipe + D-Pad Pac-Man controls, 4-channel Sound Mixer, and `.pacbrowse` save import/export.
+
 ---
 
 ## Features

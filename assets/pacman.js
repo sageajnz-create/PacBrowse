@@ -2361,6 +2361,34 @@
                 startNewGame();
             }
         });
+        let swipeStart = null;
+        stageWrap.addEventListener('touchstart', (e) => {
+            audio.preload();
+            if (e.touches.length !== 1) return;
+            const target = e.target;
+            if (target && target.closest && target.closest('.center-card, #dpad, .hud, .modal, .mixer-pop')) {
+                swipeStart = null;
+                return;
+            }
+            const t = e.touches[0];
+            swipeStart = { x: t.clientX, y: t.clientY };
+        }, { passive: true });
+        stageWrap.addEventListener('touchend', (e) => {
+            if (!swipeStart || !e.changedTouches.length) return;
+            const t = e.changedTouches[0];
+            const dx = t.clientX - swipeStart.x;
+            const dy = t.clientY - swipeStart.y;
+            swipeStart = null;
+            if (Math.hypot(dx, dy) < 22) return;
+            if (state === 'idle' || state === 'attract' || state === 'gameover') {
+                startNewGame();
+            }
+            if (Math.abs(dx) > Math.abs(dy)) {
+                setDir(dx > 0 ? DIRS.RIGHT : DIRS.LEFT);
+            } else {
+                setDir(dy > 0 ? DIRS.DOWN : DIRS.UP);
+            }
+        }, { passive: true });
     }
     if (launchPlayBtn) {
         launchPlayBtn.addEventListener('mouseenter', () => audio.preload(), { once: true });

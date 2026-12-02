@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_bg">#0D1020</color>
+    <color name="pac_bg">#080A14</color>
+    <color name="pac_surface">#101426</color>
+    <color name="pac_surface_alt">#181E38</color>
+    <color name="pac_border">#252D52</color>
+    <color name="pac_text">#F1F5F9</color>
+    <color name="pac_muted">#94A3B8</color>
+    <color name="pac_accent">#38BDF8</color>
+    <color name="pac_yellow">#FFD700</color>
+    <color name="pac_green">#22C55E</color>
+    <color name="pac_red">#F43F5E</color>
+</resources>
