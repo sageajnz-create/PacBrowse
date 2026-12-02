@@ -77,10 +77,13 @@ jobs:
         working-directory: android
         run: gradle testDebugUnitTest assembleRelease --no-daemon
 
-      - name: Stage Android APK
+      - name: Stage & Verify Android APK
         run: |
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk dist/PacBrowse-android.apk
+          unzip -l dist/PacBrowse-android.apk | grep -q "assets/newtab.html"
+          unzip -l dist/PacBrowse-android.apk | grep -q "assets/pacman.js"
+          unzip -l dist/PacBrowse-android.apk | grep -q "assets/sfx/waka.wav"
 
       - uses: actions/upload-artifact@v4
         with:

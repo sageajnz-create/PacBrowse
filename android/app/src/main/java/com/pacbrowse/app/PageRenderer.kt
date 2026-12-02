@@ -48,53 +48,65 @@ object PageRenderer {
         data: BrowserData,
         retryUrl: String
     ): WebResourceResponse? {
-        val path = when {
+        val rawPath = when {
             url.startsWith("pacbrowse://") -> url.removePrefix("pacbrowse://").trimStart('/')
             url.startsWith(INTERNAL_ORIGIN) -> url.removePrefix(INTERNAL_ORIGIN).trimStart('/')
             else -> return null
-        }.substringBefore('?').substringBefore('#')
+        }
+        val path = rawPath.substringBefore('?').substringBefore('#')
 
-        if (path.startsWith("sfx/") && path.endsWith(".wav")) {
-            val fileName = path.removePrefix("sfx/")
-            if (fileName.contains("..") || fileName.contains('/')) return null
-            return try {
-                val stream = assets.open("sfx/$fileName")
-                WebResourceResponse(
-                    "audio/wav",
-                    null,
-                    200,
-                    "OK",
-                    mapOf("Access-Control-Allow-Origin" to "*"),
-                    stream
-                )
-            } catch (_: Exception) {
-                null
+        return try {
+            if (path.startsWith("sfx/") && path.endsWith(".wav")) {
+                val fileName = path.removePrefix("sfx/")
+                if (fileName.contains("..") || fileName.contains('/')) return null
+                return try {
+                    val stream = assets.open("sfx/$fileName")
+                    WebResourceResponse(
+                        "audio/wav",
+                        null,
+                        200,
+                        "OK",
+                        mapOf("Access-Control-Allow-Origin" to "*"),
+                        stream
+                    )
+                } catch (_: Exception) {
+                    WebResourceResponse("audio/wav", null, ByteArrayInputStream(ByteArray(0)))
+                }
             }
-        }
 
-        when (path) {
-            "icon.png" -> return openBinaryAsset(assets, "icon.png", "image/png")
-            "arcade-bg.jpg" -> return openBinaryAsset(assets, "arcade-bg.jpg", "image/jpeg")
-            "favicon.ico" -> return openBinaryAsset(assets, "icon.png", "image/png")
-        }
+            when (path) {
+                "icon.png" -> return openBinaryAsset(assets, "icon.png", "image/png")
+                "arcade-bg.jpg" -> return openBinaryAsset(assets, "arcade-bg.jpg", "image/jpeg")
+                "favicon.ico" -> return openBinaryAsset(assets, "icon.png", "image/png")
+            }
 
-        val html = renderHtml(path.ifEmpty { "newtab" }, assets, data, retryUrl)
-        val bytes = html.toByteArray(StandardCharsets.UTF_8)
-        return WebResourceResponse(
-            "text/html",
-            "UTF-8",
-            200,
-            "OK",
-            mapOf("Cache-Control" to "no-store"),
-            ByteArrayInputStream(bytes)
-        )
+            val html = renderFromLoader(path.ifEmpty { "newtab" }, data, retryUrl) { name ->
+                assets.open(name).bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            }
+            val bytes = html.toByteArray(StandardCharsets.UTF_8)
+            WebResourceResponse(
+                "text/html",
+                "UTF-8",
+                200,
+                "OK",
+                mapOf("Cache-Control" to "no-store"),
+                ByteArrayInputStream(bytes)
+            )
+        } catch (t: Throwable) {
+            val fallbackHtml = buildFallbackErrorHtml(path, t.message ?: "Asset load error")
+            WebResourceResponse(
+                "text/html",
+                "UTF-8",
+                ByteArrayInputStream(fallbackHtml.toByteArray(StandardCharsets.UTF_8))
+            )
+        }
     }
 
     private fun openBinaryAsset(
         assets: AssetManager,
         assetName: String,
         mimeType: String
-    ): WebResourceResponse? {
+    ): WebResourceResponse {
         return try {
             val stream = assets.open(assetName)
             WebResourceResponse(
@@ -106,26 +118,22 @@ object PageRenderer {
                 stream
             )
         } catch (_: Exception) {
-            null
+            WebResourceResponse(mimeType, null, ByteArrayInputStream(ByteArray(0)))
         }
     }
 
-    private fun readTextAsset(assets: AssetManager, name: String): String {
-        return assets.open(name).bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-    }
-
-    fun renderHtml(
+    fun renderFromLoader(
         page: String,
-        assets: AssetManager,
         data: BrowserData,
-        retryUrl: String
+        retryUrl: String,
+        readAsset: (String) -> String
     ): String {
         val rawHtml = when (page) {
             "offline" -> {
-                val pacCss = readTextAsset(assets, "pacman.css")
-                val pacJs = readTextAsset(assets, "pacman.js")
+                val pacCss = readAsset("pacman.css")
+                val pacJs = readAsset("pacman.js")
                 val retryJson = JSONObject.quote(retryUrl.ifBlank { "https://www.google.com" })
-                readTextAsset(assets, "offline.html")
+                readAsset("offline.html")
                     .replace("/*PACMAN_CSS*/", pacCss)
                     .replace("/*PACMAN_JS*/", pacJs)
                     .replace("/*HIGH_SCORE*/0", data.pacman.highScore.toString())
@@ -134,14 +142,14 @@ object PageRenderer {
             "settings", "bookmarks", "history", "downloads" -> {
                 val pageJson = JSONObject.quote(page)
                 val dataJson = data.toJson().toString()
-                readTextAsset(assets, "internal.html")
+                readAsset("internal.html")
                     .replace("/*PAGE_NAME_JSON*/\"settings\"", pageJson)
                     .replace("/*BROWSER_DATA_JSON*/{}", dataJson)
                     .replace("/*DETECTED_BROWSERS_JSON*/[]", "[]")
             }
             else -> {
-                val pacCss = readTextAsset(assets, "pacman.css")
-                val pacJs = readTextAsset(assets, "pacman.js")
+                val pacCss = readAsset("pacman.css")
+                val pacJs = readAsset("pacman.js")
                 val bmsJson = JSONArray().apply {
                     data.bookmarks.forEach { put(it.toJson()) }
                 }.toString()
@@ -156,7 +164,7 @@ object PageRenderer {
                 val endpointJson = JSONObject.quote(data.settings.leaderboardEndpoint)
                 val themeJson = data.toThemeJson()
 
-                readTextAsset(assets, "newtab.html")
+                readAsset("newtab.html")
                     .replace("/*PACMAN_CSS*/", pacCss)
                     .replace("/*PACMAN_JS*/", pacJs)
                     .replace("/*HIGH_SCORE*/0", data.pacman.highScore.toString())
@@ -171,6 +179,21 @@ object PageRenderer {
 
         return injectIpcShim(rawHtml)
     }
+
+    private fun buildFallbackErrorHtml(page: String, message: String): String = """
+        <!DOCTYPE html>
+        <html>
+        <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>PacBrowse</title>
+        <style>body{background:#080A14;color:#F1F5F9;font-family:sans-serif;padding:24px;}h2{color:#FFD700;}code{color:#38BDF8;}</style>
+        </head>
+        <body>
+        <h2>PacBrowse Page Unavailable</h2>
+        <p>Could not load internal page <code>pacbrowse://${page}</code>.</p>
+        <p><code>${message.replace("<", "&lt;")}</code></p>
+        </body>
+        </html>
+    """.trimIndent()
 
     private fun injectIpcShim(html: String): String {
         val headIdx = html.indexOf("<head>", ignoreCase = true)

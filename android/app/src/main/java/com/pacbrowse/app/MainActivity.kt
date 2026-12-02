@@ -21,6 +21,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -43,6 +44,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.webkit.WebViewCompat
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -50,6 +52,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -91,8 +94,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var findClose: View
 
     private val tabs = mutableListOf<TabEntry>()
+    private val tabUrls = ConcurrentHashMap<String, String>()
+    private val stateLock = Any()
     private val closedTabs = mutableListOf<ClosedTabInfo>()
     private var activeTabIndex = -1
+    @Volatile
     private var lastFailedUrl = "https://www.google.com"
 
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
@@ -330,34 +336,68 @@ class MainActivity : AppCompatActivity() {
                 view: WebView?,
                 request: WebResourceRequest?
             ): WebResourceResponse? {
-                val reqUrl = request?.url?.toString() ?: return null
-                PageRenderer.interceptInternalRequest(reqUrl, assets, data, lastFailedUrl)?.let {
-                    return it
-                }
+                return try {
+                    val reqUrl = request?.url?.toString() ?: return null
+                    PageRenderer.interceptInternalRequest(reqUrl, assets, data, lastFailedUrl)?.let {
+                        return it
+                    }
 
-                val tab = tabs.find { it.id == tabId }
-                val pageHost = AdBlocker.extractHost(tab?.url ?: "")
-                val blocked = AdBlocker.shouldBlock(
-                    data.settings.adblockEnabled,
-                    reqUrl,
-                    pageHost,
-                    data.whitelist,
-                    data.customRules
-                )
-                if (blocked) {
-                    data.totalAdsBlocked += 1
-                    if (tab != null) tab.sessionBlocked += 1
-                    mainHandler.post { updateShieldUi() }
-                    return WebResourceResponse(
-                        "text/plain",
-                        "UTF-8",
-                        204,
-                        "Blocked by Ghost-Shield",
-                        emptyMap(),
-                        ByteArrayInputStream(ByteArray(0))
-                    )
+                    val currentUrl = tabUrls[tabId] ?: ""
+                    val pageHost = AdBlocker.extractHost(currentUrl)
+                    val blocked = synchronized(stateLock) {
+                        AdBlocker.shouldBlock(
+                            data.settings.adblockEnabled,
+                            reqUrl,
+                            pageHost,
+                            data.whitelist.toSet(),
+                            data.customRules.toList()
+                        )
+                    }
+                    if (blocked) {
+                        mainHandler.post {
+                            data.totalAdsBlocked += 1
+                            tabs.find { it.id == tabId }?.let { it.sessionBlocked += 1 }
+                            updateShieldUi()
+                        }
+                        WebResourceResponse(
+                            "text/plain",
+                            "UTF-8",
+                            ByteArrayInputStream(ByteArray(0))
+                        )
+                    } else {
+                        null
+                    }
+                } catch (_: Throwable) {
+                    null
                 }
-                return null
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?
+            ): Boolean {
+                val idx = tabs.indexOfFirst { it.id == tabId }
+                if (idx >= 0) {
+                    val old = tabs[idx]
+                    val targetUrl = old.url
+                    webViewContainer.removeView(old.webView)
+                    old.webView.destroy()
+                    try {
+                        val fresh = createWebViewForTab(tabId)
+                        tabs[idx] = TabEntry(id = tabId, webView = fresh, url = targetUrl)
+                        tabUrls[tabId] = targetUrl
+                        webViewContainer.addView(fresh)
+                        if (idx == activeTabIndex) {
+                            fresh.visibility = View.VISIBLE
+                        } else {
+                            fresh.visibility = View.GONE
+                        }
+                        fresh.loadUrl(PageRenderer.toWebViewUrl(targetUrl))
+                    } catch (t: Throwable) {
+                        showWebViewRecoveryCard(t)
+                    }
+                }
+                return true
             }
 
             override fun shouldOverrideUrlLoading(
@@ -385,6 +425,7 @@ class MainActivity : AppCompatActivity() {
                 val tab = tabs.find { it.id == tabId } ?: return
                 val displayUrl = PageRenderer.toDisplayUrl(url ?: "pacbrowse://newtab")
                 tab.url = displayUrl
+                tabUrls[tabId] = displayUrl
                 tab.sessionBlocked = 0
                 if (currentTab()?.id == tabId) {
                     updateOmnibox(displayUrl)
@@ -396,6 +437,7 @@ class MainActivity : AppCompatActivity() {
                 val tab = tabs.find { it.id == tabId } ?: return
                 val displayUrl = PageRenderer.toDisplayUrl(url ?: "pacbrowse://newtab")
                 tab.url = displayUrl
+                tabUrls[tabId] = displayUrl
                 tab.title = view?.title?.takeIf { it.isNotBlank() } ?: displayUrl
                 if (!PageRenderer.isInternalUrl(displayUrl)) {
                     data.recordHistory(tab.title, displayUrl)
@@ -486,9 +528,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun createTab(url: String, select: Boolean) {
         val id = UUID.randomUUID().toString()
-        val wv = createWebViewForTab(id)
+        val wv = try {
+            createWebViewForTab(id)
+        } catch (t: Throwable) {
+            showWebViewRecoveryCard(t)
+            return
+        }
         val entry = TabEntry(id = id, webView = wv, url = url)
         tabs.add(entry)
+        tabUrls[id] = url
         webViewContainer.addView(wv)
         wv.loadUrl(PageRenderer.toWebViewUrl(url))
         if (select) {
@@ -497,6 +545,62 @@ class MainActivity : AppCompatActivity() {
             wv.visibility = View.GONE
         }
         updateTabsCountBadge()
+    }
+
+    private fun showWebViewRecoveryCard(error: Throwable) {
+        val wvPkg = try {
+            WebViewCompat.getCurrentWebViewPackage(this)
+        } catch (_: Throwable) {
+            null
+        }
+        val pkgSummary = if (wvPkg != null) {
+            "Active WebView provider: ${wvPkg.packageName} (${wvPkg.versionName ?: "unknown"})"
+        } else {
+            "No active Android System WebView provider detected."
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 64, 48, 48)
+            setBackgroundColor(Color.parseColor("#080A14"))
+        }
+        val title = TextView(this).apply {
+            text = "WebView Initialization Issue"
+            textSize = 20f
+            setTextColor(Color.parseColor("#FFD700"))
+        }
+        val body = TextView(this).apply {
+            text = "$pkgSummary\n\nError: ${error.message ?: error.javaClass.simpleName}\n\nTry updating or restarting Android System WebView, then tap Retry."
+            textSize = 14f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(0, 24, 0, 32)
+        }
+        val retryBtn = Button(this).apply {
+            text = "Retry Launch"
+            setOnClickListener {
+                webViewContainer.removeAllViews()
+                createTab("pacbrowse://newtab", select = true)
+            }
+        }
+        val playBtn = Button(this).apply {
+            text = "Open Android System WebView in Play Store"
+            setOnClickListener {
+                try {
+                    startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")
+                        )
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        }
+        panel.addView(title)
+        panel.addView(body)
+        panel.addView(retryBtn)
+        panel.addView(playBtn)
+        webViewContainer.removeAllViews()
+        webViewContainer.addView(panel)
     }
 
     private fun switchToTab(index: Int) {
@@ -515,6 +619,7 @@ class MainActivity : AppCompatActivity() {
     private fun closeTab(index: Int) {
         if (index !in tabs.indices) return
         val removed = tabs.removeAt(index)
+        tabUrls.remove(removed.id)
         closedTabs.add(0, ClosedTabInfo(removed.url, removed.title))
         if (closedTabs.size > 15) closedTabs.removeAt(closedTabs.lastIndex)
         webViewContainer.removeView(removed.webView)
@@ -531,6 +636,7 @@ class MainActivity : AppCompatActivity() {
     private fun navigateCurrentTab(url: String) {
         val tab = currentTab() ?: return
         tab.url = url
+        tabUrls[tab.id] = url
         tab.webView.loadUrl(PageRenderer.toWebViewUrl(url))
         updateOmnibox(url)
     }
@@ -997,7 +1103,7 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
             return
         }
-        val cmd = obj.optString("cmd")
+        val cmd = obj.optString("type").ifBlank { obj.optString("cmd") }
         when (cmd) {
             "navigate" -> {
                 val url = BrowserData.resolveOmniboxInput(
@@ -1006,8 +1112,18 @@ class MainActivity : AppCompatActivity() {
                 )
                 val tab = tabs.find { it.id == tabId } ?: return
                 tab.url = url
+                tabUrls[tabId] = url
                 tab.webView.loadUrl(PageRenderer.toWebViewUrl(url))
                 if (currentTab()?.id == tabId) updateOmnibox(url)
+            }
+            "nav_back" -> currentTab()?.webView?.takeIf { it.canGoBack() }?.goBack()
+            "nav_forward" -> currentTab()?.webView?.takeIf { it.canGoForward() }?.goForward()
+            "nav_reload" -> currentTab()?.webView?.reload()
+            "toggle_bookmark" -> {
+                val tab = currentTab() ?: return
+                data.toggleBookmark(tab.title, tab.url)
+                saveData()
+                updateBookmarkStar(tab.url)
             }
             "new_tab" -> {
                 val url = obj.optString("url").ifBlank { "pacbrowse://newtab" }
@@ -1075,22 +1191,29 @@ class MainActivity : AppCompatActivity() {
             "whitelist_add" -> {
                 val dom = obj.optString("domain").trim().lowercase().removePrefix("www.")
                 if (dom.isNotEmpty()) {
-                    data.whitelist.add(dom)
+                    synchronized(stateLock) { data.whitelist.add(dom) }
                     saveData()
                     refreshInternalPages()
                 }
             }
             "whitelist_remove" -> {
                 val dom = obj.optString("domain").trim().lowercase().removePrefix("www.")
-                data.whitelist.remove(dom)
+                synchronized(stateLock) { data.whitelist.remove(dom) }
                 saveData()
                 refreshInternalPages()
             }
             "save_custom_rules" -> {
-                val rulesRaw = obj.optString("rules")
-                data.customRules.clear()
-                rulesRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEach {
-                    data.customRules.add(it)
+                val rulesArr = obj.optJSONArray("rules")
+                val parsed = if (rulesArr != null) {
+                    (0 until rulesArr.length())
+                        .map { rulesArr.optString(it).trim() }
+                        .filter { it.isNotEmpty() }
+                } else {
+                    obj.optString("rules").lines().map { it.trim() }.filter { it.isNotEmpty() }
+                }
+                synchronized(stateLock) {
+                    data.customRules.clear()
+                    data.customRules.addAll(parsed)
                 }
                 saveData()
             }
