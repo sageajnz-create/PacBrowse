@@ -4,39 +4,85 @@
   <img src="assets/icon.png" alt="PacBrowse Icon" width="96" />
 </p>
 
-A blazingly fast, lightweight native web browser built with Rust (`tao` + `wry` — Edge WebView2 on Windows, native Wayland/X11 GTK3 + WebKit2GTK 4.1 on Linux/Bazzite) featuring a built-in old-school Pac-Man arcade game and a one-click Ghost-Shield AdBlocker.
+<p align="center">
+  <strong>Blazingly fast, lightweight native web browser built with Rust</strong><br>
+  Edge WebView2 on Windows &bull; Native Wayland/X11 GTK3 + WebKit2GTK 4.1 on Linux/Bazzite
+</p>
 
-🌐 **Landing Page & Downloads**: https://sageajnz-create.github.io/PacBrowse/
+🌐 **Landing Page & Downloads**: https://sageajnz-create.github.io/PacBrowse/  
+📦 **Latest Release**: https://github.com/sageajnz-create/PacBrowse/releases/latest
+
+---
 
 ## One-Step Install
-
-### Linux / Bazzite (x86_64)
-```bash
-curl -fsSL https://raw.githubusercontent.com/sageajnz-create/PacBrowse/main/install.sh | bash
-```
-Or download [`PacBrowseSetup-linux-x86_64`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowseSetup-linux-x86_64) / [`PacBrowse-linux-x86_64.tar.gz`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-linux-x86_64.tar.gz) directly from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest).
 
 ### Windows 10 / 11 (x64)
 ```powershell
 irm https://raw.githubusercontent.com/sageajnz-create/PacBrowse/main/install.ps1 | iex
 ```
-Or download [`PacBrowseSetup.exe`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowseSetup.exe) directly from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest).
+Or download [`PacBrowseSetup.exe`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowseSetup.exe) (GUI installer) or [`pacbrowse-windows-x86_64.exe`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/pacbrowse-windows-x86_64.exe) (portable) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest).
+
+### Linux / Bazzite (x86_64)
+```bash
+curl -fsSL https://raw.githubusercontent.com/sageajnz-create/PacBrowse/main/install.sh | bash
+```
+Or download [`PacBrowseSetup-linux-x86_64`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowseSetup-linux-x86_64) or [`PacBrowse-linux-x86_64.tar.gz`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-linux-x86_64.tar.gz) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest).
+
+---
 
 ## Features
 
-- **Old-School Pac-Man Built-In**:
-  - Appears right under the search bar on the New Tab page (`pacbrowse://newtab`) and automatically when offline (`pacbrowse://offline`) with a **Retry** button.
-  - **Click to Play**: Use **Arrow Keys** or **WASD** to move, **Space / P** to pause, **R** to restart, **M** to mute/unmute retro Web Audio sound effects, or use the on-screen **D-Pad**.
-  - Persistent High Score, customizable Pac-Man style, `.pacbrowse` save export/import, and optional global leaderboard.
-- **Full Browser Functionality**:
-  - Multi-tab browsing (`Ctrl+T`, `Ctrl+W`, `Ctrl+Shift+T` to reopen closed tabs, `Ctrl+Left`/`Ctrl+Right` to switch tabs).
-  - Smart Omnibox (`Esc` / `Ctrl+L` to focus/unfocus) with Google, DuckDuckGo, Bing, and Brave search.
-  - Bookmarks bar & Bookmarks manager (`pacbrowse://bookmarks`, `Ctrl+D`), History (`pacbrowse://history`, `Ctrl+H`), Downloads (`pacbrowse://downloads`, `Ctrl+J`), Find in page (`Ctrl+F`), and Zoom (`Ctrl++`, `Ctrl+-`, `Ctrl+0`).
-- **Built-in Ghost-Shield AdBlock**:
-  - One-click toolbar toggle with live blocked-requests counter.
-  - Network-level request blocking + cosmetic ad-slot hiding + YouTube in-page/video ad skipping + per-domain whitelist & custom rules in `pacbrowse://settings`.
+### 🕹️ Built-In Arcade Pac-Man
+- **5 Animated PCB Circuit & ASCII Level Worlds**:
+  - `NEON CIRCUIT` (Level 1) — double-beveled cyan/cobalt PCB walls, gold energy buses, and blueprint ASCII telemetry
+  - `CYBER SYNTHWAVE` (Level 2) — magenta/cyan neon walls over an animated ASCII equalizer skyline
+  - `EMERALD MATRIX` (Level 3) — logic-gate walls over cascading Matrix ASCII/katakana code rain
+  - `SOLAR FORGE` (Level 4) — molten amber reactor walls with concentric pulse rings and rising thermal embers
+  - `FROSTBITE CORE` (Level 5) — arctic ice-white/periwinkle cryo-circuit walls with aurora ribbons and frost crystals
+- **Authentic Arcade Sound Engine + 4-Channel Mini Mixer**:
+  - Embedded 22 kHz PCM WAV arcade sound effects (`start`, alternating `waka`, 5-speed dynamic `siren`, `fright`, `eyes`, `eat_ghost`, `fruit`, `extend`, `intermission`, `death`).
+  - Toolbar **Sound Mixer** popover with live **Master**, **SFX**, **Sirens**, and **Jingles** volume sliders, per-channel mute toggles, `Reset`, and `localStorage` persistence.
+- **Play Anywhere**:
+  - Appears right on the New Tab landing screen (`pacbrowse://newtab`) and automatically when offline (`pacbrowse://offline`) with a **Retry** button.
+  - Supports **Arrow Keys** / **WASD**, **Space / P** (Pause), **R** (Restart), **M** (Mute), **Turbo** mode, **CRT Scanlines**, custom Pac styles, `.pacbrowse` save export/import, and optional global leaderboard.
+
+### 🌐 Chrome-Parity Browsing
+- **Tabs, Split View & Window Rejoin**: Drag tabs to reorder, drop onto another tab for resizable side-by-side **Split Screen**, drag out to pop into a new window, or click **Rejoin** to merge windows back together.
+- **Chrome-Style Downloads**: Toolbar downloads dropdown with a live circular progress ring and completion indicator, plus a dismissible **Download Status Bar** with pause, resume, cancel, open file, and show-in-folder actions (`pacbrowse://downloads`, `Ctrl+J`).
+- **Smart Omnibox & Bookmarks**: Live suggestions from bookmarks, history, popular sites, and search (`Google`, `DuckDuckGo`, `Bing`, `Brave`), plus draggable bookmark folders (`pacbrowse://bookmarks`, `Ctrl+D`).
+- **Work Mode & Themes**: One-click **Work Mode** replaces Pac-Man on New Tab with a clean interactive ASCII backdrop and live clock; includes 5 color themes, **Dark / Light / System** modes, and built-in one-click **Self-Updates**.
+
+### 🛡️ Ghost-Shield AdBlock
+- One-click toolbar shield with live blocked-requests counter.
+- Network-level request blocking, cosmetic ad-slot hiding, YouTube in-page/video ad skipping, popup blocking, per-domain whitelists, and custom rules in `pacbrowse://settings`.
+
+---
+
+## Keyboard Shortcuts
+
+| Action | Shortcut |
+|---|---|
+| New Tab / Close Tab | `Ctrl+T` / `Ctrl+W` |
+| Reopen Closed Tab | `Ctrl+Shift+T` |
+| Focus / Unfocus Omnibox | `Ctrl+L` / `Esc` |
+| Switch Tabs | `Ctrl+Left` / `Ctrl+Right` |
+| Reload | `Ctrl+R` / `F5` |
+| Bookmark Page | `Ctrl+D` |
+| Find in Page | `Ctrl+F` |
+| History / Downloads | `Ctrl+H` / `Ctrl+J` |
+| Zoom In / Out / Reset | `Ctrl++` / `Ctrl+-` / `Ctrl+0` |
+| Pac-Man Move / Pause / Restart / Mute | `WASD` or Arrows / `Space` or `P` / `R` / `M` |
+
+---
 
 ## Build from Source
+
+### Windows
+```powershell
+cargo build --release --bin pacbrowse
+cargo build --release --bin pacbrowse-setup
+cargo test
+```
 
 ### Linux / Bazzite
 See [BAZZITE_SETUP.md](BAZZITE_SETUP.md):
@@ -46,12 +92,19 @@ chmod +x build-linux.sh
 ./build-linux.sh
 ```
 
-### Windows
-```powershell
-cargo build --release --bin pacbrowse
-cargo build --release --bin pacbrowse-setup
-cargo test
-```
+---
+
+## Project Structure
+
+- `src/main.rs` — Window/tab lifecycle, custom `pacbrowse://` & `pacbrowse-chrome://` protocols, split-view layout, IPC, and self-updater
+- `src/state.rs` — Persistent `BrowserData` (`settings`, `bookmarks`, `history`, `downloads`, `pacman` stats) & `.pacbrowse` saves
+- `src/adblock.rs` — Ghost-Shield network & cosmetic AdBlocker
+- `src/platform/` — WebView2 (`windows.rs`) and WebKit2GTK (`linux.rs`) native hooks & download operations
+- `src/window_ipc.rs` — Cross-window discovery & tab rejoin IPC
+- `src/bin/installer.rs` — Standalone GUI installer (`pacbrowse-setup`)
+- `assets/` — Browser chrome UI, New Tab / Offline / Internal pages, Pac-Man engine (`pacman.js`, `pacman.css`), and 22 kHz arcade WAVs (`assets/sfx/`)
+- `docs/` — GitHub Pages landing site
+- `server/` — Optional Cloudflare Worker global leaderboard (`worker.js`, `wrangler.toml`)
 
 ## Optional Global Leaderboard Server
 
