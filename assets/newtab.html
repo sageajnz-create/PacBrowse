@@ -263,22 +263,51 @@
     .brand-header {
         display: flex;
         align-items: center;
-        gap: 12px;
+        gap: 14px;
     }
     .brand-logo {
-        width: 38px;
-        height: 38px;
-        border-radius: 10px;
-        box-shadow: 0 0 18px rgba(255, 215, 0, 0.3), 0 0 10px rgba(59, 130, 246, 0.35);
+        width: 46px;
+        height: 46px;
+        border-radius: 12px;
+        filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.35)) drop-shadow(0 0 8px rgba(255, 215, 0, 0.22));
+    }
+    .brand-wordmark {
+        display: flex;
+        flex-direction: column;
+        line-height: 1.05;
+        gap: 3px;
     }
     .brand-title {
-        font-size: 28px;
-        font-weight: 800;
-        letter-spacing: -0.5px;
-        background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+        font-family: 'Cascadia Mono', 'Bahnschrift', 'Consolas', 'Segoe UI', sans-serif;
+        font-size: 27px;
+        font-weight: 900;
+        letter-spacing: 2.2px;
+        display: inline-flex;
+        align-items: baseline;
+    }
+    .brand-title .bt-pac {
+        color: var(--accent);
+        text-shadow: 0 0 14px var(--accent-glow);
+    }
+    .brand-title .bt-browse {
+        background: linear-gradient(135deg, #f8fafc 15%, var(--accent-2) 100%);
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
     }
+    html[data-mode="light"] .brand-title .bt-browse {
+        background: linear-gradient(135deg, #0f172a 15%, var(--accent-2) 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+    .brand-sub {
+        font-family: 'Cascadia Mono', 'Consolas', monospace;
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 2.4px;
+        color: #7dd3fc;
+        opacity: 0.78;
+    }
+    html[data-mode="light"] .brand-sub { color: #0369a1; }
     .search-wrap {
         position: relative;
         width: 100%;
@@ -753,7 +782,10 @@
         <div class="landing-hub" id="landing-hub">
             <div class="brand-header">
                 <img class="brand-logo" src="/*ICON_DATA_URI*/" alt="PacBrowse" />
-                <span class="brand-title">PacBrowse</span>
+                <div class="brand-wordmark">
+                    <span class="brand-title"><span class="bt-pac">PAC</span><span class="bt-browse">BROWSE</span></span>
+                    <span class="brand-sub">ARCADE &bull; SHIELD &bull; PCB-NET</span>
+                </div>
             </div>
 
             <div class="search-wrap">

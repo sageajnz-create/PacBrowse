@@ -67,11 +67,17 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    font-weight: 800;
-    font-size: 1.28rem;
-    letter-spacing: 0.03em;
+    font-family: 'Cascadia Mono', 'Bahnschrift', 'Consolas', sans-serif;
+    font-weight: 900;
+    font-size: 1.24rem;
+    letter-spacing: 1.8px;
     color: var(--gold);
     text-decoration: none;
+  }
+  .brand-cyan {
+    background: linear-gradient(135deg, #f8fafc 15%, var(--cyan) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
   }
   .brand img {
     width: 36px;
@@ -378,7 +384,7 @@
   <nav>
     <a class="brand" href="#">
       <img src="icon.png" alt="PacBrowse">
-      <span>PacBrowse</span>
+      <span>PAC<span class="brand-cyan">BROWSE</span></span>
     </a>
     <div class="nav-links">
       <span class="ver-pill" id="ver-pill">v0.1.9</span>
