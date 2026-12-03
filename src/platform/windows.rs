@@ -647,6 +647,7 @@ pub fn add_extension(
 
     let path_hs = HSTRING::from(target_dir.as_os_str());
     let profile_refresh = profile.clone();
+    let proxy_cb = proxy.clone();
     unsafe {
         let handler = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(
             move |res, ext| {
@@ -657,14 +658,14 @@ pub fn add_extension(
                             .and_then(read_extension_info)
                             .map(|i| i.name)
                             .unwrap_or_else(|| "Extension".to_string());
-                        let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                        let _ = proxy_cb.send_event(UserEvent::ExtensionStatus {
                             ok: true,
                             message: format!("Loaded extension: {name}"),
                         });
-                        list_extensions_from_profile(profile_refresh.clone(), proxy.clone());
+                        list_extensions_from_profile(profile_refresh.clone(), proxy_cb.clone());
                     }
                     Err(err) => {
-                        let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                        let _ = proxy_cb.send_event(UserEvent::ExtensionStatus {
                             ok: false,
                             message: format!("Failed to load extension: {err}"),
                         });
