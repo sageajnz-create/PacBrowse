@@ -1570,6 +1570,9 @@
         if (document.body.classList.contains('arcade-only')) on = false;
         window.__pacbrowseWorkMode = !!on;
         document.body.classList.toggle('work-mode', !!on);
+        // Work mode must always show the landing box; clear any game state left
+        // over from arcade mode so body.game-active can't keep it hidden.
+        if (on) document.body.classList.remove('game-active');
         if (window.__setPacWorkMode) window.__setPacWorkMode(!!on);
         if (on && !document.hidden) {
             resizeWorkCanvas();
@@ -1605,9 +1608,9 @@
         currentThemeCfg = t || currentThemeCfg || {};
         const isArcadeOnly = !!currentThemeCfg.arcade_only;
         document.body.classList.toggle('arcade-only', isArcadeOnly);
-        if (isArcadeOnly) {
-            document.body.classList.add('game-active');
-        }
+        // Symmetric add/remove so a later arcade_only:false clears it and the
+        // work-mode landing box (body.game-active hides .landing-hub) reappears.
+        document.body.classList.toggle('game-active', isArcadeOnly);
         const theme = normalizeThemeAccent(currentThemeCfg.theme_accent || 'arcade');
         const mode = currentThemeCfg.theme_mode || 'dark';
         const crtOn = currentThemeCfg.crt_enabled !== false;
