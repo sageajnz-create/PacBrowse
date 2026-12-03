@@ -344,6 +344,12 @@ impl AdBlocker {
                 #player-ads,
                 .ytp-ad-overlay-container,
                 .ytp-ad-text-overlay,
+                .ytp-ad-module,
+                .ytp-ad-player-overlay,
+                .ytp-ad-player-overlay-layout,
+                .ytp-ad-skip-button-container,
+                .ytp-ad-preview-container,
+                .ytp-ad-survey-interstitial,
                 .ad-container[data-ad-slot],
                 [data-ad-region],
                 .taboola-widget,
@@ -352,6 +358,10 @@ impl AdBlocker {
                     visibility: hidden !important;
                     height: 0 !important;
                     min-height: 0 !important;
+                }
+                .html5-video-player.ad-showing video,
+                .html5-video-player.ad-interrupting video {
+                    opacity: 0 !important;
                 }
             `;
             (document.head || document.documentElement).appendChild(style);
@@ -380,17 +390,16 @@ impl AdBlocker {
                     });
                 };
                 const skipYtAds = () => {
-                    hideYtFeedAds();
                     const player = document.querySelector('.html5-video-player');
                     const video = document.querySelector('video.html5-main-video');
                     const isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
                     if (isAd) {
                         wasAd = true;
-                        const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, button[class*="skip-button"]');
+                        const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, [id^="skip-button"], button[class*="skip-button"], button[aria-label*="Skip" i]');
                         if (skipBtn) skipBtn.click();
                         if (video) {
                             video.muted = true;
-                            if (Number.isFinite(video.duration) && video.duration > 0) {
+                            if (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
                                 video.currentTime = video.duration;
                             } else {
                                 video.playbackRate = 16;
@@ -403,10 +412,19 @@ impl AdBlocker {
                     }
                 };
                 hideYtFeedAds();
-                setInterval(skipYtAds, 250);
+                skipYtAds();
+                setInterval(() => { hideYtFeedAds(); skipYtAds(); }, 150);
                 try {
-                    const obs = new MutationObserver(() => hideYtFeedAds());
-                    obs.observe(document.documentElement, { childList: true, subtree: true });
+                    const obs = new MutationObserver(() => {
+                        skipYtAds();
+                        hideYtFeedAds();
+                    });
+                    obs.observe(document.documentElement, {
+                        childList: true,
+                        subtree: true,
+                        attributes: true,
+                        attributeFilter: ['class']
+                    });
                 } catch (_) {}
             }
         })();
