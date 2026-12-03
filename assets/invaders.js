@@ -1340,10 +1340,18 @@
             if (isArcadeOnly()) {
                 showOverlay('NEON INVADERS', 'Tap Play or press Space to launch!', '▶ Play', false);
             }
-            if (rafId === null && !(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) && !document.hidden) {
+            // Switching back to this game must not require a reload: mark the
+            // page active and (re)start the render loop from a clean slate.
+            document.body.classList.add('game-active');
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+            if (!(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) && !document.hidden) {
                 lastTime = 0;
                 rafId = requestAnimationFrame(loop);
             }
+            setTimeout(resizeCanvas, 20);
         },
     };
 

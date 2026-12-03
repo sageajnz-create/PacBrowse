@@ -328,9 +328,13 @@
     }
 
     function isPacGameplayActive() {
-        const canvas = document.getElementById('pacman-canvas');
-        if (!canvas) return false;
         if (!document.body.classList.contains('game-active')) return false;
+        // Game-aware canvas: Pac-Man uses #pacman-canvas, Space Invaders uses
+        // #invaders-canvas. Both share #pacman-overlay / #pac-modal-backdrop.
+        const canvas = document.getElementById(
+            getActiveArcadeGame() === 'invaders' ? 'invaders-canvas' : 'pacman-canvas'
+        );
+        if (!canvas) return false;
         const overlay = document.getElementById('pacman-overlay');
         const modal = document.getElementById('pac-modal-backdrop');
         const mixer = document.querySelector('.pac-mixer-pop.visible');
