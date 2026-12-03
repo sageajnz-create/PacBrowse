@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>PacBrowse</title>
 <style>
     :root {
@@ -251,8 +251,11 @@
         display: none;
         position: absolute;
         top: calc(100% + 4px);
+        left: 0;
         right: 0;
         min-width: 100%;
+        max-height: 240px;
+        overflow-y: auto;
         background: #0f172a;
         border: 1px solid rgba(96, 165, 250, 0.35);
         border-radius: 10px;
@@ -322,6 +325,107 @@
         border-radius: 999px;
         font-size: 12px;
         font-weight: 700;
+    }
+    .settings-text-input {
+        width: 270px;
+        max-width: 100%;
+    }
+    .profile-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    @media (max-width: 768px) {
+        body {
+            flex-direction: column;
+            overflow-x: hidden;
+        }
+        .sidebar {
+            width: 100%;
+            border-right: none;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+            padding: 10px 12px;
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            flex-direction: row;
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            gap: 6px;
+            align-items: center;
+            scrollbar-width: none;
+        }
+        .sidebar::-webkit-scrollbar { display: none; }
+        .side-brand {
+            padding: 0 8px 0 2px;
+            font-size: 14px;
+            flex-shrink: 0;
+        }
+        .nav-item {
+            flex-shrink: 0;
+            white-space: nowrap;
+            padding: 8px 11px;
+            font-size: 12.5px;
+        }
+        .main {
+            padding: 16px 14px 32px;
+            max-width: 100%;
+            width: 100%;
+            min-width: 0;
+        }
+        h1 { font-size: 20px; }
+        .subtitle { font-size: 12.5px; margin-bottom: 16px; }
+        .card {
+            padding: 14px;
+            border-radius: 12px;
+            margin-bottom: 12px;
+        }
+        .row > div:first-child {
+            min-width: 0;
+            flex: 1;
+        }
+        .row.row-mobile-stack {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 10px;
+        }
+        .row.row-mobile-stack .pb-select-wrap {
+            width: 100%;
+            min-width: 0;
+        }
+        .settings-text-input {
+            width: 100%;
+        }
+        .profile-actions {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            width: 100%;
+            gap: 8px;
+        }
+        .profile-actions .btn {
+            width: 100%;
+            text-align: center;
+            padding: 10px 8px;
+        }
+        .toolbar-row input[type="text"] {
+            min-width: 0;
+            flex: 1 1 180px;
+        }
+        .list-item {
+            flex-wrap: wrap;
+            align-items: flex-start;
+            gap: 10px;
+            padding: 11px 12px;
+        }
+        .btn {
+            min-height: 36px;
+        }
+        .pb-select-btn {
+            padding: 10px 12px;
+        }
+        .pb-select-opt {
+            padding: 10px 12px;
+        }
     }
 </style>
 </head>
@@ -426,10 +530,10 @@
 
             <div class="card">
                 <div class="card-title">General & Appearance</div>
-                <div class="row">
+                <div class="row row-mobile-stack">
                     <div>
                         <div class="row-label">Color Mode</div>
-                        <div class="row-desc">Choose Dark, Light, or follow your Windows system theme.</div>
+                        <div class="row-desc">Choose Dark, Light, or follow your device theme.</div>
                     </div>
                     <select id="set-mode">
                         <option value="dark" ${(s.theme_mode || 'dark') === 'dark' ? 'selected' : ''}>Dark</option>
@@ -437,7 +541,7 @@
                         <option value="system" ${s.theme_mode === 'system' ? 'selected' : ''}>System</option>
                     </select>
                 </div>
-                <div class="row">
+                <div class="row row-mobile-stack">
                     <div>
                         <div class="row-label">App Theme</div>
                         <div class="row-desc">Customize the color palette across the browser chrome and internal pages.</div>
@@ -464,7 +568,7 @@
                     </div>
                     <label class="switch"><input type="checkbox" id="set-workmode" ${s.work_mode ? 'checked' : ''}><span class="slider"></span></label>
                 </div>
-                <div class="row">
+                <div class="row row-mobile-stack">
                     <div>
                         <div class="row-label">Default Search Engine</div>
                         <div class="row-desc">Used by the address bar and New Tab search.</div>
@@ -483,23 +587,23 @@
                     </div>
                     <label class="switch"><input type="checkbox" id="set-bmbar" ${s.show_bookmarks_bar ? 'checked' : ''}><span class="slider"></span></label>
                 </div>
-                <div class="row">
+                <div class="row row-mobile-stack">
                     <div style="flex:1">
                         <div class="row-label">Global Leaderboard Server URL</div>
                         <div class="row-desc">Optional Cloudflare Worker URL for the worldwide Pac-Man leaderboard.</div>
                     </div>
-                    <input type="text" id="set-lb-endpoint" value="${esc(s.leaderboard_endpoint || '')}" placeholder="https://pacbrowse-lb.your-name.workers.dev" style="width:270px">
+                    <input type="text" class="settings-text-input" id="set-lb-endpoint" value="${esc(s.leaderboard_endpoint || '')}" placeholder="https://pacbrowse-lb.your-name.workers.dev">
                 </div>
             </div>
 
             <div class="card">
                 <div class="card-title">Arcade Profile & Save Backup</div>
-                <div class="row">
+                <div class="row row-mobile-stack">
                     <div>
-                        <div class="row-label">Arcade Tag: <span style="color:var(--accent)">${esc((DATA.pacman && DATA.pacman.username) || 'Guest')}</span></div>
+                        <div class="row-label">Arcade Tag: <span id="settings-arcade-tag-val" style="color:var(--accent)">${esc((DATA.pacman && DATA.pacman.username) || 'Guest')}</span></div>
                         <div class="row-desc">Player ID: ${esc((DATA.pacman && DATA.pacman.player_id) || '')} • High Score: ${(DATA.pacman && DATA.pacman.high_score) || 0}</div>
                     </div>
-                    <div style="display:flex;gap:8px">
+                    <div class="profile-actions">
                         <button class="btn" id="settings-claim-tag" style="background:#0284c7">🏷️ ${DATA.pacman && DATA.pacman.username ? 'Change Tag' : 'Claim Tag'}</button>
                         <button class="btn" id="settings-customize-pac" style="background:#7c3aed">🎨 Customize Pac</button>
                         <button class="btn" id="settings-export-save">💾 Save</button>
@@ -507,19 +611,19 @@
                     </div>
                 </div>
                 <div class="toolbar-row" id="settings-tag-row" style="display:none;margin-top:10px;margin-bottom:0">
-                    <input type="text" id="settings-tag-input" maxlength="20" placeholder="e.g. NeonChomp (2-20 chars)" value="${esc((DATA.pacman && DATA.pacman.username) || '')}" style="flex:1">
+                    <input type="text" id="settings-tag-input" maxlength="20" placeholder="e.g. NeonChomp (2-20 chars)" value="${esc((DATA.pacman && DATA.pacman.username) || '')}" style="flex:1 1 180px;min-width:0">
                     <button class="btn" id="settings-tag-save">Save Tag</button>
                 </div>
             </div>
 
             <div class="card">
                 <div class="card-title">Saved Logins &amp; Credentials</div>
-                <div class="row">
+                <div class="row row-mobile-stack">
                     <div>
                         <div class="row-label">Auto-Save &amp; Autofill Logins</div>
                         <div class="row-desc" id="cred-detected-desc">Logins entered on sites (including Google) are stored per user profile. You can also import a Chrome/Edge/Brave/Firefox Passwords CSV.</div>
                     </div>
-                    <div style="display:flex;align-items:center;gap:8px">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                         <input type="file" id="cred-csv-input" accept=".csv,text/csv" style="display:none">
                         <button class="btn" id="cred-import-csv-btn">📥 Import Passwords CSV</button>
                     </div>
@@ -646,6 +750,16 @@
         });
 
         window.__onSaveStatus = (msg) => alert(msg);
+        window.__onProfileUpdated = (updatedStats) => {
+            if (!updatedStats) return;
+            DATA.pacman = updatedStats;
+            const tagEl = document.getElementById('settings-arcade-tag-val');
+            if (tagEl) tagEl.textContent = updatedStats.username || 'Guest';
+            const claimBtn = document.getElementById('settings-claim-tag');
+            if (claimBtn) claimBtn.textContent = updatedStats.username ? '🏷️ Change Tag' : '🏷️ Claim Tag';
+            const tagRow = document.getElementById('settings-tag-row');
+            if (tagRow) tagRow.style.display = 'none';
+        };
         document.getElementById('settings-claim-tag').addEventListener('click', () => {
             const row = document.getElementById('settings-tag-row');
             row.style.display = row.style.display === 'none' ? 'flex' : 'none';
@@ -653,7 +767,13 @@
         });
         document.getElementById('settings-tag-save').addEventListener('click', () => {
             const val = document.getElementById('settings-tag-input').value.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20);
-            if (val.length >= 2) sendIpc({ type: 'claim_username', username: val });
+            if (val.length >= 2) {
+                sendIpc({ type: 'claim_username', username: val });
+                const tagEl = document.getElementById('settings-arcade-tag-val');
+                if (tagEl) tagEl.textContent = val;
+                document.getElementById('settings-claim-tag').textContent = '🏷️ Change Tag';
+                document.getElementById('settings-tag-row').style.display = 'none';
+            }
         });
         document.getElementById('settings-customize-pac').addEventListener('click', () => {
             sendIpc({ type: 'navigate', url: 'pacbrowse://newtab?customize=pac' });
@@ -835,7 +955,7 @@
         `;
         const bListEl = document.getElementById('bm-browsers-list');
         if (!Array.isArray(DETECTED_BROWSERS) || DETECTED_BROWSERS.length === 0) {
-            bListEl.innerHTML = '<div class="row-desc">No compatible browser bookmark stores detected on this PC.</div>';
+            bListEl.innerHTML = '<div class="row-desc">No compatible browser bookmark stores detected on this device.</div>';
             document.getElementById('bm-import-btn').disabled = true;
         } else {
             DETECTED_BROWSERS.forEach(b => {
@@ -961,11 +1081,11 @@
                 const div = document.createElement('div');
                 div.className = 'list-item';
                 div.innerHTML = `
-                    <div>
+                    <div style="min-width:0;flex:1">
                         <a class="list-link">${esc(h.title)}</a>
                         <div class="list-meta">${esc(h.url)}</div>
                     </div>
-                    <span class="list-meta">${new Date(h.visited_at).toLocaleString()}</span>
+                    <span class="list-meta" style="flex-shrink:0">${new Date(h.visited_at).toLocaleString()}</span>
                 `;
                 div.querySelector('a').addEventListener('click', () => sendIpc({ type: 'navigate', url: h.url }));
                 list.appendChild(div);

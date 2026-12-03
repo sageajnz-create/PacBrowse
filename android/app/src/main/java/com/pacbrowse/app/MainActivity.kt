@@ -865,9 +865,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyOrientationAndModeUi() {
         val work = data.settings.workMode
-        btnModeToggle.text = if (work) "💼" else "🕹️"
+        btnModeToggle.text = if (work) "🕹️" else "💼"
         btnModeToggle.contentDescription =
-            if (work) "Switch to Arcade Mode" else "Switch to Browse Mode"
+            if (work) "Switch to Arcade Mode" else "Switch to Work Mode"
         requestedOrientation = if (work) {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else {
@@ -1185,7 +1185,7 @@ class MainActivity : AppCompatActivity() {
         menu.add(0, 7, 6, "Downloads")
         menu.add(0, 8, 7, "Find in Page")
         menu.add(0, 9, 8, if (data.settings.desktopSite) "✓ Desktop Site" else "Desktop Site")
-        menu.add(0, 10, 9, if (data.settings.workMode) "🕹️ Arcade Mode" else "💼 Browse Mode")
+        menu.add(0, 10, 9, if (data.settings.workMode) "🕹️ Arcade Mode" else "💼 Work Mode")
         menu.add(0, 11, 10, "Settings")
         menu.add(0, 12, 11, "Share Page")
         menu.add(0, 13, 12, "Export Save (.pacbrowse)")

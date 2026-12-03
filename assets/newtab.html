@@ -307,6 +307,75 @@
         font-size: 14px;
         letter-spacing: 0.5px;
     }
+    .work-clock-short { display: none; }
+    .work-profile-bar {
+        display: none;
+        width: 100%;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 13px;
+        background: rgba(15, 23, 42, 0.72);
+        border: 1px solid rgba(96, 165, 250, 0.24);
+    }
+    body.work-mode .work-profile-bar {
+        display: flex;
+    }
+    html[data-mode="light"] .work-profile-bar {
+        background: rgba(255, 255, 255, 0.85);
+        border-color: rgba(100, 116, 139, 0.28);
+    }
+    .work-profile-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+    .work-profile-id {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-width: 0;
+        flex: 1;
+    }
+    .work-profile-meta {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        gap: 1px;
+    }
+    .work-tag-title {
+        font-size: 12.5px;
+        font-weight: 800;
+        color: #f8fafc;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    html[data-mode="light"] .work-tag-title { color: #0f172a; }
+    .work-tag-sub {
+        font-size: 11px;
+        color: #94a3b8;
+        font-family: 'Cascadia Mono', 'Consolas', monospace;
+    }
+    .work-profile-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+    .work-claim-form {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+    }
+    .work-claim-status {
+        font-size: 11px;
+        color: #fda4af;
+        display: none;
+    }
 
     .brand-header {
         display: flex;
@@ -441,19 +510,50 @@
         cursor: pointer;
         transition: transform 0.12s, background 0.15s;
     }
+    @media (max-width: 640px), (max-height: 620px) {
+        body.work-mode .stage-container {
+            overflow-y: auto;
+            overflow-x: hidden;
+            align-items: flex-start;
+            padding: 12px 0 20px;
+            -webkit-overflow-scrolling: touch;
+        }
+        body.work-mode .landing-hub {
+            position: relative;
+            top: auto;
+            left: auto;
+            transform: none;
+            margin: auto;
+        }
+    }
     @media (max-width: 600px) {
         .landing-hub, body.work-mode .landing-hub {
-            width: calc(100% - 24px);
-            padding: 18px 16px;
-            gap: 12px;
+            width: calc(100% - 20px);
+            padding: 16px 14px;
+            gap: 11px;
+            border-radius: 18px;
         }
         .brand-logo { width: 38px; height: 38px; }
         .brand-title { font-size: 22px; letter-spacing: 0.8px; }
-        .brand-sub { font-size: 9.5px; letter-spacing: 1.5px; }
+        .brand-sub { font-size: 9px; letter-spacing: 1.4px; }
+        .search-box { padding: 4px 5px 4px 12px; }
         .search-input { font-size: 14px; }
         .search-submit { padding: 8px 14px; font-size: 12.5px; }
+        .search-suggestions { max-height: 40vh; overflow-y: auto; }
         .work-clock-row { flex-wrap: wrap; gap: 6px; font-size: 11.5px; }
+        .work-clock-full { display: none; }
+        .work-clock-short { display: inline; }
+        .work-claim-form { flex-wrap: wrap; }
+        .work-claim-form .claim-input { min-width: 0; width: 100%; flex: 1 1 150px; padding: 7px 10px; font-size: 13px; }
+        .work-claim-form .mini-btn { padding: 8px 12px; font-size: 12px; }
         .claim-bar { flex-wrap: wrap; }
+        .pac-modal {
+            width: calc(100% - 22px);
+            max-height: 88vh;
+            overflow-y: auto;
+            padding: 16px;
+            border-radius: 16px;
+        }
     }
     .search-submit:hover {
         background: linear-gradient(135deg, #60a5fa, #2563eb);
@@ -852,8 +952,10 @@
 
             <div class="work-clock-row" id="work-clock-row">
                 <span class="work-clock-time" id="work-clock-time">--:--</span>
-                <span id="work-clock-meta">Work Mode &bull; Click or touch background to ripple</span>
+                <span id="work-clock-meta"><span class="work-clock-full">Work Mode &bull; Touch background to ripple</span><span class="work-clock-short">Work Mode</span></span>
             </div>
+
+            <div class="work-profile-bar" id="work-profile-bar"></div>
 
             <button class="play-prompt-btn" id="launch-pacman-btn" type="button">
                 <span>▶ Click Background or Press Arrow Keys to Play Pac-Man</span>
@@ -1283,9 +1385,113 @@
         return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="overflow:visible;display:inline-block;vertical-align:middle;flex-shrink:0"><path d="M12 12 L20.5 7.5 A9 9 0 1 0 20.5 16.5 Z" fill="${col}"/>${acc}</svg>`;
     }
 
+    async function submitArcadeTagClaim(rawVal, errEl) {
+        const clean = String(rawVal || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20);
+        if (clean.length < 2) {
+            if (errEl) {
+                errEl.textContent = 'Tag must be 2–20 letters, numbers, _ or -.';
+                errEl.style.display = 'block';
+            }
+            return false;
+        }
+        if (errEl) errEl.style.display = 'none';
+        if (LB_ENDPOINT) {
+            try {
+                const res = await fetch(`${LB_ENDPOINT}/claim`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ player_id: initPacStats.player_id, username: clean }),
+                });
+                const json = await res.json();
+                if (!res.ok) {
+                    const msg = json.error || 'That arcade tag is already claimed!';
+                    if (errEl) {
+                        errEl.textContent = msg;
+                        errEl.style.display = 'block';
+                    } else {
+                        alert(msg);
+                    }
+                    return false;
+                }
+            } catch (_) {}
+        }
+        window.ipc.postMessage(JSON.stringify({ type: 'claim_username', username: clean }));
+        return true;
+    }
+
+    let workTagEditing = false;
+    function renderWorkProfileBar() {
+        const bar = document.getElementById('work-profile-bar');
+        if (!bar) return;
+        const uname = (initPacStats && initPacStats.username) || '';
+        const hi = (initPacStats && initPacStats.high_score) || 0;
+        const lvl = (initPacStats && initPacStats.best_level) || 1;
+        const showForm = !uname || workTagEditing;
+        bar.innerHTML = `
+            <div class="work-profile-top">
+                <div class="work-profile-id">
+                    ${renderPacSvg(initPacStats && initPacStats.pac_style, 24)}
+                    <div class="work-profile-meta">
+                        <div class="work-tag-title" id="work-tag-heading"></div>
+                        <div class="work-tag-sub" id="work-tag-sub"></div>
+                    </div>
+                </div>
+                <div class="work-profile-actions">
+                    ${uname ? `<button class="mini-btn ghost" id="work-tag-edit-btn" type="button">${workTagEditing ? 'Cancel' : '✏️ Tag'}</button>` : ''}
+                    <button class="pac-custom-btn" id="work-pac-custom-btn" type="button">🎨 Style</button>
+                </div>
+            </div>
+            ${showForm ? `
+                <form class="work-claim-form" id="work-claim-form">
+                    <input class="claim-input" id="work-claim-input" type="text" maxlength="20" placeholder="${uname ? 'New arcade tag...' : 'Claim arcade tag (e.g. PacKing)...'}" />
+                    <button class="mini-btn" type="submit">${uname ? 'Save Tag' : '🏷️ Claim Tag'}</button>
+                </form>
+                <div class="work-claim-status" id="work-claim-error"></div>
+            ` : ''}
+        `;
+        const headEl = document.getElementById('work-tag-heading');
+        const subEl = document.getElementById('work-tag-sub');
+        if (uname) {
+            headEl.textContent = `🏷️ ${uname}`;
+            subEl.textContent = `Best: ${hi} • Lvl ${lvl}`;
+        } else {
+            headEl.textContent = 'Arcade Tag: Unclaimed';
+            subEl.textContent = hi > 0 ? `Best: ${hi} • Claim tag to save rank` : 'Set your player tag & Pac look';
+        }
+        const editBtn = document.getElementById('work-tag-edit-btn');
+        if (editBtn) {
+            editBtn.addEventListener('click', () => {
+                workTagEditing = !workTagEditing;
+                renderWorkProfileBar();
+                if (workTagEditing) {
+                    const inp = document.getElementById('work-claim-input');
+                    if (inp) {
+                        inp.value = uname;
+                        inp.focus();
+                        inp.select();
+                    }
+                }
+            });
+        }
+        const custBtn = document.getElementById('work-pac-custom-btn');
+        if (custBtn) custBtn.addEventListener('click', openPacModal);
+        const wForm = document.getElementById('work-claim-form');
+        if (wForm) {
+            wForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const inp = document.getElementById('work-claim-input');
+                const err = document.getElementById('work-claim-error');
+                if (await submitArcadeTagClaim(inp ? inp.value : '', err)) {
+                    workTagEditing = false;
+                }
+            });
+        }
+    }
+
     function renderClaimArea() {
         const previewBtnIcon = document.getElementById('btn-pac-preview-icon');
         if (previewBtnIcon) previewBtnIcon.innerHTML = renderPacSvg(initPacStats.pac_style, 15);
+        renderWorkProfileBar();
         if (!claimArea) return;
         const uname = initPacStats.username;
         if (uname) {
@@ -1300,23 +1506,7 @@
             `;
             document.getElementById('claim-form').addEventListener('submit', async (e) => {
                 e.preventDefault();
-                const val = document.getElementById('claim-input').value.trim();
-                if (val.length < 2) return;
-                if (LB_ENDPOINT) {
-                    try {
-                        const res = await fetch(`${LB_ENDPOINT}/claim`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ player_id: initPacStats.player_id, username: val }),
-                        });
-                        const json = await res.json();
-                        if (!res.ok) {
-                            alert(json.error || 'That username is already claimed!');
-                            return;
-                        }
-                    } catch (_) {}
-                }
-                window.ipc.postMessage(JSON.stringify({ type: 'claim_username', username: val }));
+                await submitArcadeTagClaim(document.getElementById('claim-input').value, null);
             });
         }
     }

@@ -703,10 +703,15 @@
         transition: all 0.15s;
     }
     .workmode-btn:hover { background: rgba(51, 65, 85, 0.8); color: #fff; }
-    .workmode-btn.on {
-        border-color: rgba(56, 189, 248, 0.55);
-        background: rgba(56, 189, 248, 0.18);
-        color: #38bdf8;
+    .workmode-btn.to-arcade {
+        border-color: rgba(255, 215, 0, 0.45);
+        background: rgba(255, 215, 0, 0.12);
+        color: #ffd700;
+    }
+    .workmode-btn.to-work {
+        border-color: rgba(56, 189, 248, 0.45);
+        background: rgba(56, 189, 248, 0.14);
+        color: #7dd3fc;
     }
 
     /* Bookmarks Bar */
@@ -1472,7 +1477,7 @@
             <span class="adblock-badge" id="adblock-count">0</span>
         </button>
 
-        <button class="workmode-btn" id="btn-workmode" title="Toggle Work Mode (hides Pac-Man for a clean interactive home screen)">🕹️ Arcade</button>
+        <button class="workmode-btn to-work" id="btn-workmode" title="Switch to Work Mode (clean focus home screen)">💼 Work</button>
 
         <button class="update-btn hidden" id="btn-update" title="Click to install update & restart">⬆ Update</button>
 
@@ -2807,8 +2812,12 @@
         if (wmEl) wmEl.checked = isWork;
         const wmBtn = document.getElementById('btn-workmode');
         if (wmBtn) {
-            wmBtn.classList.toggle('on', isWork);
-            wmBtn.textContent = isWork ? '💼 Work' : '🕹️ Arcade';
+            wmBtn.classList.toggle('to-arcade', isWork);
+            wmBtn.classList.toggle('to-work', !isWork);
+            wmBtn.textContent = isWork ? '🕹️ Arcade' : '💼 Work';
+            wmBtn.title = isWork
+                ? 'Switch to Arcade Mode (interactive Pac-Man home)'
+                : 'Switch to Work Mode (clean focus home screen)';
         }
         const uname = state.username || 'Guest';
         document.getElementById('pm-username').textContent = uname;
