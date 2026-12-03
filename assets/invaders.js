@@ -1357,13 +1357,9 @@
 
     resetGame('attract');
     if (isMyGame()) {
-        resizeCanvas();
-        updateHUD();
-        if (isArcadeOnly()) {
-            showOverlay('NEON INVADERS', 'Tap Play or press Space to launch!', '▶ Play', false);
-        }
-        if (!(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) && !document.hidden) {
-            rafId = requestAnimationFrame(loop);
-        }
+        // First load into Space Invaders (e.g. restored from localStorage) must
+        // run the same activation path as an explicit switch, so game-active is
+        // set and the render loop starts without requiring a reload.
+        window.__pacbrowseInvadersApi.activate();
     }
 })();
