@@ -634,34 +634,16 @@
         background: rgba(255, 255, 255, 0.08);
         color: #fff;
     }
+    .lb-row.me {
+        border-color: rgba(250, 204, 21, 0.35);
+        background: rgba(250, 204, 21, 0.06);
+    }
     .lb-meta { font-size: 11px; color: #64748b; }
     .lb-empty {
         text-align: center;
         font-size: 12px;
         color: #64748b;
         padding: 6px 0;
-    }
-    .lb-tabs {
-        display: inline-flex;
-        background: rgba(15, 23, 42, 0.85);
-        border: 1px solid rgba(148, 163, 184, 0.2);
-        border-radius: 8px;
-        padding: 2px;
-        gap: 2px;
-    }
-    .lb-tab {
-        border: none;
-        background: transparent;
-        color: #94a3b8;
-        font-size: 11px;
-        font-weight: 700;
-        padding: 3px 9px;
-        border-radius: 6px;
-        cursor: pointer;
-    }
-    .lb-tab.active {
-        background: rgba(37, 99, 235, 0.35);
-        color: #fff;
     }
     .claim-bar {
         display: flex;
@@ -830,12 +812,9 @@
 
             <div class="scoreboard-card" id="scoreboard-card">
                 <div class="scoreboard-head">
-                    <div style="display:flex;align-items:center;gap:10px">
+                    <div style="display:flex;align-items:center;gap:8px">
                         <div class="scoreboard-title">🏆 Scoreboard</div>
-                        <div class="lb-tabs">
-                            <button class="lb-tab active" id="tab-lb-local" type="button">🏠 Local</button>
-                            <button class="lb-tab" id="tab-lb-global" type="button">🌍 Global</button>
-                        </div>
+                        <span class="lb-meta" id="lb-scope-label" style="font-weight:600"></span>
                     </div>
                     <div class="scoreboard-summary" id="scoreboard-summary"></div>
                 </div>
@@ -1185,13 +1164,12 @@
     const initHistory = /*HISTORY_JSON*/[];
     const initAdblock = /*ADBLOCK_JSON*/{ enabled: true, totalBlocked: 0 };
 
-    // Render Arcade Scoreboard / Leaderboard (Local + Global)
-    let activeLbTab = 'local';
+    // Render Unified Arcade Scoreboard (Personal Summary + Global Rankings with Local Fallback)
+    let cachedGlobalEntries = null;
     const sumEl = document.getElementById('scoreboard-summary');
     const listEl = document.getElementById('lb-list');
     const claimArea = document.getElementById('claim-area');
-    const tabLocal = document.getElementById('tab-lb-local');
-    const tabGlobal = document.getElementById('tab-lb-global');
+    const scopeLabel = document.getElementById('lb-scope-label');
 
     function renderPacSvg(style, size = 18) {
         const s = style || (initPacStats && initPacStats.pac_style) || {};
@@ -1250,46 +1228,80 @@
         }
     }
 
-    function renderLocalBoard() {
+    function renderSummary() {
         const hi = initPacStats.high_score || 0;
         const lvl = initPacStats.best_level || 1;
         const games = initPacStats.games_played || 0;
         sumEl.innerHTML = `<span>Best: <strong>${hi}</strong></span><span>Lvl: <strong>${lvl}</strong></span><span>Runs: <strong>${games}</strong></span>`;
-        const lb = Array.isArray(initPacStats.leaderboard) ? initPacStats.leaderboard : [];
-        if (lb.length === 0) {
-            listEl.innerHTML = '<div class="lb-empty">No runs recorded yet — play a round to claim #1!</div>';
+    }
+
+    function renderLeaderboardRows(entries, { isLocal = false, offline = false } = {}) {
+        if (scopeLabel) {
+            scopeLabel.textContent = offline ? '• Offline (Local)' : (isLocal ? '• Local' : '• Global');
+        }
+        if (!Array.isArray(entries) || entries.length === 0) {
+            listEl.innerHTML = isLocal
+                ? '<div class="lb-empty">No runs recorded yet — play a round to claim #1!</div>'
+                : '<div class="lb-empty">No global scores yet — play a round to be #1!</div>';
             return;
         }
         listEl.innerHTML = '';
-        const tag = initPacStats.username ? `${initPacStats.username} • ` : '';
-        lb.slice(0, 5).forEach((entry, idx) => {
+        const myName = initPacStats.username || '';
+        entries.slice(0, 5).forEach((entry, idx) => {
             const row = document.createElement('div');
-            row.className = 'lb-row';
+            const isMe = isLocal || (myName && entry.username && entry.username.toLowerCase() === myName.toLowerCase());
+            row.className = isMe ? 'lb-row me' : 'lb-row';
             const rankClass = idx < 3 ? ` r${idx + 1}` : '';
-            const when = entry.achieved_at ? new Date(entry.achieved_at).toLocaleDateString() : '';
+            const pacBadge = isMe ? renderPacSvg(initPacStats.pac_style, 15) : '';
+            const playerName = isLocal ? (myName || 'You') : (entry.username || 'Anonymous');
+            const when = isLocal && entry.achieved_at ? ` • ${new Date(entry.achieved_at).toLocaleDateString()}` : '';
             row.innerHTML = `
                 <div class="lb-left">
                     <span class="lb-rank${rankClass}">#${idx + 1}</span>
-                    ${renderPacSvg(initPacStats.pac_style, 15)}
-                    <span class="lb-score">${entry.score}</span>
+                    ${pacBadge}
+                    <span class="lb-score"></span>
+                    <span class="lb-name" style="color:#e2e8f0;font-weight:600"></span>
                 </div>
-                <div class="lb-meta">${tag}Lvl ${entry.level || 1}${when ? ' • ' + when : ''}</div>
+                <div class="lb-meta"></div>
             `;
+            row.querySelector('.lb-score').textContent = String(entry.score ?? 0);
+            row.querySelector('.lb-name').textContent = playerName;
+            row.querySelector('.lb-meta').textContent = `Lvl ${entry.level || 1}${when}`;
             listEl.appendChild(row);
         });
     }
 
-    async function renderGlobalBoard() {
+    function refreshVisibleBoard() {
+        renderSummary();
+        if (cachedGlobalEntries) {
+            renderLeaderboardRows(cachedGlobalEntries, { isLocal: false });
+        } else {
+            const localEntries = Array.isArray(initPacStats.leaderboard) ? initPacStats.leaderboard : [];
+            renderLeaderboardRows(localEntries, { isLocal: true });
+        }
+    }
+
+    async function renderScoreboard() {
+        renderSummary();
+        const localEntries = Array.isArray(initPacStats.leaderboard) ? initPacStats.leaderboard : [];
         if (!LB_ENDPOINT) {
-            listEl.innerHTML = '<div class="lb-empty">Global server not set. Add your Worker URL in <strong>Settings</strong> (⚙) to enable worldwide rankings!</div>';
+            cachedGlobalEntries = null;
+            renderLeaderboardRows(localEntries, { isLocal: true });
             return;
         }
-        listEl.innerHTML = '<div class="lb-empty">Loading worldwide leaderboard...</div>';
+        if (!cachedGlobalEntries) {
+            if (localEntries.length > 0) {
+                renderLeaderboardRows(localEntries, { isLocal: true });
+            } else {
+                listEl.innerHTML = '<div class="lb-empty">Loading worldwide leaderboard...</div>';
+            }
+            if (scopeLabel) scopeLabel.textContent = '• Syncing...';
+        }
         try {
             let entries = null;
             const bestLocal = Math.max(
                 initPacStats.high_score || 0,
-                ...(Array.isArray(initPacStats.leaderboard) ? initPacStats.leaderboard.map(e => e.score || 0) : [0])
+                ...localEntries.map(e => e.score || 0)
             );
             if (initPacStats.username && initPacStats.player_id && bestLocal >= 2000) {
                 const postRes = await fetch(`${LB_ENDPOINT}/score`, {
@@ -1306,81 +1318,48 @@
                     const postData = await postRes.json().catch(() => null);
                     if (postRes.ok && postData && Array.isArray(postData.leaderboard)) {
                         entries = postData.leaderboard;
-                    } else if (!postRes.ok && postData && postData.error) {
-                        listEl.innerHTML = `<div class="lb-empty" style="color:#fca5a5">${postData.error}</div>`;
-                        return;
                     }
                 }
             }
             if (!entries) {
                 const res = await fetch(`${LB_ENDPOINT}/leaderboard`);
+                if (!res.ok) throw new Error('lb_fetch_failed');
                 const data = await res.json();
                 entries = Array.isArray(data.leaderboard) ? data.leaderboard : [];
             }
-            if (entries.length === 0) {
-                listEl.innerHTML = '<div class="lb-empty">No global scores yet — be the first!</div>';
+            cachedGlobalEntries = entries;
+            if (entries.length === 0 && localEntries.length > 0) {
+                renderLeaderboardRows(localEntries, { isLocal: true });
                 return;
             }
-            listEl.innerHTML = '';
-            entries.slice(0, 5).forEach((entry, idx) => {
-                const row = document.createElement('div');
-                row.className = 'lb-row';
-                const rankClass = idx < 3 ? ` r${idx + 1}` : '';
-                row.innerHTML = `
-                    <div class="lb-left">
-                        <span class="lb-rank${rankClass}">#${idx + 1}</span>
-                        <span class="lb-score">${entry.score}</span>
-                        <span style="color:#e2e8f0;font-weight:600"></span>
-                    </div>
-                    <div class="lb-meta">Lvl ${entry.level || 1}</div>
-                `;
-                row.querySelector('.lb-left span:last-child').textContent = entry.username || 'Anonymous';
-                listEl.appendChild(row);
-            });
+            renderLeaderboardRows(entries, { isLocal: false });
         } catch (_) {
-            listEl.innerHTML = '<div class="lb-empty">Offline or unable to reach Global Leaderboard server.</div>';
+            cachedGlobalEntries = null;
+            if (localEntries.length > 0) {
+                renderLeaderboardRows(localEntries, { isLocal: true, offline: true });
+            } else {
+                if (scopeLabel) scopeLabel.textContent = '• Offline';
+                listEl.innerHTML = '<div class="lb-empty">Offline or unable to reach Global Leaderboard server.</div>';
+            }
         }
     }
 
-    tabLocal.addEventListener('click', () => {
-        activeLbTab = 'local';
-        tabLocal.classList.add('active');
-        tabGlobal.classList.remove('active');
-        renderLocalBoard();
-    });
-    tabGlobal.addEventListener('click', () => {
-        activeLbTab = 'global';
-        tabGlobal.classList.add('active');
-        tabLocal.classList.remove('active');
-        renderGlobalBoard();
-    });
-
     window.__onGlobalLeaderboardUpdated = (entries) => {
-        if (activeLbTab === 'global' && Array.isArray(entries)) {
-            listEl.innerHTML = '';
-            entries.slice(0, 5).forEach((entry, idx) => {
-                const row = document.createElement('div');
-                row.className = 'lb-row';
-                const rankClass = idx < 3 ? ` r${idx + 1}` : '';
-                row.innerHTML = `
-                    <div class="lb-left">
-                        <span class="lb-rank${rankClass}">#${idx + 1}</span>
-                        <span class="lb-score">${entry.score}</span>
-                        <span style="color:#e2e8f0;font-weight:600"></span>
-                    </div>
-                    <div class="lb-meta">Lvl ${entry.level || 1}</div>
-                `;
-                row.querySelector('.lb-left span:last-child').textContent = entry.username || 'Anonymous';
-                listEl.appendChild(row);
-            });
+        if (Array.isArray(entries)) {
+            cachedGlobalEntries = entries;
+            renderLeaderboardRows(entries, { isLocal: false });
         }
     };
 
     window.__onProfileUpdated = (updatedStats) => {
+        const hadUsername = Boolean(initPacStats && initPacStats.username);
         initPacStats = updatedStats;
         window.__PACBROWSE_PLAYER = updatedStats;
         renderClaimArea();
-        if (activeLbTab === 'local') renderLocalBoard();
+        refreshVisibleBoard();
+        if (LB_ENDPOINT && ((!hadUsername && initPacStats.username) || !cachedGlobalEntries)) {
+            renderScoreboard();
+        }
     };
 
     const saveStatus = document.getElementById('save-status');
@@ -1392,7 +1371,7 @@
     };
 
     renderClaimArea();
-    renderLocalBoard();
+    renderScoreboard();
 
     // Customize Your Pac Modal Logic & Live Animated Preview
     const pacModal = document.getElementById('pac-modal-backdrop');
@@ -1593,7 +1572,7 @@
         window.__PACBROWSE_PLAYER = initPacStats;
         syncPacModalButtons();
         renderClaimArea();
-        if (activeLbTab === 'local') renderLocalBoard();
+        refreshVisibleBoard();
         window.ipc.postMessage(JSON.stringify({
             type: 'update_pac_style',
             color: next.color,
