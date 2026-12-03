@@ -261,7 +261,8 @@
         padding-bottom: var(--pac-safe-bottom, 0px);
     }
     .pac-dpad-toggle,
-    .overlay-btn-customize {
+    .overlay-btn-customize,
+    .pac-overlay-tag {
         display: none;
     }
     body.arcade-only .pac-dpad-toggle {
@@ -269,6 +270,61 @@
     }
     body.arcade-only .overlay-btn-customize.visible {
         display: inline-flex;
+    }
+    body.arcade-only .pac-overlay-tag.visible {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        margin-top: 2px;
+        max-width: min(320px, 88vw);
+    }
+    .pac-ov-tag-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.82);
+        border: 1px solid var(--border-subtle);
+        font-size: 12px;
+        font-weight: 700;
+        color: #f8fafc;
+    }
+    .pac-ov-tag-edit-btn {
+        background: rgba(56, 189, 248, 0.16);
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        color: #7dd3fc;
+        border-radius: 999px;
+        padding: 2px 8px;
+        font-size: 10.5px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .pac-ov-tag-form {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        background: rgba(11, 17, 32, 0.88);
+        border: 1px solid var(--border-subtle);
+        border-radius: 999px;
+        padding: 3px 4px 3px 10px;
+    }
+    .pac-ov-tag-form input {
+        width: 148px;
+        background: transparent;
+        border: none;
+        outline: none;
+        color: #f8fafc;
+        font-size: 12px;
+    }
+    .pac-ov-tag-form input::placeholder {
+        color: #64748b;
+    }
+    .pac-ov-tag-status {
+        font-size: 10.5px;
+        color: #fda4af;
+        display: none;
     }
     @media (max-height: 500px) {
         .pac-modal {
@@ -923,6 +979,7 @@
                         <button class="overlay-btn-secondary overlay-btn-customize" id="pac-overlay-customize" type="button">🎨 Customize</button>
                         <button class="overlay-btn-secondary" id="pac-btn-exit" type="button">Exit Game</button>
                     </div>
+                    <div class="pac-overlay-tag" id="pac-overlay-tag"></div>
                 </div>
             </div>
         </div>
@@ -1001,14 +1058,6 @@
                     <button type="button" class="pac-chip" data-trail="rainbow">🌈 Rainbow</button>
                     <button type="button" class="pac-chip" data-trail="none">None</button>
                 </div>
-            </div>
-            <div>
-                <div class="pac-opt-label">Arcade Tag</div>
-                <form class="claim-form" id="pac-modal-tag-form">
-                    <input class="claim-input" id="pac-modal-tag-input" type="text" maxlength="20" placeholder="Claim your arcade tag (e.g. PacKing)..." />
-                    <button class="mini-btn" id="pac-modal-tag-btn" type="submit">Claim</button>
-                </form>
-                <div id="pac-modal-tag-status" style="display:none;font-size:11px;margin-top:4px;color:#fda4af"></div>
             </div>
         </div>
     </div>
@@ -1261,9 +1310,11 @@
         }
         const theme = normalizeThemeAccent(currentThemeCfg.theme_accent || 'arcade');
         const mode = currentThemeCfg.theme_mode || 'dark';
+        const crtOn = currentThemeCfg.crt_enabled !== false;
         document.documentElement.setAttribute('data-theme', theme);
         document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
-        document.documentElement.classList.toggle('no-crt', !!(currentThemeCfg.crt_enabled === false));
+        document.documentElement.classList.toggle('no-crt', !crtOn);
+        if (window.__syncPacCrt) window.__syncPacCrt(crtOn);
         syncWorkMode(isArcadeOnly ? false : !!currentThemeCfg.work_mode);
     };
     window.__applyTheme(initTheme);
@@ -1354,10 +1405,72 @@
         return true;
     }
 
+    let arcadeOverlayEditing = false;
+    function renderOverlayTagArea() {
+        const wrap = document.getElementById('pac-overlay-tag');
+        if (!wrap) return;
+        const uname = (initPacStats && initPacStats.username) || '';
+        const showForm = !uname || arcadeOverlayEditing;
+        if (!showForm) {
+            wrap.innerHTML = `
+                <div class="pac-ov-tag-pill">
+                    ${renderPacSvg(initPacStats && initPacStats.pac_style, 15)}
+                    <span id="pac-ov-tag-name"></span>
+                    <button type="button" class="pac-ov-tag-edit-btn" id="pac-ov-tag-edit">✏️ Tag</button>
+                </div>
+            `;
+            wrap.querySelector('#pac-ov-tag-name').textContent = `🏷️ ${uname}`;
+            const editBtn = wrap.querySelector('#pac-ov-tag-edit');
+            editBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                arcadeOverlayEditing = true;
+                renderOverlayTagArea();
+                const inp = wrap.querySelector('#pac-ov-tag-input');
+                if (inp) {
+                    inp.value = uname;
+                    inp.focus();
+                    inp.select();
+                }
+            });
+        } else {
+            wrap.innerHTML = `
+                <form class="pac-ov-tag-form" id="pac-ov-tag-form">
+                    <input id="pac-ov-tag-input" type="text" maxlength="20" placeholder="${uname ? 'New arcade tag...' : 'Claim tag (e.g. Sagemus)'}" autocomplete="off" />
+                    <button class="mini-btn" type="submit">${uname ? 'Save' : 'Claim'}</button>
+                    ${uname ? '<button class="mini-btn ghost" id="pac-ov-tag-cancel" type="button">✕</button>' : ''}
+                </form>
+                <div class="pac-ov-tag-status" id="pac-ov-tag-status"></div>
+            `;
+            const form = wrap.querySelector('#pac-ov-tag-form');
+            const inp = wrap.querySelector('#pac-ov-tag-input');
+            const err = wrap.querySelector('#pac-ov-tag-status');
+            const cancelBtn = wrap.querySelector('#pac-ov-tag-cancel');
+            if (cancelBtn) {
+                cancelBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    arcadeOverlayEditing = false;
+                    renderOverlayTagArea();
+                });
+            }
+            if (inp) {
+                inp.addEventListener('click', (e) => e.stopPropagation());
+                inp.addEventListener('keydown', (e) => e.stopPropagation());
+            }
+            form.addEventListener('click', (e) => e.stopPropagation());
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (await submitArcadeTagClaim(inp ? inp.value : '', err)) {
+                    arcadeOverlayEditing = false;
+                }
+            });
+        }
+    }
+
     function renderClaimArea() {
         const previewBtnIcon = document.getElementById('btn-pac-preview-icon');
         if (previewBtnIcon) previewBtnIcon.innerHTML = renderPacSvg(initPacStats.pac_style, 15);
-        syncPacModalTagUi();
+        renderOverlayTagArea();
         if (!claimArea) return;
         const uname = initPacStats.username;
         if (uname) {
@@ -1538,14 +1651,6 @@
         };
     }
 
-    function syncPacModalTagUi() {
-        const inp = document.getElementById('pac-modal-tag-input');
-        const btn = document.getElementById('pac-modal-tag-btn');
-        const uname = (initPacStats && initPacStats.username) || '';
-        if (inp && document.activeElement !== inp) inp.value = uname;
-        if (btn) btn.textContent = uname ? 'Save' : 'Claim';
-    }
-
     function syncPacModalButtons() {
         const cur = getCurrentPacStyle();
         document.querySelectorAll('#pac-color-row .pac-swatch').forEach(b => {
@@ -1557,7 +1662,6 @@
         document.querySelectorAll('#pac-trail-row .pac-chip').forEach(b => {
             b.classList.toggle('active', b.getAttribute('data-trail') === cur.trail);
         });
-        syncPacModalTagUi();
     }
 
     function drawPacPreviewFrame() {
@@ -1754,22 +1858,6 @@
     document.querySelectorAll('#pac-trail-row .pac-chip').forEach(b => {
         b.addEventListener('click', () => savePacStyle({ trail: b.getAttribute('data-trail') }));
     });
-    const modalTagForm = document.getElementById('pac-modal-tag-form');
-    if (modalTagForm) {
-        modalTagForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const inp = document.getElementById('pac-modal-tag-input');
-            const statusEl = document.getElementById('pac-modal-tag-status');
-            if (await submitArcadeTagClaim(inp ? inp.value : '', statusEl) && statusEl) {
-                statusEl.style.color = '#6ee7b7';
-                statusEl.textContent = 'Arcade tag saved!';
-                statusEl.style.display = 'block';
-                setTimeout(() => { statusEl.style.display = 'none'; }, 2500);
-            } else if (statusEl) {
-                statusEl.style.color = '#fda4af';
-            }
-        });
-    }
     if (location.search.includes('customize=pac')) {
         openPacModal();
     }

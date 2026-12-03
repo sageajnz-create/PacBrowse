@@ -10,6 +10,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -18,6 +19,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -41,8 +43,9 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.PopupMenu
+import android.widget.PopupWindow
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -214,6 +217,11 @@ class MainActivity : AppCompatActivity() {
 
         dataFile = File(filesDir, "pacbrowse_data.json")
         data = BrowserData.loadFromFile(dataFile)
+        val launchWorkMode = savedInstanceState?.getBoolean("pac_work_mode", true) ?: true
+        if (data.settings.workMode != launchWorkMode) {
+            data.settings.workMode = launchWorkMode
+            saveData()
+        }
 
         bindViews()
         setupWindowInsets()
@@ -273,6 +281,11 @@ class MainActivity : AppCompatActivity() {
             )
             applyFullscreenSystemBars(fullscreen = true)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("pac_work_mode", data.settings.workMode)
     }
 
     override fun onPause() {
@@ -1414,60 +1427,214 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showOverflowMenu(anchor: View) {
-        val popup = PopupMenu(this, anchor)
-        val menu = popup.menu
-        menu.add(0, 1, 0, "Back")
-        menu.add(0, 2, 1, "Forward")
-        menu.add(0, 3, 2, "Reload")
-        menu.add(0, 4, 3, "New Tab")
-        menu.add(0, 5, 4, "Bookmarks")
-        menu.add(0, 6, 5, "History")
-        menu.add(0, 7, 6, "Downloads")
-        menu.add(0, 8, 7, "Find in Page")
-        menu.add(0, 9, 8, if (data.settings.desktopSite) "✓ Desktop Site" else "Desktop Site")
-        menu.add(0, 10, 9, if (data.settings.workMode) "🕹️ Arcade Mode" else "💼 Work Mode")
-        menu.add(0, 11, 10, "Settings")
-        menu.add(0, 12, 11, "Share Page")
-        menu.add(0, 13, 12, "Export Save (.pacbrowse)")
-        menu.add(0, 14, 13, "Import Save (.pacbrowse)")
-        menu.add(0, 15, 14, "Check for Updates")
+        val pal = resolveThemePalette()
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        fun dp(v: Int): Int = (v * density).toInt()
 
-        popup.setOnMenuItemClickListener { item ->
-            val tab = currentTab()
-            when (item.itemId) {
-                1 -> tab?.webView?.takeIf { it.canGoBack() }?.goBack()
-                2 -> tab?.webView?.takeIf { it.canGoForward() }?.goForward()
-                3 -> tab?.webView?.reload()
-                4 -> createTab("pacbrowse://newtab", select = true)
-                5 -> navigateCurrentTab("pacbrowse://bookmarks")
-                6 -> navigateCurrentTab("pacbrowse://history")
-                7 -> navigateCurrentTab("pacbrowse://downloads")
-                8 -> toggleFindBar(true)
-                9 -> {
-                    data.settings.desktopSite = !data.settings.desktopSite
-                    saveData()
-                    tabs.forEach { applyDesktopMode(it.webView, data.settings.desktopSite) }
-                    tab?.webView?.reload()
-                    toast(if (data.settings.desktopSite) "Desktop mode ON" else "Mobile mode ON")
-                }
-                10 -> toggleWorkArcadeMode()
-                11 -> navigateCurrentTab("pacbrowse://settings")
-                12 -> {
-                    val url = tab?.url ?: return@setOnMenuItemClickListener true
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, tab.title)
-                        putExtra(Intent.EXTRA_TEXT, url)
-                    }
-                    startActivity(Intent.createChooser(shareIntent, "Share link"))
-                }
-                13 -> exportSaveLauncher.launch("PacBrowse-Save.pacbrowse")
-                14 -> importSaveLauncher.launch(arrayOf("*/*"))
-                15 -> checkForUpdates()
+        val menuWidth = (resources.displayMetrics.widthPixels - dp(20)).coerceAtMost(dp(276))
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(pal.barBg)
+                setStroke(dp(1), pal.border)
+                cornerRadius = 16f * density
             }
-            true
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            elevation = 14f * density
         }
-        popup.show()
+
+        val popup = PopupWindow(
+            ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                addView(container)
+            },
+            menuWidth,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        ).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            elevation = 14f * density
+        }
+
+        val tab = currentTab()
+        val canBack = tab?.webView?.canGoBack() == true
+        val canFwd = tab?.webView?.canGoForward() == true
+
+        // Top quick-action strip
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        fun addQuickBtn(icon: String, desc: String, enabled: Boolean = true, onClick: () -> Unit) {
+            val tv = TextView(this).apply {
+                text = icon
+                contentDescription = desc
+                textSize = 15f
+                gravity = Gravity.CENTER
+                alpha = if (enabled) 1.0f else 0.35f
+                setTextColor(pal.text)
+                background = makeRoundedBox(pal.btnBg, pal.border, 10f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                    marginStart = dp(2)
+                    marginEnd = dp(2)
+                }
+                isClickable = enabled
+                isFocusable = enabled
+                if (enabled) {
+                    setOnClickListener {
+                        popup.dismiss()
+                        onClick()
+                    }
+                }
+            }
+            quickRow.addView(tv)
+        }
+        addQuickBtn("◀", "Back", canBack) { tab?.webView?.goBack() }
+        addQuickBtn("▶", "Forward", canFwd) { tab?.webView?.goForward() }
+        addQuickBtn("↻", "Reload", true) { tab?.webView?.reload() }
+        addQuickBtn("＋", "New Tab", true) { createTab("pacbrowse://newtab", select = true) }
+        addQuickBtn("↗", "Share", true) {
+            val url = tab?.url ?: return@addQuickBtn
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, tab.title)
+                putExtra(Intent.EXTRA_TEXT, url)
+            }
+            startActivity(Intent.createChooser(shareIntent, "Share link"))
+        }
+        container.addView(quickRow)
+
+        fun addDivider() {
+            container.addView(View(this).apply {
+                setBackgroundColor(pal.border)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                    topMargin = dp(8)
+                    bottomMargin = dp(6)
+                }
+            })
+        }
+
+        fun addMenuRow(
+            icon: String,
+            label: String,
+            badge: String? = null,
+            badgeActive: Boolean = false,
+            highlightAccent: Boolean = false,
+            onClick: () -> Unit
+        ) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                background = makeRoundedBox(
+                    if (highlightAccent) pal.surfaceBg else Color.TRANSPARENT,
+                    if (highlightAccent) pal.border else Color.TRANSPARENT,
+                    10f
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(2) }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    popup.dismiss()
+                    onClick()
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = icon
+                textSize = 14f
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(26), ViewGroup.LayoutParams.WRAP_CONTENT)
+            })
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 13.5f
+                setTextColor(if (highlightAccent) pal.accent else pal.text)
+                if (highlightAccent) setTypeface(null, android.graphics.Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(8)
+                }
+            })
+            if (badge != null) {
+                row.addView(TextView(this).apply {
+                    text = badge
+                    textSize = 10.5f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(if (badgeActive) pal.accent else pal.muted)
+                    setPadding(dp(8), dp(2), dp(8), dp(2))
+                    background = makeRoundedBox(pal.btnBg, if (badgeActive) pal.accent else pal.border, 999f)
+                })
+            }
+            container.addView(row)
+        }
+
+        addDivider()
+        addMenuRow("★", "Bookmarks") { navigateCurrentTab("pacbrowse://bookmarks") }
+        addMenuRow("🕒", "History") { navigateCurrentTab("pacbrowse://history") }
+        addMenuRow("⬇", "Downloads") { navigateCurrentTab("pacbrowse://downloads") }
+        addMenuRow("🔍", "Find in Page") { toggleFindBar(true) }
+        addMenuRow(
+            "🖥",
+            "Desktop Site",
+            badge = if (data.settings.desktopSite) "ON" else "OFF",
+            badgeActive = data.settings.desktopSite
+        ) {
+            data.settings.desktopSite = !data.settings.desktopSite
+            saveData()
+            tabs.forEach { applyDesktopMode(it.webView, data.settings.desktopSite) }
+            tab?.webView?.reload()
+            toast(if (data.settings.desktopSite) "Desktop mode ON" else "Mobile mode ON")
+        }
+        addMenuRow(
+            if (data.settings.workMode) "🕹️" else "💼",
+            if (data.settings.workMode) "Switch to Arcade Mode" else "Switch to Work Mode",
+            highlightAccent = true
+        ) { toggleWorkArcadeMode() }
+        addMenuRow("⚙", "Settings") { navigateCurrentTab("pacbrowse://settings") }
+
+        addDivider()
+        val saveRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(4) }
+        }
+        fun addPillAction(label: String, onClick: () -> Unit) {
+            saveRow.addView(TextView(this).apply {
+                text = label
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(pal.text)
+                setPadding(dp(6), dp(8), dp(6), dp(8))
+                background = makeRoundedBox(pal.btnBg, pal.border, 10f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(2)
+                    marginEnd = dp(2)
+                }
+                setOnClickListener {
+                    popup.dismiss()
+                    onClick()
+                }
+            })
+        }
+        addPillAction("💾 Export Save") { exportSaveLauncher.launch("PacBrowse-Save.pacbrowse") }
+        addPillAction("📂 Import Save") { importSaveLauncher.launch(arrayOf("*/*")) }
+        container.addView(saveRow)
+
+        addMenuRow("⬆", "Check for Updates", badge = "v${BuildConfig.VERSION_NAME}", badgeActive = true) {
+            checkForUpdates()
+        }
+
+        popup.showAsDropDown(anchor, -(menuWidth - anchor.width), dp(6))
     }
 
     private fun handleDownload(
@@ -1943,6 +2110,11 @@ class MainActivity : AppCompatActivity() {
             }
             "toggle_work_mode" -> {
                 toggleWorkArcadeMode()
+            }
+            "set_crt" -> {
+                data.settings.crtEnabled = obj.optBoolean("enabled", !data.settings.crtEnabled)
+                saveData()
+                pushThemeToPages()
             }
             "update_settings" -> {
                 data.settings.adblockEnabled = obj.optBoolean("adblock_enabled", data.settings.adblockEnabled)

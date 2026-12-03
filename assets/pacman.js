@@ -756,6 +756,10 @@
         if (btnOverlayCustomize) {
             btnOverlayCustomize.classList.toggle('visible', arcadeOnly && !isPaused);
         }
+        const overlayTagWrap = document.getElementById('pac-overlay-tag');
+        if (overlayTagWrap) {
+            overlayTagWrap.classList.toggle('visible', arcadeOnly && !isPaused);
+        }
         pauseMenuIdx = 0;
         updatePauseMenuSelection();
         overlay.classList.remove('hidden');
@@ -2499,9 +2503,22 @@
             toggleMute();
         }
     });
+    const syncCrtUi = (enabled) => {
+        const on = enabled !== false;
+        if (stageWrap) stageWrap.classList.toggle('crt', on);
+        document.documentElement.classList.toggle('no-crt', !on);
+        if (btnCrt) btnCrt.classList.toggle('active', on);
+    };
+    window.__syncPacCrt = syncCrtUi;
+    syncCrtUi(!document.documentElement.classList.contains('no-crt'));
     if (btnCrt) btnCrt.addEventListener('click', () => {
-        const on = stageWrap.classList.toggle('crt');
-        btnCrt.classList.toggle('active', on);
+        const currentlyOn = !document.documentElement.classList.contains('no-crt')
+            && (!stageWrap || stageWrap.classList.contains('crt'));
+        const nextOn = !currentlyOn;
+        syncCrtUi(nextOn);
+        if (hasLanding && window.ipc && window.ipc.postMessage) {
+            window.ipc.postMessage(JSON.stringify({ type: 'set_crt', enabled: nextOn }));
+        }
     });
     if (btnTurbo) btnTurbo.addEventListener('click', () => {
         turboMode = !turboMode;

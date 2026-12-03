@@ -202,7 +202,7 @@ data class Settings(
     var leaderboardEndpoint: String = DEFAULT_LEADERBOARD_ENDPOINT,
     var themeAccent: String = "arcade",
     var themeMode: String = "dark",
-    var crtEnabled: Boolean = false,
+    var crtEnabled: Boolean = true,
     var workMode: Boolean = true,
     var desktopSite: Boolean = false
 ) {
@@ -245,7 +245,7 @@ data class Settings(
                 ),
                 themeAccent = obj.optString("theme_accent", "arcade"),
                 themeMode = obj.optString("theme_mode", "dark"),
-                crtEnabled = obj.optBoolean("crt_enabled", false),
+                crtEnabled = obj.optBoolean("crt_enabled", true),
                 workMode = obj.optBoolean("work_mode", true),
                 desktopSite = obj.optBoolean("desktop_site", false)
             )

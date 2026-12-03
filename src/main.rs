@@ -234,6 +234,7 @@ enum IpcMsg {
     LoadFromDocuments,
     FocusTab,
     ToggleWorkMode,
+    SetCrt { enabled: bool },
     UpdateSettings {
         adblock_enabled: bool,
         cosmetic_filtering: bool,
@@ -1997,10 +1998,14 @@ fn main() {
                         IpcMsg::RemoveExtension { id } => {
                             platform::remove_extension(&chrome_webview, &id, proxy.clone());
                         }
-                        IpcMsg::ToggleWorkMode => {
+                        IpcMsg::ToggleWorkMode | IpcMsg::SetCrt { .. } => {
                             let theme_json = {
                                 let mut g = data.write().unwrap();
-                                g.settings.work_mode = !g.settings.work_mode;
+                                match msg {
+                                    IpcMsg::SetCrt { enabled } => g.settings.crt_enabled = enabled,
+                                    IpcMsg::ToggleWorkMode => g.settings.work_mode = !g.settings.work_mode,
+                                    _ => {}
+                                }
                                 g.save();
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                 serde_json::json!({
