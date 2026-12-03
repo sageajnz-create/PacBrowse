@@ -223,6 +223,7 @@
                 rgba(255, 255, 255, 0.03) 4px
             );
         box-shadow: inset 0 0 64px rgba(0, 0, 0, 0.42);
+        opacity: var(--crt-strength, 1);
         pointer-events: none;
         z-index: 2;
     }
@@ -1012,8 +1013,46 @@
                     </div>
                 </div>
             </div>
-            <button class="arcade-btn active" id="pac-btn-crt" type="button">📺 CRT</button>
-            <button class="arcade-btn" id="pac-btn-turbo" type="button">⚡ Turbo</button>
+            <div class="pac-sound-wrap" id="pac-crt-wrap">
+                <button class="arcade-btn active" id="pac-btn-crt" type="button" title="CRT Strength (press C to cycle)">📺 100% ▾</button>
+                <div class="pac-mixer-pop" id="pac-crt-pop">
+                    <div class="pac-mixer-head">
+                        <span class="pac-mixer-title">📺 CRT Strength</span>
+                    </div>
+                    <div class="pac-mixer-row">
+                        <span class="pac-mixer-lbl">Level</span>
+                        <input type="range" class="pac-mixer-slider" id="pac-crt-slider" min="0" max="100" value="100" />
+                        <span class="pac-mixer-val" id="pac-val-crt">100%</span>
+                    </div>
+                    <div class="pac-preset-row" data-crt-presets>
+                        <button type="button" class="pac-preset-btn" data-crt-preset="0">Off</button>
+                        <button type="button" class="pac-preset-btn" data-crt-preset="25">25%</button>
+                        <button type="button" class="pac-preset-btn" data-crt-preset="50">50%</button>
+                        <button type="button" class="pac-preset-btn" data-crt-preset="75">75%</button>
+                        <button type="button" class="pac-preset-btn" data-crt-preset="100">Max</button>
+                    </div>
+                </div>
+            </div>
+            <div class="pac-sound-wrap" id="pac-turbo-wrap">
+                <button class="arcade-btn" id="pac-btn-turbo" type="button" title="Turbo Strength (press T to cycle)">⚡ 0% ▾</button>
+                <div class="pac-mixer-pop" id="pac-turbo-pop">
+                    <div class="pac-mixer-head">
+                        <span class="pac-mixer-title">⚡ Turbo Speed</span>
+                    </div>
+                    <div class="pac-mixer-row">
+                        <span class="pac-mixer-lbl">Speed</span>
+                        <input type="range" class="pac-mixer-slider" id="pac-turbo-slider" min="0" max="100" value="0" />
+                        <span class="pac-mixer-val" id="pac-val-turbo">0%</span>
+                    </div>
+                    <div class="pac-preset-row" data-turbo-presets>
+                        <button type="button" class="pac-preset-btn" data-turbo-preset="0">Off</button>
+                        <button type="button" class="pac-preset-btn" data-turbo-preset="25">25%</button>
+                        <button type="button" class="pac-preset-btn" data-turbo-preset="50">50%</button>
+                        <button type="button" class="pac-preset-btn" data-turbo-preset="75">75%</button>
+                        <button type="button" class="pac-preset-btn" data-turbo-preset="100">Max</button>
+                    </div>
+                </div>
+            </div>
             <button class="arcade-btn active pac-dpad-toggle" id="pac-btn-dpad" type="button" title="Toggle On-Screen Joysticks">🕹️ Stick</button>
         </div>
     </div>
@@ -1090,6 +1129,18 @@
                                 <button class="overlay-btn-secondary" id="pac-btn-exit" type="button">Exit Game</button>
                             </div>
                             <div class="pac-overlay-tag" id="pac-overlay-tag"></div>
+                            <div class="pac-ov-sliders" id="pac-ov-sliders">
+                                <div class="pac-mixer-row">
+                                    <span class="pac-mixer-lbl">📺 CRT</span>
+                                    <input type="range" class="pac-mixer-slider" id="pac-ov-crt-slider" min="0" max="100" value="100" />
+                                    <span class="pac-mixer-val" id="pac-ov-val-crt">100%</span>
+                                </div>
+                                <div class="pac-mixer-row">
+                                    <span class="pac-mixer-lbl">⚡ Turbo</span>
+                                    <input type="range" class="pac-mixer-slider" id="pac-ov-turbo-slider" min="0" max="100" value="0" />
+                                    <span class="pac-mixer-val" id="pac-ov-val-turbo">0%</span>
+                                </div>
+                            </div>
                         </div>
                         <div class="pac-ov-lb-card" id="pac-ov-lb-card">
                             <div class="pac-ov-lb-head">

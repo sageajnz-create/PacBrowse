@@ -229,10 +229,10 @@
         if (!document.body.classList.contains('game-active')) return false;
         const overlay = document.getElementById('pacman-overlay');
         const modal = document.getElementById('pac-modal-backdrop');
-        const mixer = document.getElementById('pac-mixer-pop');
+        const mixer = document.querySelector('.pac-mixer-pop.visible');
         const overlayOpen = overlay && !overlay.classList.contains('hidden');
         const modalOpen = modal && modal.classList.contains('open');
-        const mixerOpen = mixer && mixer.classList.contains('visible');
+        const mixerOpen = Boolean(mixer);
         return !overlayOpen && !modalOpen && !mixerOpen;
     }
 
@@ -347,6 +347,19 @@
             return;
         }
 
+        if (el.tagName && el.tagName.toLowerCase() === 'input' && (el.type || '').toLowerCase() === 'range') {
+            const r = el.getBoundingClientRect();
+            const min = parseFloat(el.min || '0');
+            const max = parseFloat(el.max || '100');
+            const step = parseFloat(el.step || '1') || 1;
+            const frac = Math.max(0, Math.min(1, (cx - r.left) / Math.max(1, r.width)));
+            const snapped = Math.round((min + frac * (max - min)) / step) * step;
+            el.value = String(Math.max(min, Math.min(max, snapped)));
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+            return;
+        }
+
         try { el.focus(); } catch (_) {}
         try {
             el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: cx, clientY: cy }));
@@ -360,8 +373,8 @@
     }
 
     function dismissLocalModalsOrGoBack() {
-        const mixer = document.getElementById('pac-mixer-pop');
-        if (mixer && mixer.classList.contains('visible')) {
+        const mixer = document.querySelector('.pac-mixer-pop.visible');
+        if (mixer) {
             mixer.classList.remove('visible');
             return;
         }
@@ -439,11 +452,13 @@
                 return;
             }
             if (button === 'y') {
-                document.getElementById('pac-btn-turbo')?.click();
+                if (window.__cyclePacTurbo) window.__cyclePacTurbo();
+                else document.getElementById('pac-btn-turbo')?.click();
                 return;
             }
             if (button === 'x') {
-                document.getElementById('pac-btn-crt')?.click();
+                if (window.__cyclePacCrt) window.__cyclePacCrt();
+                else document.getElementById('pac-btn-crt')?.click();
                 return;
             }
             if (button === 'select') {

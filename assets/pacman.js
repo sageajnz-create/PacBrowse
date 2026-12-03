@@ -584,7 +584,24 @@
     let ghostCombo = 0;
     let modeTimer = 0;
     let scatterMode = true;
-    let turboMode = false;
+    const CRT_STRENGTH_KEY = 'pacbrowse_crt_strength';
+    const TURBO_STRENGTH_KEY = 'pacbrowse_turbo_strength';
+    let turboStrength = Math.max(0, Math.min(100, Number(localStorage.getItem(TURBO_STRENGTH_KEY) ?? 0) || 0));
+    let crtStrength = (() => {
+        const stored = Number(localStorage.getItem(CRT_STRENGTH_KEY));
+        if (!document.documentElement.classList.contains('no-crt')) {
+            return Number.isFinite(stored) && stored > 0 ? Math.min(100, stored) : 100;
+        }
+        return 0;
+    })();
+    function getPacSpeed() {
+        const t = turboStrength / 100;
+        return CLASSIC_PAC_SPEED + (TURBO_PAC_SPEED - CLASSIC_PAC_SPEED) * t;
+    }
+    function getGhostBaseSpeed() {
+        const t = turboStrength / 100;
+        return CLASSIC_GHOST_BASE + (TURBO_GHOST_BASE - CLASSIC_GHOST_BASE) * t;
+    }
     let fruit = null;
     let popups = [];
     let particles = [];
@@ -648,10 +665,10 @@
         pacman.facingX = -1;
         pacman.moving = true;
         pacman.mouth = 0.25;
-        pacman.speed = turboMode ? TURBO_PAC_SPEED : CLASSIC_PAC_SPEED;
+        pacman.speed = getPacSpeed();
         trail = [];
 
-        const base = turboMode ? TURBO_GHOST_BASE : CLASSIC_GHOST_BASE;
+        const base = getGhostBaseSpeed();
         const baseSpeed = Math.min(base + 0.45, base + (level - 1) * 0.06);
         ghosts = GHOST_DEFS.map(def => ({
             ...def,
@@ -2324,6 +2341,10 @@
 
     const soundWrap = document.getElementById('pac-sound-wrap');
     const mixerPop = document.getElementById('pac-mixer-pop');
+    const crtWrap = document.getElementById('pac-crt-wrap');
+    const crtPop = document.getElementById('pac-crt-pop');
+    const turboWrap = document.getElementById('pac-turbo-wrap');
+    const turboPop = document.getElementById('pac-turbo-pop');
     const mixerResetBtn = document.getElementById('pac-mixer-reset');
     const mixerMuteAllBtn = document.getElementById('pac-mixer-mute-all');
     const mixerSliders = {
@@ -2339,8 +2360,10 @@
         jingles: document.getElementById('pac-val-jingles'),
     };
 
-    function closeMixerPop() {
-        if (mixerPop) mixerPop.classList.remove('visible');
+    function closeMixerPop(exceptPop = null) {
+        [mixerPop, crtPop, turboPop].forEach((p) => {
+            if (p && p !== exceptPop) p.classList.remove('visible');
+        });
     }
 
     function syncMixerUI() {
@@ -2378,9 +2401,9 @@
         syncMixerUI();
     }
 
-    if (mixerPop) {
-        mixerPop.addEventListener('click', (e) => e.stopPropagation());
-    }
+    [mixerPop, crtPop, turboPop].forEach((p) => {
+        if (p) p.addEventListener('click', (e) => e.stopPropagation());
+    });
     if (mixerMuteAllBtn) {
         mixerMuteAllBtn.addEventListener('click', () => {
             toggleMute();
@@ -2427,9 +2450,8 @@
         });
     });
     document.addEventListener('click', (e) => {
-        if (mixerPop && mixerPop.classList.contains('visible') && soundWrap && !soundWrap.contains(e.target)) {
-            closeMixerPop();
-        }
+        const insideAny = [soundWrap, crtWrap, turboWrap].some(w => w && w.contains(e.target));
+        if (!insideAny) closeMixerPop();
     });
     syncMixerUI();
 
@@ -2521,37 +2543,139 @@
     if (btnMute) btnMute.addEventListener('click', (e) => {
         e.stopPropagation();
         if (mixerPop) {
+            closeMixerPop(mixerPop);
             const open = mixerPop.classList.toggle('visible');
             if (open) syncMixerUI();
         } else {
             toggleMute();
         }
     });
-    const syncCrtUi = (enabled) => {
-        const on = enabled !== false;
+
+    function bindStrengthControl({
+        sliders,
+        vals,
+        button,
+        icon,
+        presetAttr,
+        getVal,
+        onApply,
+    }) {
+        const sync = () => {
+            const pct = Math.round(getVal());
+            sliders.forEach(s => { if (s) s.value = String(pct); });
+            vals.forEach(v => { if (v) v.textContent = `${pct}%`; });
+            if (button) {
+                button.textContent = `${icon} ${pct}% ▾`;
+                button.classList.toggle('active', pct > 0);
+            }
+            document.querySelectorAll(`[${presetAttr}]`).forEach(btn => {
+                btn.classList.toggle('active', Number(btn.getAttribute(presetAttr)) === pct);
+            });
+        };
+        sliders.forEach(s => {
+            if (!s) return;
+            s.addEventListener('click', (e) => e.stopPropagation());
+            s.addEventListener('input', () => {
+                onApply(Number(s.value), true);
+                sync();
+            });
+        });
+        document.querySelectorAll(`[${presetAttr}]`).forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                onApply(Number(btn.getAttribute(presetAttr)), true);
+                sync();
+            });
+        });
+        sync();
+        return sync;
+    }
+
+    const applyCrtStrength = (pct, persistIpc = false) => {
+        const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+        crtStrength = clamped;
+        const on = clamped > 0;
+        document.documentElement.style.setProperty('--crt-strength', String(clamped / 100));
         if (stageWrap) stageWrap.classList.toggle('crt', on);
         document.documentElement.classList.toggle('no-crt', !on);
-        if (btnCrt) btnCrt.classList.toggle('active', on);
+        if (on) {
+            try { localStorage.setItem(CRT_STRENGTH_KEY, String(clamped)); } catch (_) {}
+        }
+        if (persistIpc && hasLanding && window.ipc && window.ipc.postMessage) {
+            window.ipc.postMessage(JSON.stringify({ type: 'set_crt', enabled: on }));
+        }
+    };
+
+    const crtSyncUi = bindStrengthControl({
+        sliders: [document.getElementById('pac-crt-slider'), document.getElementById('pac-ov-crt-slider')],
+        vals: [document.getElementById('pac-val-crt'), document.getElementById('pac-ov-val-crt')],
+        button: btnCrt,
+        icon: '📺',
+        presetAttr: 'data-crt-preset',
+        getVal: () => crtStrength,
+        onApply: (v, persist) => applyCrtStrength(v, persist),
+    });
+    applyCrtStrength(crtStrength, false);
+
+    const syncCrtUi = (enabled) => {
+        const on = enabled !== false;
+        let next = 0;
+        if (on) {
+            const stored = Number(localStorage.getItem(CRT_STRENGTH_KEY));
+            next = crtStrength > 0 ? crtStrength : (Number.isFinite(stored) && stored > 0 ? Math.min(100, stored) : 100);
+        }
+        applyCrtStrength(next, false);
+        crtSyncUi();
     };
     window.__syncPacCrt = syncCrtUi;
-    syncCrtUi(!document.documentElement.classList.contains('no-crt'));
-    if (btnCrt) btnCrt.addEventListener('click', () => {
-        const currentlyOn = !document.documentElement.classList.contains('no-crt')
-            && (!stageWrap || stageWrap.classList.contains('crt'));
-        const nextOn = !currentlyOn;
-        syncCrtUi(nextOn);
-        if (hasLanding && window.ipc && window.ipc.postMessage) {
-            window.ipc.postMessage(JSON.stringify({ type: 'set_crt', enabled: nextOn }));
+    window.__cyclePacCrt = () => {
+        const next = crtStrength >= 100 ? 50 : (crtStrength > 0 ? 0 : 100);
+        applyCrtStrength(next, true);
+        crtSyncUi();
+    };
+    if (btnCrt) btnCrt.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (crtPop) {
+            closeMixerPop(crtPop);
+            crtPop.classList.toggle('visible');
+        } else {
+            window.__cyclePacCrt();
         }
     });
-    if (btnTurbo) btnTurbo.addEventListener('click', () => {
-        turboMode = !turboMode;
-        btnTurbo.classList.toggle('active', turboMode);
-        pacman.speed = turboMode ? TURBO_PAC_SPEED : CLASSIC_PAC_SPEED;
-        const base = turboMode ? TURBO_GHOST_BASE : CLASSIC_GHOST_BASE;
+
+    const applyTurboStrength = (pct) => {
+        const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+        turboStrength = clamped;
+        try { localStorage.setItem(TURBO_STRENGTH_KEY, String(clamped)); } catch (_) {}
+        pacman.speed = getPacSpeed();
+        const base = getGhostBaseSpeed();
         ghosts.forEach(g => {
             g.speed = Math.min(base + 0.45, base + (level - 1) * 0.06);
         });
+    };
+
+    const turboSyncUi = bindStrengthControl({
+        sliders: [document.getElementById('pac-turbo-slider'), document.getElementById('pac-ov-turbo-slider')],
+        vals: [document.getElementById('pac-val-turbo'), document.getElementById('pac-ov-val-turbo')],
+        button: btnTurbo,
+        icon: '⚡',
+        presetAttr: 'data-turbo-preset',
+        getVal: () => turboStrength,
+        onApply: (v) => applyTurboStrength(v),
+    });
+    window.__cyclePacTurbo = () => {
+        const next = turboStrength === 0 ? 50 : (turboStrength < 100 ? 100 : 0);
+        applyTurboStrength(next);
+        turboSyncUi();
+    };
+    if (btnTurbo) btnTurbo.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (turboPop) {
+            closeMixerPop(turboPop);
+            turboPop.classList.toggle('visible');
+        } else {
+            window.__cyclePacTurbo();
+        }
     });
     if (pauseSearchForm) {
         pauseSearchForm.addEventListener('click', (e) => e.stopPropagation());
