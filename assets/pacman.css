@@ -707,3 +707,56 @@ body.arcade-only.dpad-hidden .arcade-joystick {
         font-size: 10.5px;
     }
 }
+
+/* Space Invaders: right side becomes a dedicated shoot/fire button */
+.arcade-fire-btn { display: none; }
+
+body.arcade-only.arcade-game-invaders .arcade-joystick-right { display: none !important; }
+
+body.arcade-only.arcade-game-invaders .arcade-fire-btn {
+    position: fixed;
+    right: calc(var(--pac-safe-x, 0px) + var(--pac-joy-gap, 10px));
+    bottom: calc(max(14px, var(--pac-safe-bottom, 0px) + 12px));
+    width: var(--pac-joy-size, 102px);
+    height: var(--pac-joy-size, 102px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    z-index: 15;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    font-family: inherit;
+}
+
+body.arcade-only.arcade-game-invaders .arcade-fire-btn .arcade-fire-base {
+    width: 78%;
+    height: 78%;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, rgba(15, 23, 42, 0.72) 0%, rgba(6, 10, 22, 0.86) 72%, rgba(30, 58, 138, 0.28) 100%);
+    border: 1.5px solid rgba(56, 189, 248, 0.34);
+    box-shadow: inset 0 0 18px rgba(37, 99, 235, 0.22), 0 8px 24px rgba(0, 0, 0, 0.5);
+    transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.08s ease;
+}
+
+.arcade-fire-btn .arcade-fire-icon { font-size: 26px; line-height: 1; }
+.arcade-fire-btn .arcade-fire-label { font-size: 9px; font-weight: 700; letter-spacing: 0.12em; color: rgba(148, 163, 184, 0.75); }
+
+body.arcade-only.arcade-game-invaders .arcade-fire-btn.is-active .arcade-fire-base {
+    border-color: rgba(255, 215, 0, 0.65);
+    box-shadow: inset 0 0 22px rgba(255, 215, 0, 0.2), 0 0 22px rgba(56, 189, 248, 0.28);
+    transform: scale(0.94);
+}
+body.arcade-only.arcade-game-invaders .arcade-fire-btn.is-active .arcade-fire-label { color: #ffd700; }
+
+body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }

@@ -1207,6 +1207,11 @@
             <div class="joy-knob"></div>
         </div>
     </div>
+    <!-- Space Invaders: right side becomes a dedicated shoot/fire button -->
+    <button class="arcade-fire-btn" id="arcade-fire-btn" type="button" aria-label="Shoot / Fire" title="Shoot / Fire">
+        <span class="arcade-fire-base" aria-hidden="true"><span class="arcade-fire-icon">🎯</span></span>
+        <span class="arcade-fire-label">FIRE</span>
+    </button>
 
     <!-- Customize Your Pac Modal -->
     <div class="pac-modal-backdrop" id="pac-modal-backdrop">
@@ -1994,6 +1999,9 @@
     };
 
     function syncArcadeGameUI(game) {
+        // Space Invaders keeps the left joystick and swaps the right joystick
+        // for a dedicated shoot/fire button.
+        document.body.classList.toggle('arcade-game-invaders', game === 'invaders');
         const pacCanvas = document.getElementById('pacman-canvas');
         const invCanvas = document.getElementById('invaders-canvas');
         if (pacCanvas) pacCanvas.style.display = game === 'pacman' ? 'block' : 'none';
@@ -2577,6 +2585,28 @@
             inp.blur();
         });
     }
+</script>
+<script>
+    // Space Invaders touch: right side fire button emits a Space (shoot) key.
+    (function () {
+        const fireBtn = document.getElementById('arcade-fire-btn');
+        if (!fireBtn) return;
+        function pacFire(on) {
+            try {
+                window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+            } catch (_) {}
+        }
+        fireBtn.addEventListener('pointerdown', (e) => {
+            e.preventDefault(); e.stopPropagation();
+            if (fireBtn.setPointerCapture) { try { fireBtn.setPointerCapture(e.pointerId); } catch (_) {} }
+            fireBtn.classList.add('is-active');
+            pacFire(true);
+        });
+        const end = () => { fireBtn.classList.remove('is-active'); pacFire(false); };
+        fireBtn.addEventListener('pointerup', end);
+        fireBtn.addEventListener('pointercancel', end);
+        fireBtn.addEventListener('pointerleave', end);
+    })();
 </script>
 <script>/*PACMAN_JS*/</script>
 <script>/*INVADERS_JS*/</script>
