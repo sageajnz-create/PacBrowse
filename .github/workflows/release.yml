@@ -73,8 +73,22 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Configure Android Release Signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pacbrowse-release.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/pacbrowse-release.jks" >> "$GITHUB_ENV"
+          fi
+
       - name: Run Android Unit Tests & Build Release APK
         working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD_UNUSED: ""
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle testDebugUnitTest assembleRelease --no-daemon
 
       - name: Stage & Verify Android APK
@@ -85,6 +99,9 @@ jobs:
           unzip -l dist/PacBrowse-android.apk | grep -q "assets/pacman.js"
           unzip -l dist/PacBrowse-android.apk | grep -q "assets/sfx/eat_dot_0.wav"
           unzip -l dist/PacBrowse-android.apk | grep -q "assets/sfx/start.wav"
+          if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+            "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | tail -n 1)/apksigner" verify --print-certs dist/PacBrowse-android.apk | grep -q "CN=PacBrowse"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

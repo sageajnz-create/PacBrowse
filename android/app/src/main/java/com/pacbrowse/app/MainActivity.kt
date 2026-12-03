@@ -10,12 +10,14 @@ import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -63,6 +65,7 @@ import java.net.URL
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
 
@@ -86,6 +89,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var chromeBar: View
     private lateinit var webViewContainer: FrameLayout
     private lateinit var btnArcadeBrowseToggle: TextView
+    private lateinit var omniboxPill: View
     private lateinit var omniboxInput: EditText
     private lateinit var omniboxLock: TextView
     private lateinit var btnBookmark: TextView
@@ -121,9 +125,23 @@ class MainActivity : AppCompatActivity() {
     private var downloadsSheetDialog: BottomSheetDialog? = null
     private var downloadsListLayout: LinearLayout? = null
     private var downloadsEmptyView: View? = null
+    private var pendingUpdateApk: File? = null
+    private var currentMutedColor: Int = Color.parseColor("#94A3B8")
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bgExecutor = Executors.newSingleThreadExecutor()
+
+    private val installPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val apk = pendingUpdateApk ?: return@registerForActivityResult
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+            pendingUpdateApk = null
+            launchApkInstaller(apk)
+        } else {
+            toast("Enable 'Allow from this source' to install updates automatically")
+        }
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -231,6 +249,8 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         ViewCompat.requestApplyInsets(rootLayout)
+        updateThemeUi()
+        pushThemeToPages()
         if (!data.settings.workMode) {
             applyFullscreenSystemBars(fullscreen = true)
         }
@@ -281,6 +301,7 @@ class MainActivity : AppCompatActivity() {
         chromeBar = findViewById(R.id.chrome_bar)
         webViewContainer = findViewById(R.id.webview_container)
         btnArcadeBrowseToggle = findViewById(R.id.btn_arcade_browse_toggle)
+        omniboxPill = findViewById(R.id.omnibox_pill)
         omniboxInput = findViewById(R.id.omnibox_input)
         omniboxLock = findViewById(R.id.omnibox_lock)
         btnBookmark = findViewById(R.id.btn_bookmark)
@@ -791,7 +812,7 @@ class MainActivity : AppCompatActivity() {
         val marked = data.isBookmarked(url)
         btnBookmark.text = if (marked) "★" else "☆"
         btnBookmark.setTextColor(
-            Color.parseColor(if (marked) "#FFD700" else "#94A3B8")
+            if (marked) Color.parseColor("#FFD700") else currentMutedColor
         )
     }
 
@@ -809,29 +830,248 @@ class MainActivity : AppCompatActivity() {
         btnTabs.text = tabs.size.toString()
     }
 
+    private data class AndroidThemePalette(
+        val isLight: Boolean,
+        val pageBg: Int,
+        val barBg: Int,
+        val surfaceBg: Int,
+        val pillBg: Int,
+        val btnBg: Int,
+        val border: Int,
+        val text: Int,
+        val muted: Int,
+        val accent: Int,
+        val arcadePillBg: Int
+    )
+
+    private fun canonicalThemeName(raw: String): String = when (raw) {
+        "matrix" -> "emerald"
+        "amber" -> "crimson"
+        "frost" -> "midnight"
+        "cyber", "emerald", "crimson", "midnight", "arcade" -> raw
+        else -> "arcade"
+    }
+
+    private fun isLightModeActive(): Boolean = when (data.settings.themeMode) {
+        "light" -> true
+        "system" -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO
+        else -> false
+    }
+
+    private fun resolveThemePalette(): AndroidThemePalette {
+        val light = isLightModeActive()
+        val theme = canonicalThemeName(data.settings.themeAccent)
+        return if (!light) {
+            when (theme) {
+                "cyber" -> AndroidThemePalette(
+                    isLight = false,
+                    pageBg = Color.parseColor("#080414"),
+                    barBg = Color.parseColor("#100926"),
+                    surfaceBg = Color.parseColor("#160D33"),
+                    pillBg = Color.parseColor("#0B061C"),
+                    btnBg = Color.parseColor("#1B1040"),
+                    border = Color.parseColor("#55F472B6"),
+                    text = Color.parseColor("#F1F5F9"),
+                    muted = Color.parseColor("#A5B4FC"),
+                    accent = Color.parseColor("#F472B6"),
+                    arcadePillBg = Color.parseColor("#BA100926")
+                )
+                "emerald" -> AndroidThemePalette(
+                    isLight = false,
+                    pageBg = Color.parseColor("#030B07"),
+                    barBg = Color.parseColor("#071710"),
+                    surfaceBg = Color.parseColor("#0B2117"),
+                    pillBg = Color.parseColor("#05120C"),
+                    btnBg = Color.parseColor("#0E291D"),
+                    border = Color.parseColor("#5534D399"),
+                    text = Color.parseColor("#ECFDF5"),
+                    muted = Color.parseColor("#6EE7B7"),
+                    accent = Color.parseColor("#34D399"),
+                    arcadePillBg = Color.parseColor("#BA071710")
+                )
+                "crimson" -> AndroidThemePalette(
+                    isLight = false,
+                    pageBg = Color.parseColor("#100508"),
+                    barBg = Color.parseColor("#1B0910"),
+                    surfaceBg = Color.parseColor("#240D15"),
+                    pillBg = Color.parseColor("#12060A"),
+                    btnBg = Color.parseColor("#2D101B"),
+                    border = Color.parseColor("#55FB7185"),
+                    text = Color.parseColor("#FFF1F2"),
+                    muted = Color.parseColor("#FDA4AF"),
+                    accent = Color.parseColor("#FB7185"),
+                    arcadePillBg = Color.parseColor("#BA1B0910")
+                )
+                "midnight" -> AndroidThemePalette(
+                    isLight = false,
+                    pageBg = Color.parseColor("#09090B"),
+                    barBg = Color.parseColor("#111115"),
+                    surfaceBg = Color.parseColor("#18181D"),
+                    pillBg = Color.parseColor("#0C0C10"),
+                    btnBg = Color.parseColor("#202028"),
+                    border = Color.parseColor("#5538BDF8"),
+                    text = Color.parseColor("#F8FAFC"),
+                    muted = Color.parseColor("#94A3B8"),
+                    accent = Color.parseColor("#38BDF8"),
+                    arcadePillBg = Color.parseColor("#BA111115")
+                )
+                else -> AndroidThemePalette(
+                    isLight = false,
+                    pageBg = Color.parseColor("#080A14"),
+                    barBg = Color.parseColor("#090E1C"),
+                    surfaceBg = Color.parseColor("#0D1426"),
+                    pillBg = Color.parseColor("#070B16"),
+                    btnBg = Color.parseColor("#141930"),
+                    border = Color.parseColor("#4D60A5FA"),
+                    text = Color.parseColor("#F1F5F9"),
+                    muted = Color.parseColor("#94A3B8"),
+                    accent = Color.parseColor("#FFD700"),
+                    arcadePillBg = Color.parseColor("#BA0B1224")
+                )
+            }
+        } else {
+            when (theme) {
+                "cyber" -> AndroidThemePalette(
+                    isLight = true,
+                    pageBg = Color.parseColor("#FAF5FF"),
+                    barBg = Color.parseColor("#F3E8FF"),
+                    surfaceBg = Color.parseColor("#F5D0FE"),
+                    pillBg = Color.parseColor("#FFFFFF"),
+                    btnBg = Color.parseColor("#FFFFFF"),
+                    border = Color.parseColor("#55DB2777"),
+                    text = Color.parseColor("#0F172A"),
+                    muted = Color.parseColor("#475569"),
+                    accent = Color.parseColor("#DB2777"),
+                    arcadePillBg = Color.parseColor("#BA100926")
+                )
+                "emerald" -> AndroidThemePalette(
+                    isLight = true,
+                    pageBg = Color.parseColor("#ECFDF5"),
+                    barBg = Color.parseColor("#D1FAE5"),
+                    surfaceBg = Color.parseColor("#E6F9F0"),
+                    pillBg = Color.parseColor("#FFFFFF"),
+                    btnBg = Color.parseColor("#FFFFFF"),
+                    border = Color.parseColor("#55059669"),
+                    text = Color.parseColor("#0F172A"),
+                    muted = Color.parseColor("#475569"),
+                    accent = Color.parseColor("#059669"),
+                    arcadePillBg = Color.parseColor("#BA071710")
+                )
+                "crimson" -> AndroidThemePalette(
+                    isLight = true,
+                    pageBg = Color.parseColor("#FFF1F2"),
+                    barBg = Color.parseColor("#FFE4E6"),
+                    surfaceBg = Color.parseColor("#FFEBF0"),
+                    pillBg = Color.parseColor("#FFFFFF"),
+                    btnBg = Color.parseColor("#FFFFFF"),
+                    border = Color.parseColor("#55E11D48"),
+                    text = Color.parseColor("#0F172A"),
+                    muted = Color.parseColor("#475569"),
+                    accent = Color.parseColor("#E11D48"),
+                    arcadePillBg = Color.parseColor("#BA1B0910")
+                )
+                "midnight" -> AndroidThemePalette(
+                    isLight = true,
+                    pageBg = Color.parseColor("#F0F9FF"),
+                    barBg = Color.parseColor("#E0F2FE"),
+                    surfaceBg = Color.parseColor("#EBF6FE"),
+                    pillBg = Color.parseColor("#FFFFFF"),
+                    btnBg = Color.parseColor("#FFFFFF"),
+                    border = Color.parseColor("#550284C7"),
+                    text = Color.parseColor("#0F172A"),
+                    muted = Color.parseColor("#475569"),
+                    accent = Color.parseColor("#0284C7"),
+                    arcadePillBg = Color.parseColor("#BA111115")
+                )
+                else -> AndroidThemePalette(
+                    isLight = true,
+                    pageBg = Color.parseColor("#FEFCE8"),
+                    barBg = Color.parseColor("#FEF3C7"),
+                    surfaceBg = Color.parseColor("#FEF9C3"),
+                    pillBg = Color.parseColor("#FFFFFF"),
+                    btnBg = Color.parseColor("#FFFFFF"),
+                    border = Color.parseColor("#55D97706"),
+                    text = Color.parseColor("#0F172A"),
+                    muted = Color.parseColor("#475569"),
+                    accent = Color.parseColor("#D97706"),
+                    arcadePillBg = Color.parseColor("#BA0B1224")
+                )
+            }
+        }
+    }
+
+    private fun makeRoundedBox(fillColor: Int, strokeColor: Int, radiusDp: Float): GradientDrawable {
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(fillColor)
+            setStroke((1f * density).toInt().coerceAtLeast(1), strokeColor)
+            cornerRadius = radiusDp * density
+        }
+    }
+
     private fun cycleTheme() {
-        val order = listOf("arcade", "cyber", "matrix", "amber", "frost")
-        val idx = order.indexOf(data.settings.themeAccent)
+        val order = listOf("arcade", "cyber", "emerald", "crimson", "midnight")
+        val cur = canonicalThemeName(data.settings.themeAccent)
+        val idx = order.indexOf(cur)
         val next = order[(idx + 1) % order.size]
         data.settings.themeAccent = next
         saveData()
         updateThemeUi()
         pushThemeToPages()
-        val label = next.replaceFirstChar { it.uppercase() }
+        val label = when (next) {
+            "cyber" -> "Cyber Neon"
+            "emerald" -> "Retro Matrix"
+            "crimson" -> "Ghost Crimson"
+            "midnight" -> "Stealth Slate"
+            else -> "Classic Arcade"
+        }
         toast("Theme: $label")
     }
 
     private fun updateThemeUi() {
-        val accentHex = when (data.settings.themeAccent) {
-            "cyber" -> "#F472B6"
-            "matrix" -> "#34D399"
-            "amber" -> "#FB923C"
-            "frost" -> "#BAE6FD"
-            else -> "#38BDF8"
-        }
-        val color = Color.parseColor(accentHex)
-        pageProgress.progressTintList = ColorStateList.valueOf(color)
-        btnThemeCycle.setTextColor(color)
+        val pal = resolveThemePalette()
+        currentMutedColor = pal.muted
+
+        rootLayout.setBackgroundColor(pal.pageBg)
+        chromeBar.setBackgroundColor(pal.barBg)
+        findBar.setBackgroundColor(pal.surfaceBg)
+        webViewContainer.setBackgroundColor(pal.pageBg)
+
+        omniboxPill.background = makeRoundedBox(pal.pillBg, pal.border, 19f)
+        omniboxInput.setTextColor(pal.text)
+        omniboxInput.setHintTextColor(pal.muted)
+
+        btnThemeCycle.background = makeRoundedBox(pal.btnBg, pal.border, 10f)
+        btnModeToggle.background = makeRoundedBox(pal.btnBg, pal.border, 10f)
+        btnDownloadsWrap.background = makeRoundedBox(pal.btnBg, pal.border, 10f)
+        btnTabs.background = makeRoundedBox(pal.btnBg, pal.border, 10f)
+        btnTabs.setTextColor(pal.text)
+        btnMenu.setTextColor(pal.text)
+        findViewById<TextView>(R.id.btn_downloads_icon)?.setTextColor(pal.text)
+
+        findInput.setTextColor(pal.text)
+        findInput.setHintTextColor(pal.muted)
+        findCount.setTextColor(pal.muted)
+        (findPrev as? TextView)?.setTextColor(pal.text)
+        (findNext as? TextView)?.setTextColor(pal.text)
+
+        pageProgress.progressTintList = ColorStateList.valueOf(pal.accent)
+        pageProgress.progressBackgroundTintList = ColorStateList.valueOf(pal.barBg)
+        btnThemeCycle.setTextColor(pal.accent)
+
+        val borderStroke = if (pal.isLight) Color.parseColor("#5538BDF8") else pal.border
+        btnArcadeBrowseToggle.background = makeRoundedBox(pal.arcadePillBg, borderStroke, 999f)
+
+        currentTab()?.let { updateBookmarkStar(it.url) } ?: updateBookmarkStar("")
+
+        @Suppress("DEPRECATION")
+        window.statusBarColor = pal.barBg
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = pal.pageBg
+        val insetsController = WindowInsetsControllerCompat(window, window.decorView)
+        insetsController.isAppearanceLightStatusBars = pal.isLight
+        insetsController.isAppearanceLightNavigationBars = pal.isLight
     }
 
     private fun toggleWorkArcadeMode() {
@@ -1349,14 +1589,14 @@ class MainActivity : AppCompatActivity() {
                 val json = JSONObject(body)
                 val tag = json.optString("tag_name", "")
                 val htmlUrl = json.optString("html_url", "https://github.com/sageajnz-create/PacBrowse/releases")
-                var apkUrl = htmlUrl
+                var directApkUrl: String? = null
                 val assetsArr = json.optJSONArray("assets")
                 if (assetsArr != null) {
                     for (i in 0 until assetsArr.length()) {
                         val asset = assetsArr.optJSONObject(i) ?: continue
                         if (asset.optString("name") == "PacBrowse-android.apk") {
                             val dl = asset.optString("browser_download_url")
-                            if (dl.isNotBlank()) apkUrl = dl
+                            if (dl.isNotBlank()) directApkUrl = dl
                             break
                         }
                     }
@@ -1366,14 +1606,25 @@ class MainActivity : AppCompatActivity() {
 
                 mainHandler.post {
                     if (latest.isNotBlank() && isNewerVersion(latest, current)) {
-                        AlertDialog.Builder(this)
-                            .setTitle("Update Available ($tag)")
-                            .setMessage("You are running v$current. PacBrowse $tag is available on GitHub.")
-                            .setPositiveButton("Download") { _, _ ->
-                                navigateCurrentTab(apkUrl)
-                            }
-                            .setNegativeButton("Later", null)
-                            .show()
+                        if (directApkUrl != null) {
+                            AlertDialog.Builder(this)
+                                .setTitle("Update Available ($tag)")
+                                .setMessage("You are running v$current. PacBrowse $tag is ready to download and install automatically.")
+                                .setPositiveButton("Update Now") { _, _ ->
+                                    downloadAndInstallUpdate(directApkUrl, tag)
+                                }
+                                .setNegativeButton("Later", null)
+                                .show()
+                        } else {
+                            AlertDialog.Builder(this)
+                                .setTitle("Update Available ($tag)")
+                                .setMessage("You are running v$current. PacBrowse $tag is available on GitHub.")
+                                .setPositiveButton("Open Release") { _, _ ->
+                                    navigateCurrentTab(htmlUrl)
+                                }
+                                .setNegativeButton("Later", null)
+                                .show()
+                        }
                     } else {
                         toast("PacBrowse v$current is up to date!")
                     }
@@ -1381,6 +1632,167 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 mainHandler.post { toast("Update check failed: ${e.message}") }
             }
+        }
+    }
+
+    private fun openRedirectingConnection(startUrl: String): HttpURLConnection {
+        var currentUrl = startUrl
+        repeat(6) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 15000
+                readTimeout = 30000
+                setRequestProperty("User-Agent", "PacBrowse-Android/${BuildConfig.VERSION_NAME}")
+            }
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) throw IllegalStateException("Redirect missing Location")
+                currentUrl = URL(URL(currentUrl), loc).toString()
+            } else {
+                if (code !in 200..299) {
+                    conn.disconnect()
+                    throw IllegalStateException("HTTP $code downloading update")
+                }
+                return conn
+            }
+        }
+        throw IllegalStateException("Too many redirects downloading update")
+    }
+
+    private fun downloadAndInstallUpdate(apkUrl: String, tag: String) {
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val pad = (20 * density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad / 2)
+        }
+        val statusText = TextView(this).apply {
+            text = "Downloading PacBrowse $tag…"
+            textSize = 14f
+        }
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            max = 100
+            setPadding(0, (12 * density).toInt(), 0, 0)
+        }
+        box.addView(statusText)
+        box.addView(bar)
+
+        val cancelled = AtomicBoolean(false)
+        val progressDialog = AlertDialog.Builder(this)
+            .setTitle("Updating PacBrowse")
+            .setView(box)
+            .setCancelable(false)
+            .setNegativeButton("Cancel") { d, _ ->
+                cancelled.set(true)
+                d.dismiss()
+            }
+            .show()
+
+        bgExecutor.execute {
+            val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
+            updatesDir.listFiles()?.forEach { old -> old.delete() }
+            val safeTag = tag.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val tmpFile = File(updatesDir, "PacBrowse-$safeTag.apk.tmp")
+            val destFile = File(updatesDir, "PacBrowse-$safeTag.apk")
+            try {
+                val conn = openRedirectingConnection(apkUrl)
+                val total = conn.contentLengthLong
+                var downloaded = 0L
+                var lastUiBytes = 0L
+
+                conn.inputStream.use { input ->
+                    tmpFile.outputStream().use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        while (!cancelled.get()) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            output.write(buf, 0, read)
+                            downloaded += read
+                            if (downloaded - lastUiBytes >= 131072L) {
+                                lastUiBytes = downloaded
+                                val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else -1
+                                val mbDone = String.format("%.1f", downloaded / (1024.0 * 1024.0))
+                                mainHandler.post {
+                                    if (!cancelled.get()) {
+                                        if (pct >= 0) {
+                                            val mbTot = String.format("%.1f", total / (1024.0 * 1024.0))
+                                            bar.isIndeterminate = false
+                                            bar.progress = pct
+                                            statusText.text = "Downloading PacBrowse $tag… $pct% ($mbDone / $mbTot MB)"
+                                        } else {
+                                            statusText.text = "Downloading PacBrowse $tag… $mbDone MB"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                conn.disconnect()
+
+                if (cancelled.get()) {
+                    tmpFile.delete()
+                    return@execute
+                }
+                if (tmpFile.length() < 1024L) {
+                    tmpFile.delete()
+                    throw IllegalStateException("Downloaded APK is empty")
+                }
+                if (destFile.exists()) destFile.delete()
+                if (!tmpFile.renameTo(destFile)) {
+                    throw IllegalStateException("Could not finalize update file")
+                }
+                mainHandler.post {
+                    if (progressDialog.isShowing) progressDialog.dismiss()
+                    promptInstallApk(destFile)
+                }
+            } catch (e: Exception) {
+                tmpFile.delete()
+                mainHandler.post {
+                    if (progressDialog.isShowing) progressDialog.dismiss()
+                    if (!cancelled.get()) {
+                        toast("Update download failed: ${e.message}")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun promptInstallApk(apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingUpdateApk = apkFile
+            AlertDialog.Builder(this)
+                .setTitle("Allow App Installs")
+                .setMessage("To install updates automatically, allow PacBrowse to install unknown apps, then press Back.")
+                .setPositiveButton("Open Settings") { _, _ ->
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                    installPermissionLauncher.launch(intent)
+                }
+                .setNegativeButton("Cancel") { _, _ ->
+                    pendingUpdateApk = null
+                }
+                .show()
+            return
+        }
+        launchApkInstaller(apkFile)
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            toast("Could not start installer: ${e.message}")
         }
     }
 
