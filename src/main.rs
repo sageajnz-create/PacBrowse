@@ -339,6 +339,29 @@ enum IpcMsg {
     LoadSfx { name: String },
 }
 
+fn set_tab_controller_focused(tab: &Tab, focused: bool) {
+    let js = format!(
+        "window.__pacCtrl && window.__pacCtrl.setHostFocused && window.__pacCtrl.setHostFocused({focused});"
+    );
+    let _ = tab.webview.evaluate_script(&js);
+}
+
+fn sync_controller_tab_states(tabs: &[Tab], active_tab_id: u64, window_focused: bool) {
+    for t in tabs {
+        set_tab_controller_focused(t, window_focused && t.id == active_tab_id);
+    }
+}
+
+fn refresh_controller_focus(
+    window: &Window,
+    tabs: &[Tab],
+    active_tab_id: u64,
+    ctrl_host_focused: &mut bool,
+) {
+    *ctrl_host_focused = platform::is_window_focused(window);
+    sync_controller_tab_states(tabs, active_tab_id, *ctrl_host_focused);
+}
+
 fn switch_relative_tab(
     window: &Window,
     chrome: &WebView,
@@ -364,6 +387,7 @@ fn switch_relative_tab(
         let ch = chrome_height(data, find_bar_open, dl_bar_open);
         layout_views(window, chrome, tabs, *active_tab_id, split_groups, ch, 0);
         sync_chrome_ui(chrome, tabs, *active_tab_id, split_groups, data);
+        sync_controller_tab_states(tabs, *active_tab_id, platform::is_window_focused(window));
         let _ = tabs[next_pos].webview.focus();
     }
 }
@@ -1206,6 +1230,7 @@ fn main() {
     let mut find_bar_open = false;
     let mut dl_bar_open = false;
     let mut dropdown_extra: u32 = 0;
+    let mut ctrl_host_focused = false;
     let ipc_port = window_ipc::start_listener(proxy.clone());
     publish_self_window(ipc_port, &tabs, active_tab_id);
 
@@ -1228,11 +1253,18 @@ fn main() {
                 *control_flow = ControlFlow::Exit;
             }
             Event::WindowEvent {
-                event: WindowEvent::Focused(true),
+                event: WindowEvent::Focused(focused_ev),
                 ..
             } => {
-                publish_self_window(ipc_port, &tabs, active_tab_id);
-                refresh_other_windows_async(&proxy);
+                if focused_ev {
+                    publish_self_window(ipc_port, &tabs, active_tab_id);
+                    refresh_other_windows_async(&proxy);
+                }
+                let now_focused = platform::is_window_focused(&window);
+                if now_focused != ctrl_host_focused {
+                    ctrl_host_focused = now_focused;
+                    sync_controller_tab_states(&tabs, active_tab_id, now_focused);
+                }
             }
             Event::WindowEvent {
                 event:
@@ -1249,31 +1281,55 @@ fn main() {
             }
             Event::UserEvent(ue) => match ue {
                 UserEvent::Gamepad(ev) => {
-                    let ev_json = serde_json::to_string(&ev).unwrap_or_default();
-                    let dispatch_to_chrome = dropdown_extra > 0
-                        || matches!(ev, gamepad::GamepadEvent::ConnectionChanged { .. });
-                    if dispatch_to_chrome && !ev_json.is_empty() {
-                        let js = format!("window.__pacChromeCtrl && window.__pacChromeCtrl.onEvent({ev_json});");
-                        let _ = chrome_webview.evaluate_script(&js);
-                    }
-                    if dropdown_extra == 0
-                        && let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
-                    {
-                        match ev {
-                            gamepad::GamepadEvent::Button { button, pressed, repeat } => {
-                                let btn_json = serde_json::to_string(&button).unwrap_or_else(|_| "\"\"".to_string());
+                    let focused = platform::is_window_focused(&window);
+                    if !focused {
+                        if ctrl_host_focused {
+                            ctrl_host_focused = false;
+                            sync_controller_tab_states(&tabs, active_tab_id, false);
+                        }
+                    } else {
+                        let just_focused = !ctrl_host_focused;
+                        if just_focused {
+                            ctrl_host_focused = true;
+                            sync_controller_tab_states(&tabs, active_tab_id, true);
+                        }
+                        let suppress_carryover = just_focused
+                            && matches!(
+                                ev,
+                                gamepad::GamepadEvent::Button { repeat: true, .. }
+                                    | gamepad::GamepadEvent::Button { pressed: false, .. }
+                            );
+                        if !suppress_carryover {
+                            let ev_json = serde_json::to_string(&ev).unwrap_or_default();
+                            let dispatch_to_chrome = dropdown_extra > 0
+                                || matches!(ev, gamepad::GamepadEvent::ConnectionChanged { .. });
+                            if dispatch_to_chrome && !ev_json.is_empty() {
                                 let js = format!(
-                                    "window.__pacCtrl && window.__pacCtrl.handleButton({btn_json}, {pressed}, {repeat});"
+                                    "window.__pacChromeCtrl && window.__pacChromeCtrl.onEvent({ev_json});"
                                 );
-                                let _ = t.webview.evaluate_script(&js);
+                                let _ = chrome_webview.evaluate_script(&js);
                             }
-                            gamepad::GamepadEvent::Analog { lx, ly, rx, ry, dt_ms } => {
-                                let js = format!(
-                                    "window.__pacCtrl && window.__pacCtrl.handleAnalog({lx}, {ly}, {rx}, {ry}, {dt_ms});"
-                                );
-                                let _ = t.webview.evaluate_script(&js);
+                            if dropdown_extra == 0
+                                && let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
+                            {
+                                match ev {
+                                    gamepad::GamepadEvent::Button { button, pressed, repeat } => {
+                                        let btn_json = serde_json::to_string(&button)
+                                            .unwrap_or_else(|_| "\"\"".to_string());
+                                        let js = format!(
+                                            "window.__pacCtrl && window.__pacCtrl.handleButton({btn_json}, {pressed}, {repeat});"
+                                        );
+                                        let _ = t.webview.evaluate_script(&js);
+                                    }
+                                    gamepad::GamepadEvent::Analog { lx, ly, rx, ry, dt_ms } => {
+                                        let js = format!(
+                                            "window.__pacCtrl && window.__pacCtrl.handleAnalog({lx}, {ly}, {rx}, {ry}, {dt_ms});"
+                                        );
+                                        let _ = t.webview.evaluate_script(&js);
+                                    }
+                                    gamepad::GamepadEvent::ConnectionChanged { .. } => {}
+                                }
                             }
-                            gamepad::GamepadEvent::ConnectionChanged { .. } => {}
                         }
                     }
                 }
@@ -1335,6 +1391,10 @@ fn main() {
                         }
                         t.url = url.clone();
                         title_for_hist = t.title.clone();
+                        set_tab_controller_focused(
+                            t,
+                            platform::is_window_focused(&window) && tab_id == active_tab_id,
+                        );
                     }
                     {
                         let mut g = data.write().unwrap();
@@ -1416,6 +1476,7 @@ fn main() {
                     publish_self_window(ipc_port, &tabs, active_tab_id);
                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                    refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                     if is_newtab {
                         let _ = chrome_webview.evaluate_script("window.focusOmnibox && window.focusOmnibox()");
                     }
@@ -1516,6 +1577,7 @@ fn main() {
                     window.set_visible(true);
                     window.set_focus();
                     publish_self_window(ipc_port, &tabs, active_tab_id);
+                    refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                 }
                 UserEvent::OtherWindows(list) => {
                     let list_json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
@@ -1632,6 +1694,7 @@ fn main() {
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                                refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                     let _ = t.webview.focus();
                                 }
@@ -1657,6 +1720,7 @@ fn main() {
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                                refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                     let _ = t.webview.focus();
                                 }
@@ -1680,6 +1744,7 @@ fn main() {
                                     let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                                    refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                                     if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                         let _ = t.webview.focus();
                                     }
@@ -1717,6 +1782,7 @@ fn main() {
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                                refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                             }
                         }
                         IpcMsg::UnsplitTab { id } => {
@@ -1813,6 +1879,7 @@ fn main() {
                                     let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                                    refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                                 } else {
                                     window_ipc::cleanup_self();
                                     window.set_visible(false);
@@ -2671,6 +2738,7 @@ fn main() {
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             window.set_visible(true);
+                            refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                             refresh_other_windows_async(&proxy);
                             std::thread::spawn(window_ipc::broadcast_refresh_windows);
                             let mut seen_hosts = std::collections::HashSet::new();

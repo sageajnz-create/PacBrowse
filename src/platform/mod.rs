@@ -89,6 +89,18 @@ pub fn bring_to_front(webview: &WebView) {
     }
 }
 
+pub fn is_window_focused(window: &tao::window::Window) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows::is_window_focused(window)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        window.is_visible() && window.is_focused()
+    }
+}
+
 pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState>>) {
     #[cfg(target_os = "linux")]
     linux::refresh_adblock(webview, shared);
