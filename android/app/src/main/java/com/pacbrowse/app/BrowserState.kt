@@ -199,7 +199,7 @@ data class Settings(
     var blockPopups: Boolean = true,
     var showBookmarksBar: Boolean = true,
     var searchEngine: String = "google",
-    var leaderboardEndpoint: String = "https://pacbrowse-leaderboard.pacbrowse.workers.dev",
+    var leaderboardEndpoint: String = DEFAULT_LEADERBOARD_ENDPOINT,
     var themeAccent: String = "arcade",
     var themeMode: String = "dark",
     var crtEnabled: Boolean = false,
@@ -220,6 +220,18 @@ data class Settings(
         .put("desktop_site", desktopSite)
 
     companion object {
+        const val DEFAULT_LEADERBOARD_ENDPOINT = "https://pacbrowse-leaderboard.pacbrowselb.workers.dev"
+        private const val LEGACY_BROKEN_LEADERBOARD_ENDPOINT = "https://pacbrowse-leaderboard.pacbrowse.workers.dev"
+
+        fun normalizeLeaderboardEndpoint(raw: String?): String {
+            val clean = raw?.trim()?.trimEnd('/').orEmpty()
+            return if (clean.isEmpty() || clean == LEGACY_BROKEN_LEADERBOARD_ENDPOINT) {
+                DEFAULT_LEADERBOARD_ENDPOINT
+            } else {
+                clean
+            }
+        }
+
         fun fromJson(obj: JSONObject?): Settings {
             if (obj == null) return Settings()
             return Settings(
@@ -228,9 +240,8 @@ data class Settings(
                 blockPopups = obj.optBoolean("block_popups", true),
                 showBookmarksBar = obj.optBoolean("show_bookmarks_bar", true),
                 searchEngine = obj.optString("search_engine", "google"),
-                leaderboardEndpoint = obj.optString(
-                    "leaderboard_endpoint",
-                    "https://pacbrowse-leaderboard.pacbrowse.workers.dev"
+                leaderboardEndpoint = normalizeLeaderboardEndpoint(
+                    obj.optString("leaderboard_endpoint", DEFAULT_LEADERBOARD_ENDPOINT)
                 ),
                 themeAccent = obj.optString("theme_accent", "arcade"),
                 themeMode = obj.optString("theme_mode", "dark"),

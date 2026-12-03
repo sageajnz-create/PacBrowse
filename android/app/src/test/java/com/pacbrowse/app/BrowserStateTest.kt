@@ -56,4 +56,24 @@ class BrowserStateTest {
         assertTrue(pacJson.contains("\"player_id\""))
         assertTrue(pacJson.contains("\"crown\""))
     }
+
+    @Test
+    fun migratesLegacyBrokenLeaderboardEndpoint() {
+        assertEquals(
+            Settings.DEFAULT_LEADERBOARD_ENDPOINT,
+            Settings().leaderboardEndpoint
+        )
+        val legacyJson = org.json.JSONObject()
+            .put("leaderboard_endpoint", "https://pacbrowse-leaderboard.pacbrowse.workers.dev")
+        assertEquals(
+            Settings.DEFAULT_LEADERBOARD_ENDPOINT,
+            Settings.fromJson(legacyJson).leaderboardEndpoint
+        )
+        val customJson = org.json.JSONObject()
+            .put("leaderboard_endpoint", "https://custom.example.workers.dev/")
+        assertEquals(
+            "https://custom.example.workers.dev",
+            Settings.fromJson(customJson).leaderboardEndpoint
+        )
+    }
 }
