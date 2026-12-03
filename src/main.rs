@@ -949,6 +949,14 @@ fn main() {
     let chrome_webview = chrome_host
         .build(chrome_builder)
         .expect("Failed to build chrome WebView");
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("PACBROWSE_DEBUG_CONSOLE").is_some() {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        use wry::WebViewExtUnix;
+        if let Some(s) = WebViewExt::settings(&chrome_webview.webview()) {
+            s.set_enable_write_console_messages_to_stdout(true);
+        }
+    }
 
     let mut next_tab_id: u64 = 1;
     let first_tab_id = next_tab_id;

@@ -27,6 +27,8 @@ static DL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
 thread_local! {
     static ACTIVE_DOWNLOADS: std::cell::RefCell<std::collections::HashMap<String, webkit2gtk::Download>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
+    static YT_PRUNE_SCRIPTS: std::cell::RefCell<std::collections::HashMap<usize, UserScript>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 fn is_whitelisted(page_url: &str, whitelisted: &std::collections::HashSet<String>) -> bool {
@@ -152,7 +154,13 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
         .unwrap_or((true, Default::default(), Vec::new()));
 
     ucm.remove_all_filters();
-    ucm.remove_all_scripts();
+    let ucm_ptr: *mut webkit2gtk_sys::WebKitUserContentManager = ucm.to_glib_none().0;
+    let ucm_key = ucm_ptr as usize;
+    YT_PRUNE_SCRIPTS.with(|map| {
+        if let Some(prev) = map.borrow_mut().remove(&ucm_key) {
+            ucm.remove_script(&prev);
+        }
+    });
     if !enabled {
         return;
     }
@@ -174,6 +182,9 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
         &block_refs,
     );
     ucm.add_script(&yt_script);
+    YT_PRUNE_SCRIPTS.with(|map| {
+        map.borrow_mut().insert(ucm_key, yt_script);
+    });
 
     let store_dir = dirs::cache_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
@@ -187,7 +198,6 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
     let Ok(c_id) = CString::new(filter_id_for(&wl, &rules)) else {
         return;
     };
-    let ucm_ptr: *mut webkit2gtk_sys::WebKitUserContentManager = ucm.to_glib_none().0;
 
     unsafe {
         let store = webkit2gtk_sys::webkit_user_content_filter_store_new(c_path.as_ptr());
@@ -898,13 +908,17 @@ pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {
         .unwrap_or(w);
     let rect = gtk::cairo::RectangleInt::new(0, 0, shape_w, h);
     let region = gtk::cairo::Region::create_rectangle(&rect);
-    wk.input_shape_combine_region(Some(&region));
+    if wk.has_window() {
+        wk.input_shape_combine_region(Some(&region));
+    }
     if let Some(gw) = wk.window() {
         gw.input_shape_combine_region(&region, 0, 0);
     }
     if let Some(parent) = wk.parent() {
         parent.set_size_request(-1, h);
-        parent.input_shape_combine_region(Some(&region));
+        if parent.has_window() {
+            parent.input_shape_combine_region(Some(&region));
+        }
         if let Some(gw) = parent.window() {
             gw.input_shape_combine_region(&region, 0, 0);
         }
