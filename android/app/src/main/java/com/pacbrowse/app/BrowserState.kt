@@ -114,6 +114,48 @@ data class PacManStats(
     }
 }
 
+data class GameStats(
+    var highScore: Long = 0L,
+    var gamesPlayed: Long = 0L,
+    var bestLevel: Int = 1,
+    val recentScores: MutableList<PacScoreEntry> = mutableListOf()
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("high_score", highScore)
+        .put("games_played", gamesPlayed)
+        .put("best_level", bestLevel)
+        .put("recent_scores", JSONArray().apply { recentScores.forEach { put(it.toJson()) } })
+        .put("leaderboard", JSONArray().apply {
+            recentScores.forEach { entry ->
+                put(
+                    JSONObject()
+                        .put("score", entry.score)
+                        .put("level", entry.level)
+                        .put("achieved_at", entry.date)
+                )
+            }
+        })
+
+    companion object {
+        fun fromJson(obj: JSONObject?): GameStats {
+            if (obj == null) return GameStats()
+            val scores = mutableListOf<PacScoreEntry>()
+            val arr = obj.optJSONArray("recent_scores")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { scores.add(PacScoreEntry.fromJson(it)) }
+                }
+            }
+            return GameStats(
+                highScore = obj.optLong("high_score", 0L),
+                gamesPlayed = obj.optLong("games_played", 0L),
+                bestLevel = obj.optInt("best_level", obj.optInt("highest_level", 1)),
+                recentScores = scores
+            )
+        }
+    }
+}
+
 data class Bookmark(
     val id: String,
     var title: String,
@@ -261,7 +303,8 @@ class BrowserData(
     val whitelist: MutableSet<String> = mutableSetOf(),
     val customRules: MutableList<String> = mutableListOf(),
     var totalAdsBlocked: Long = 0L,
-    val pacman: PacManStats = PacManStats()
+    val pacman: PacManStats = PacManStats(),
+    val invaders: GameStats = GameStats()
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("settings", settings.toJson())
@@ -272,8 +315,11 @@ class BrowserData(
         .put("custom_rules", JSONArray().apply { customRules.forEach { put(it) } })
         .put("total_ads_blocked", totalAdsBlocked)
         .put("pacman", pacman.toJson())
+        .put("invaders", invaders.toJson())
 
     fun toPacJson(): String = pacman.toJson().toString()
+
+    fun toInvadersJson(): String = invaders.toJson().toString()
 
     fun toThemeJson(arcadeOnly: Boolean = false): String = JSONObject()
         .put("theme_accent", settings.themeAccent)
@@ -291,6 +337,7 @@ class BrowserData(
         .put("format", "pacbrowse-save-v1")
         .put("exported_at", nowTimestamp())
         .put("pacman", pacman.toJson())
+        .put("invaders", invaders.toJson())
         .put("bookmarks", JSONArray().apply { bookmarks.forEach { put(it.toJson()) } })
         .put("settings", settings.toJson())
         .put("whitelist", JSONArray().apply { whitelist.forEach { put(it) } })
@@ -311,6 +358,14 @@ class BrowserData(
                 pacman.highestLevel = parsed.highestLevel
                 pacman.recentScores.clear()
                 pacman.recentScores.addAll(parsed.recentScores)
+            }
+            obj.optJSONObject("invaders")?.let { inv ->
+                val parsed = GameStats.fromJson(inv)
+                invaders.highScore = parsed.highScore
+                invaders.gamesPlayed = parsed.gamesPlayed
+                invaders.bestLevel = parsed.bestLevel
+                invaders.recentScores.clear()
+                invaders.recentScores.addAll(parsed.recentScores)
             }
             obj.optJSONObject("settings")?.let { s ->
                 val parsed = Settings.fromJson(s)
@@ -375,6 +430,26 @@ class BrowserData(
             )
             if (pacman.recentScores.size > 15) {
                 pacman.recentScores.subList(15, pacman.recentScores.size).clear()
+            }
+        }
+    }
+
+    fun recordInvadersScore(score: Long, level: Int) {
+        invaders.gamesPlayed += 1
+        if (score > invaders.highScore) invaders.highScore = score
+        if (level > invaders.bestLevel) invaders.bestLevel = level
+        if (score > 0) {
+            invaders.recentScores.add(
+                0,
+                PacScoreEntry(
+                    score = score,
+                    level = level,
+                    date = nowDateOnly(),
+                    username = pacman.username
+                )
+            )
+            if (invaders.recentScores.size > 15) {
+                invaders.recentScores.subList(15, invaders.recentScores.size).clear()
             }
         }
     }
@@ -453,6 +528,7 @@ class BrowserData(
                 }
                 val totalAdsBlocked = obj.optLong("total_ads_blocked", 0L)
                 val pacman = PacManStats.fromJson(obj.optJSONObject("pacman"))
+                val invaders = GameStats.fromJson(obj.optJSONObject("invaders"))
                 BrowserData(
                     settings = settings,
                     bookmarks = if (bookmarks.isEmpty()) defaultBookmarks() else bookmarks,
@@ -461,7 +537,8 @@ class BrowserData(
                     whitelist = whitelist,
                     customRules = customRules,
                     totalAdsBlocked = totalAdsBlocked,
-                    pacman = pacman
+                    pacman = pacman,
+                    invaders = invaders
                 )
             } catch (_: Exception) {
                 BrowserData()

@@ -154,6 +154,7 @@ object PageRenderer {
                 val arcadeOnly = page == "arcade"
                 val pacCss = readAsset("pacman.css")
                 val pacJs = readAsset("pacman.js")
+                val invadersJs = readAsset("invaders.js")
                 val bmsJson = JSONArray().apply {
                     data.bookmarks.forEach { put(it.toJson()) }
                 }.toString()
@@ -171,6 +172,8 @@ object PageRenderer {
                 readAsset("newtab.html")
                     .replace("/*PACMAN_CSS*/", pacCss)
                     .replace("/*PACMAN_JS*/", pacJs)
+                    .replace("/*INVADERS_JS*/", invadersJs)
+                    .replace("/*INVADERS_STATS_JSON*/{}", data.toInvadersJson())
                     .replace("/*ICON_DATA_URI*/", "/icon.png")
                     .replace("/*ARCADE_BG_DATA_URI*/", "/arcade-bg.jpg")
                     .replace("pacbrowse://icon.png", "/icon.png")

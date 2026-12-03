@@ -1540,6 +1540,10 @@ class MainActivity : AppCompatActivity() {
                     "window.__onProfileUpdated && window.__onProfileUpdated(${data.toPacJson()});",
                     null
                 )
+                view?.evaluateJavascript(
+                    "window.__onInvadersProfileUpdated && window.__onInvadersProfileUpdated(${data.toInvadersJson()});",
+                    null
+                )
                 view?.evaluateJavascript(controllerScript, null)
             }
 
@@ -2319,6 +2323,12 @@ class MainActivity : AppCompatActivity() {
         arcadeWebView?.evaluateJavascript(js, null)
     }
 
+    private fun pushInvadersToPages() {
+        val js = "window.__onInvadersProfileUpdated && window.__onInvadersProfileUpdated(${data.toInvadersJson()});"
+        tabs.forEach { if (PageRenderer.isInternalUrl(it.url)) it.webView.evaluateJavascript(js, null) }
+        arcadeWebView?.evaluateJavascript(js, null)
+    }
+
     private fun pushAdblockToPages() {
         val js = "window.__onAdblockUpdated && window.__onAdblockUpdated(${data.settings.adblockEnabled}, ${data.totalAdsBlocked});"
         tabs.forEach { if (PageRenderer.isInternalUrl(it.url)) it.webView.evaluateJavascript(js, null) }
@@ -2432,6 +2442,13 @@ class MainActivity : AppCompatActivity() {
                 data.recordPacScore(score, level)
                 saveData()
                 pushPacToPages()
+            }
+            "invaders_score" -> {
+                val score = obj.optLong("score", 0L)
+                val level = obj.optInt("level", 1)
+                data.recordInvadersScore(score, level)
+                saveData()
+                pushInvadersToPages()
             }
             "claim_username" -> {
                 val name = obj.optString("username").trim().take(20)
