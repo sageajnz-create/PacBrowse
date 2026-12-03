@@ -206,6 +206,10 @@
         height: 100%;
         z-index: 1;
         touch-action: none;
+        /* Keep the animated canvas on its own layer so the page background isn't repainted */
+        will-change: transform;
+        transform: translateZ(0);
+        contain: layout paint;
     }
     body.work-mode #work-bg-canvas {
         display: block;
@@ -451,6 +455,9 @@
         transform: translate(-50%, -50%);
         padding: 26px 28px;
         gap: 16px;
+        /* Live backdrop blur over the animated ASCII canvas is very expensive on low-end GPUs */
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
     }
     .work-clock-row {
         display: none;
@@ -525,6 +532,10 @@
     .search-wrap {
         position: relative;
         width: 100%;
+    }
+    body.work-mode .search-suggestions {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
     }
     .search-suggestions {
         position: absolute;
@@ -1252,15 +1263,29 @@
         return THEME_ALIASES[accent] || accent || 'arcade';
     }
 
-    // Lightweight Interactive Theme-Matched ASCII Canvas for Work Mode
+    // High-performance Interactive Theme-Matched ASCII Canvas for Work Mode
     const workCanvas = document.getElementById('work-bg-canvas');
-    const workCtx = workCanvas ? workCanvas.getContext('2d') : null;
+    const workCtx = workCanvas ? workCanvas.getContext('2d', { alpha: true, desynchronized: true }) : null;
     const workClockTime = document.getElementById('work-clock-time');
     const workClockMeta = document.getElementById('work-clock-meta');
     let workRafId = null;
     let workLastFrame = 0;
-    const workPointer = { x: -9999, y: -9999, active: false, vx: 0, vy: 0 };
+    let workCols = 0;
+    let workRows = 0;
+    const WORK_STEP = 48;
+    const WORK_FONT = '600 26px "Cascadia Mono", "Fira Code", Consolas, monospace';
+    const WORK_ALPHA_LEVELS = [0.12, 0.22, 0.32, 0.42, 0.52, 0.64, 0.76, 0.90];
+    const workPointer = { x: -9999, y: -9999, active: false, last: 0 };
     const workRipples = [];
+    let workGlyphCache = null;
+    let workGlyphKey = '';
+    let workGlowCache = null;
+    let workGlowKey = '';
+    let workColSin = new Float32Array(1);
+    let workColCos = new Float32Array(1);
+    let workColAux = new Float32Array(1);
+    let workRowSin = new Float32Array(1);
+    let workRowCos = new Float32Array(1);
 
     const WORK_THEMES = {
         arcade:   { chars: '·•◦◇✦○+*:', c1: '#ffd700', c2: '#38bdf8', light1: '#b45309', light2: '#0284c7', mode: 'wave' },
@@ -1271,16 +1296,71 @@
     };
 
     let rainDrops = [];
+
+    function buildWorkGlyphs(chars, col1, col2) {
+        const key = chars + '|' + col1 + '|' + col2;
+        if (workGlyphKey === key && workGlyphCache) return workGlyphCache;
+        const size = WORK_STEP;
+        const make = (color) => WORK_ALPHA_LEVELS.map((alpha) => {
+            const c = document.createElement('canvas');
+            c.width = size * chars.length;
+            c.height = size;
+            const g = c.getContext('2d');
+            g.globalAlpha = alpha;
+            g.font = WORK_FONT;
+            g.textAlign = 'center';
+            g.textBaseline = 'middle';
+            g.fillStyle = color;
+            for (let i = 0; i < chars.length; i++) g.fillText(chars[i], i * size + size / 2, size / 2);
+            return c;
+        });
+        workGlyphCache = { col1: make(col1), col2: make(col2) };
+        workGlyphKey = key;
+        return workGlyphCache;
+    }
+
+    function buildWorkGlow(isLight) {
+        const key = isLight ? 'light' : 'dark';
+        if (workGlowKey === key && workGlowCache) return workGlowCache;
+        const size = 320;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const g = c.getContext('2d');
+        const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+        grad.addColorStop(0, isLight ? 'rgba(56,189,248,0.10)' : 'rgba(56,189,248,0.12)');
+        grad.addColorStop(1, 'transparent');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, size, size);
+        workGlowCache = c;
+        workGlowKey = key;
+        return c;
+    }
+
     function resizeWorkCanvas() {
         if (!workCanvas) return;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const w = window.innerWidth;
         const h = window.innerHeight;
-        workCanvas.width = Math.floor(w * dpr);
-        workCanvas.height = Math.floor(h * dpr);
-        if (workCtx) workCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const cols = Math.ceil(w / 24) + 1;
-        rainDrops = Array.from({ length: cols }, (_, i) => ((i * 7) % 35) * 24);
+        workCanvas.width = w;
+        workCanvas.height = h;
+        if (workCtx) {
+            workCtx.setTransform(1, 0, 0, 1, 0, 0);
+            workCtx.font = WORK_FONT;
+            workCtx.textAlign = 'center';
+            workCtx.textBaseline = 'middle';
+        }
+        workCols = Math.ceil(w / WORK_STEP) + 1;
+        workRows = Math.ceil(h / WORK_STEP) + 1;
+        if (workColSin.length < workCols + 1) {
+            workColSin = new Float32Array(workCols + 1);
+            workColCos = new Float32Array(workCols + 1);
+            workColAux = new Float32Array(workCols + 1);
+        }
+        if (workRowSin.length < workRows + 1) {
+            workRowSin = new Float32Array(workRows + 1);
+            workRowCos = new Float32Array(workRows + 1);
+        }
+        rainDrops = Array.from({ length: workCols }, (_, i) => ((i * 7) % 35) * WORK_STEP);
     }
     window.addEventListener('resize', () => {
         if (window.__pacbrowseWorkMode) resizeWorkCanvas();
@@ -1289,15 +1369,14 @@
     function spawnWorkRipple(x, y) {
         if (!window.__pacbrowseWorkMode) return;
         workRipples.push({ x, y, r: 0, alpha: 1.0 });
-        if (workRipples.length > 6) workRipples.shift();
+        if (workRipples.length > 3) workRipples.shift();
     }
     window.addEventListener('pointermove', (e) => {
         if (!window.__pacbrowseWorkMode) return;
-        workPointer.vx = e.clientX - workPointer.x;
-        workPointer.vy = e.clientY - workPointer.y;
         workPointer.x = e.clientX;
         workPointer.y = e.clientY;
         workPointer.active = true;
+        workPointer.last = performance.now();
     }, { passive: true });
     window.addEventListener('pointerdown', (e) => {
         if (!window.__pacbrowseWorkMode) return;
@@ -1305,8 +1384,10 @@
         workPointer.x = e.clientX;
         workPointer.y = e.clientY;
         workPointer.active = true;
+        workPointer.last = performance.now();
         spawnWorkRipple(e.clientX, e.clientY);
     }, { passive: true });
+    window.addEventListener('pointerleave', () => { workPointer.active = false; }, { passive: true });
 
     function updateWorkClock() {
         if (!workClockTime) return;
@@ -1329,7 +1410,11 @@
             return;
         }
         workRafId = requestAnimationFrame(drawWorkFrame);
-        if (now - workLastFrame < 32) return; // ~30fps for ultra-low CPU
+
+        const pointerActive = workPointer.active && (now - workPointer.last < 1200);
+        const interactive = pointerActive || workRipples.length > 0;
+        const frameBudget = interactive ? 41 : 66; // 24fps interactive, 15fps idle
+        if (now - workLastFrame < frameBudget) return;
         workLastFrame = now;
 
         const w = window.innerWidth;
@@ -1339,101 +1424,125 @@
         const isLight = document.documentElement.getAttribute('data-mode') === 'light';
         const col1 = isLight ? cfg.light1 : cfg.c1;
         const col2 = isLight ? cfg.light2 : cfg.c2;
+        const glyphs = buildWorkGlyphs(cfg.chars, col1, col2);
+        const mode = cfg.mode;
 
         workCtx.clearRect(0, 0, w, h);
 
-        // Subtle pointer glow
-        if (workPointer.active) {
-            const grad = workCtx.createRadialGradient(workPointer.x, workPointer.y, 0, workPointer.x, workPointer.y, 170);
-            grad.addColorStop(0, isLight ? 'rgba(56,189,248,0.12)' : 'rgba(56,189,248,0.14)');
-            grad.addColorStop(1, 'transparent');
-            workCtx.fillStyle = grad;
-            workCtx.fillRect(0, 0, w, h);
+        if (pointerActive) {
+            const glow = buildWorkGlow(isLight);
+            workCtx.drawImage(glow, workPointer.x - 160, workPointer.y - 160);
         }
 
-        // Advance ripples
         for (let i = workRipples.length - 1; i >= 0; i--) {
-            workRipples[i].r += 11;
-            workRipples[i].alpha *= 0.94;
-            if (workRipples[i].alpha < 0.04 || workRipples[i].r > Math.max(w, h)) {
-                workRipples.splice(i, 1);
-            }
+            const rp = workRipples[i];
+            rp.r += 12;
+            rp.alpha *= 0.94;
+            if (rp.alpha < 0.05 || rp.r > Math.max(w, h)) workRipples.splice(i, 1);
         }
 
-        const step = 24;
-        const t = now * 0.0014;
-        workCtx.font = '600 13px "Cascadia Mono", "Fira Code", Consolas, monospace';
-        workCtx.textAlign = 'center';
-        workCtx.textBaseline = 'middle';
-
-        const cols = Math.ceil(w / step);
-        const rows = Math.ceil(h / step);
+        const step = WORK_STEP;
+        const t = now * 0.0012;
+        const cols = workCols;
+        const rows = workRows;
         const chars = cfg.chars;
+        const charLen = chars.length;
+        const px = workPointer.x;
+        const py = workPointer.y;
+        const pointerR2 = 150 * 150;
 
-        if (cfg.mode === 'rain') {
-            for (let c = 0; c < cols; c++) {
-                rainDrops[c] = ((rainDrops[c] || 0) + 5.5) % (h + 260);
+        if (mode === 'rain') {
+            for (let c = 0; c < cols; c++) rainDrops[c] = ((rainDrops[c] || 0) + 6) % (h + 260);
+        } else if (mode === 'wave') {
+            for (let c = 0; c <= cols; c++) {
+                const a = c * 0.24 + t * 1.6;
+                workColSin[c] = Math.sin(a);
+                workColCos[c] = Math.cos(a);
+                workColAux[c] = Math.sin(c * 0.3 + t * 1.8) * 3;
             }
+            for (let r = 0; r <= rows; r++) {
+                const b = r * 0.18;
+                workRowSin[r] = Math.sin(b);
+                workRowCos[r] = Math.cos(b);
+            }
+        } else if (mode === 'embers') {
+            for (let c = 0; c <= cols; c++) {
+                const a = c * 0.35 + t * 1.4;
+                workColSin[c] = Math.sin(a);
+                workColCos[c] = Math.cos(a);
+                workColAux[c] = -((t * 14 + c * 9) % 10);
+            }
+            for (let r = 0; r <= rows; r++) {
+                const b = Math.cos(r * 0.25 + t * 2.1);
+                workRowSin[r] = Math.sin(b);
+                workRowCos[r] = Math.cos(b);
+            }
+        } else if (mode === 'grid') {
+            for (let c = 0; c <= cols; c++) workColSin[c] = Math.sin(c * 0.28 + t);
+            for (let r = 0; r <= rows; r++) workRowCos[r] = Math.cos(r * 0.28 - t * 0.8);
         }
 
         for (let r = 0; r <= rows; r++) {
-            const baseY = r * step + 12;
+            const baseY = r * step + step * 0.5;
+            const rowNearPointer = pointerActive && Math.abs(baseY - py) < 150;
             for (let c = 0; c <= cols; c++) {
-                const baseX = c * step + 12;
+                const baseX = c * step + step * 0.5;
                 let wave = 0;
-                let dxOffset = 0;
                 let dyOffset = 0;
 
-                if (cfg.mode === 'rain') {
+                if (mode === 'rain') {
                     const head = rainDrops[c] || 0;
                     const distFromHead = head - baseY;
                     wave = (distFromHead >= 0 && distFromHead < 220) ? (1 - distFromHead / 220) : 0.08;
-                } else if (cfg.mode === 'embers') {
-                    wave = 0.5 + 0.5 * Math.sin(c * 0.35 + t * 1.4 + Math.cos(r * 0.25 + t * 2.1));
-                    dyOffset = -((t * 14 + c * 9) % 10);
-                } else if (cfg.mode === 'grid') {
-                    wave = 0.35 + 0.35 * Math.sin(c * 0.28 + t) * Math.cos(r * 0.28 - t * 0.8);
+                } else if (mode === 'embers') {
+                    wave = 0.5 + 0.5 * (workColSin[c] * workRowCos[r] + workColCos[c] * workRowSin[r]);
+                    dyOffset = workColAux[c];
+                } else if (mode === 'grid') {
+                    wave = 0.35 + 0.35 * workColSin[c] * workRowCos[r];
                 } else {
-                    wave = 0.5 + 0.5 * Math.sin(c * 0.24 + r * 0.18 + t * 1.6);
-                    dyOffset = Math.sin(c * 0.3 + t * 1.8) * 3;
+                    wave = 0.5 + 0.5 * (workColSin[c] * workRowCos[r] + workColCos[c] * workRowSin[r]);
+                    dyOffset = workColAux[c];
                 }
 
-                // Interactive pointer deflection + highlight
                 let boost = 0;
-                if (workPointer.active) {
-                    const dx = baseX - workPointer.x;
-                    const dy = baseY - workPointer.y;
-                    const dist = Math.hypot(dx, dy);
-                    if (dist < 150 && dist > 0.1) {
+                let dxOffset = 0;
+                if (rowNearPointer) {
+                    const dx = baseX - px;
+                    const dy = baseY - py;
+                    const d2 = dx * dx + dy * dy;
+                    if (d2 < pointerR2 && d2 > 0.01) {
+                        const dist = Math.sqrt(d2);
                         const f = 1 - dist / 150;
                         boost = f * 0.85;
-                        dxOffset += (dx / dist) * f * 10;
+                        dxOffset = (dx / dist) * f * 10;
                         dyOffset += (dy / dist) * f * 10;
                     }
                 }
 
-                // Expanding touch/click ripple waves
                 let rippleBoost = 0;
                 for (let k = 0; k < workRipples.length; k++) {
                     const rp = workRipples[k];
-                    const d = Math.hypot(baseX - rp.x, baseY - rp.y);
-                    const ring = Math.abs(d - rp.r);
+                    const dy = baseY - rp.y;
+                    if (Math.abs(dy) > rp.r + 38) continue;
+                    const dx = baseX - rp.x;
+                    const ring = Math.abs(Math.sqrt(dx * dx + dy * dy) - rp.r);
                     if (ring < 38) {
-                        rippleBoost = Math.max(rippleBoost, (1 - ring / 38) * rp.alpha);
+                        const rb = (1 - ring / 38) * rp.alpha;
+                        if (rb > rippleBoost) rippleBoost = rb;
                     }
                 }
 
-                const energy = Math.min(1, wave * 0.45 + boost + rippleBoost);
+                const energy = wave * 0.45 + boost + rippleBoost;
+                if (energy < 0.1) continue;
                 const alpha = isLight ? (0.14 + energy * 0.65) : (0.10 + energy * 0.78);
                 if (alpha < 0.12) continue;
 
-                const idx = Math.floor((wave * 3.5 + energy * (chars.length - 1) + (cfg.mode === 'rain' ? Math.floor(t * 4 + r) : 0))) % chars.length;
-                workCtx.globalAlpha = alpha;
-                workCtx.fillStyle = (boost > 0.25 || rippleBoost > 0.2 || (cfg.mode === 'rain' && wave > 0.82)) ? col2 : col1;
-                workCtx.fillText(chars[Math.abs(idx)], baseX + dxOffset, baseY + dyOffset);
+                const charIdx = Math.abs(Math.floor((wave * 3.5 + energy * (charLen - 1) + (mode === 'rain' ? Math.floor(t * 4 + r) : 0))) % charLen);
+                const level = Math.min(WORK_ALPHA_LEVELS.length - 1, Math.max(0, Math.floor(alpha * 8)));
+                const sheet = (boost > 0.25 || rippleBoost > 0.2 || (mode === 'rain' && wave > 0.82)) ? glyphs.col2 : glyphs.col1;
+                workCtx.drawImage(sheet[level], charIdx * step, 0, step, step, baseX + dxOffset - step / 2, baseY + dyOffset - step / 2, step, step);
             }
         }
-        workCtx.globalAlpha = 1;
     }
 
     function syncWorkMode(on) {
