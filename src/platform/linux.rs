@@ -515,6 +515,24 @@ pub fn install_tab_hooks(
         None
     });
 
+    // 5b. HTML5 Video Fullscreen -> hide browser chrome overlay so video truly fills the screen
+    let proxy_fs_enter = proxy.clone();
+    wk.connect_enter_fullscreen(move |_v| {
+        let _ = proxy_fs_enter.send_event(UserEvent::FullscreenChanged {
+            tab_id,
+            fullscreen: true,
+        });
+        false
+    });
+    let proxy_fs_leave = proxy.clone();
+    wk.connect_leave_fullscreen(move |_v| {
+        let _ = proxy_fs_leave.send_event(UserEvent::FullscreenChanged {
+            tab_id,
+            fullscreen: false,
+        });
+        false
+    });
+
     // 6. Download tracking (once per shared WebContext)
     if !DOWNLOAD_HOOKED.swap(true, Ordering::SeqCst)
         && let Some(ctx) = WebViewExt::context(&wk)
@@ -865,4 +883,19 @@ pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {
         }
     }
     wk.queue_resize();
+}
+
+pub fn set_chrome_overlay_visible(chrome: &WebView, visible: bool) {
+    let wk = chrome.webview();
+    if visible {
+        wk.show();
+        if let Some(parent) = wk.parent() {
+            parent.show();
+        }
+    } else {
+        wk.hide();
+        if let Some(parent) = wk.parent() {
+            parent.hide();
+        }
+    }
 }

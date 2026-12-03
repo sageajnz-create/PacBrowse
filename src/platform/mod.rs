@@ -110,6 +110,16 @@ pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {
     }
 }
 
+pub fn set_chrome_overlay_visible(chrome: &WebView, visible: bool) {
+    #[cfg(target_os = "linux")]
+    linux::set_chrome_overlay_visible(chrome, visible);
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = chrome.set_visible(visible);
+    }
+}
+
 pub fn update_split_divider(visible: bool, x: f64, y: f64, h: f64, win_w: f64) {
     #[cfg(target_os = "linux")]
     linux::update_split_divider(visible, x, y, h, win_w);

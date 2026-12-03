@@ -530,6 +530,8 @@ fn chrome_height(data: &BrowserData, find_open: bool, dl_bar_open: bool) -> u32 
     h
 }
 
+static FULLSCREEN_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn layout_views(
     window: &Window,
     chrome: &WebView,
@@ -540,15 +542,27 @@ fn layout_views(
     dropdown_extra: u32,
 ) {
     let (win_w, win_h) = platform::window_logical_size(window);
-    let ch = chrome_h as f64;
-    let chrome_total_h = ((chrome_h + dropdown_extra) as f64).min(win_h);
+    let is_fs = FULLSCREEN_ACTIVE.load(std::sync::atomic::Ordering::Relaxed);
+    let ch = if is_fs { 0.0 } else { chrome_h as f64 };
+    let chrome_total_h = if is_fs {
+        0.0
+    } else {
+        ((chrome_h + dropdown_extra) as f64).min(win_h)
+    };
     let content_h = (win_h - ch).max(100.0);
 
-    let _ = chrome.set_bounds(Rect {
-        position: LogicalPosition::new(0.0, 0.0).into(),
-        size: LogicalSize::new(win_w, chrome_total_h).into(),
-    });
-    platform::sync_chrome_overlay_size(chrome, win_w, chrome_total_h);
+    if is_fs {
+        let _ = chrome.set_visible(false);
+        platform::set_chrome_overlay_visible(chrome, false);
+    } else {
+        let _ = chrome.set_visible(true);
+        platform::set_chrome_overlay_visible(chrome, true);
+        let _ = chrome.set_bounds(Rect {
+            position: LogicalPosition::new(0.0, 0.0).into(),
+            size: LogicalSize::new(win_w, chrome_total_h).into(),
+        });
+        platform::sync_chrome_overlay_size(chrome, win_w, chrome_total_h);
+    }
 
     let active_split = split_groups
         .iter()
@@ -1025,6 +1039,14 @@ fn main() {
             }
             Event::UserEvent(ue) => match ue {
                 UserEvent::Relayout => {
+                    let ch = {
+                        let g = data.read().unwrap();
+                        chrome_height(&g, find_bar_open, dl_bar_open)
+                    };
+                    layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                }
+                UserEvent::FullscreenChanged { tab_id: _, fullscreen } => {
+                    FULLSCREEN_ACTIVE.store(fullscreen, std::sync::atomic::Ordering::Relaxed);
                     let ch = {
                         let g = data.read().unwrap();
                         chrome_height(&g, find_bar_open, dl_bar_open)

@@ -30,5 +30,6 @@ pub enum UserEvent {
     ResizeSplit { ratio: f64 },
     FocusWindow,
     Relayout,
+    FullscreenChanged { tab_id: u64, fullscreen: bool },
     OtherWindows(Vec<crate::window_ipc::WindowInfo>),
 }
