@@ -2399,8 +2399,22 @@
         if (cm) cm.classList.remove('visible');
         if (POPUP_DOWNLOADS) return; // already inside the popup
         if (POPUP_SETTINGS) return;
-        // opaque separate popup instead of transparent overlay expansion
-        sendIpc({ type: 'open_downloads_popup' });
+        if (currentPlatform === 'linux') {
+            // opaque separate popup instead of transparent overlay expansion on Linux/GTK
+            sendIpc({ type: 'open_downloads_popup' });
+            return;
+        }
+        const open = downloadsDrop.classList.toggle('visible');
+        if (open) {
+            dlUnseenCompleted = false;
+            downloadsBtn.classList.remove('dl-done-dot');
+            renderDownloadsUI();
+            positionDownloadsDropdown();
+            const h = Math.max(200, Math.min(480, downloadsDrop.offsetHeight + 36));
+            sendDropdown(h, downloadsDrop);
+        } else {
+            sendDropdown(0);
+        }
     });
     downloadsDrop.addEventListener('click', (e) => e.stopPropagation());
     document.getElementById('dl-drop-all').addEventListener('click', () => {
@@ -2528,7 +2542,12 @@
         closeOmniDropdown();
         closeDownloadsDropdown();
         if (POPUP_SETTINGS) return; // already inside the popup
-        sendIpc({ type: 'open_settings_popup' });
+        if (currentPlatform === 'linux') {
+            sendIpc({ type: 'open_settings_popup' });
+            return;
+        }
+        const open = settingsDrop.classList.toggle('visible');
+        sendDropdown(open ? 600 : 0, open ? settingsDrop : null);
     });
 
     settingsDrop.addEventListener('click', (e) => e.stopPropagation());

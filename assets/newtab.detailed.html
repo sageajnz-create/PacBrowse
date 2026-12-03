@@ -1087,6 +1087,11 @@
                 <span id="work-clock-meta"><span class="work-clock-full">Work Mode &bull; Touch background to ripple</span><span class="work-clock-short">Work Mode</span></span>
             </div>
 
+            <div class="arcade-game-tabs" id="arcade-game-tabs" role="tablist" aria-label="Arcade Game">
+                <button type="button" class="arcade-game-tab active" data-game="pacman" role="tab" aria-selected="true">🟡 Pac-Man</button>
+                <button type="button" class="arcade-game-tab" data-game="invaders" role="tab" aria-selected="false">🚀 Neon Invaders</button>
+            </div>
+
             <button class="play-prompt-btn" id="launch-pacman-btn" type="button">
                 <span>▶ Click Background or Press Arrow Keys to Play Pac-Man</span>
             </button>
@@ -1094,7 +1099,7 @@
             <div class="scoreboard-card" id="scoreboard-card">
                 <div class="scoreboard-head">
                     <div style="display:flex;align-items:center;gap:8px">
-                        <div class="scoreboard-title">🏆 Scoreboard</div>
+                        <div class="scoreboard-title" id="scoreboard-title">🏆 Pac-Man Scoreboard</div>
                         <span class="lb-meta" id="lb-scope-label" style="font-weight:600"></span>
                     </div>
                     <div class="scoreboard-summary" id="scoreboard-summary"></div>
@@ -1114,6 +1119,7 @@
         <div class="pacman-stage-wrap crt" id="pacman-stage" tabindex="0">
             <div class="pacman-canvas-frame" id="pacman-frame">
                 <canvas id="pacman-canvas"></canvas>
+                <canvas id="invaders-canvas" style="display:none"></canvas>
                 <div class="pacman-overlay hidden" id="pacman-overlay">
                     <div class="pac-ov-shell">
                         <div class="pac-ov-main">
@@ -1129,6 +1135,10 @@
                                 <button class="overlay-btn-secondary" id="pac-btn-exit" type="button">Exit Game</button>
                             </div>
                             <div class="pac-overlay-tag" id="pac-overlay-tag"></div>
+                            <div class="arcade-game-tabs ov-game-tabs" id="ov-arcade-game-tabs" role="tablist" aria-label="Switch Arcade Game">
+                                <button type="button" class="arcade-game-tab active" data-game="pacman" role="tab" aria-selected="true">🟡 Pac-Man</button>
+                                <button type="button" class="arcade-game-tab" data-game="invaders" role="tab" aria-selected="false">🚀 Neon Invaders</button>
+                            </div>
                             <div class="pac-ov-sliders" id="pac-ov-sliders">
                                 <div class="pac-mixer-row">
                                     <span class="pac-mixer-lbl">📺 CRT</span>
@@ -1144,7 +1154,7 @@
                         </div>
                         <div class="pac-ov-lb-card" id="pac-ov-lb-card">
                             <div class="pac-ov-lb-head">
-                                <div class="pac-ov-lb-title">🏆 Leaderboard <span class="lb-meta" id="pac-ov-lb-scope" style="font-weight:600;text-transform:none;letter-spacing:0"></span></div>
+                                <div class="pac-ov-lb-title"><span id="pac-ov-lb-title-text">🏆 Pac-Man Leaderboard</span> <span class="lb-meta" id="pac-ov-lb-scope" style="font-weight:600;text-transform:none;letter-spacing:0"></span></div>
                                 <div class="pac-ov-lb-sum" id="pac-ov-lb-sum"></div>
                             </div>
                             <div class="pac-ov-lb-list" id="pac-ov-lb-list"></div>
@@ -1235,10 +1245,16 @@
 <script>
     window.__PACBROWSE_HIGH_SCORE = /*HIGH_SCORE*/0;
     let initPacStats = /*PACMAN_STATS_JSON*/{};
+    let initInvadersStats = /*INVADERS_STATS_JSON*/{};
     const LB_ENDPOINT = /*LEADERBOARD_ENDPOINT_JSON*/"";
     const initTheme = /*THEME_JSON*/{};
     window.__PACBROWSE_LB_ENDPOINT = LB_ENDPOINT;
     window.__PACBROWSE_PLAYER = initPacStats;
+    window.__PACBROWSE_INVADERS_HIGH = initInvadersStats.high_score || 0;
+    window.__PACBROWSE_ACTIVE_GAME = (() => {
+        try { return localStorage.getItem('pacbrowse_arcade_game') === 'invaders' ? 'invaders' : 'pacman'; }
+        catch (_) { return 'pacman'; }
+    })();
     function resolveColorMode(mode) {
         if (mode === 'system') {
             return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
@@ -1516,11 +1532,19 @@
     const initAdblock = /*ADBLOCK_JSON*/{ enabled: true, totalBlocked: 0 };
 
     // Render Unified Arcade Scoreboard (Personal Summary + Global Rankings with Local Fallback)
-    let cachedGlobalEntries = null;
+    const cachedGlobalByGame = { pacman: null, invaders: null };
     const sumEl = document.getElementById('scoreboard-summary');
     const listEl = document.getElementById('lb-list');
     const claimArea = document.getElementById('claim-area');
     const scopeLabel = document.getElementById('lb-scope-label');
+    const scoreboardTitleEl = document.getElementById('scoreboard-title');
+
+    function getActiveGame() {
+        return window.__PACBROWSE_ACTIVE_GAME === 'invaders' ? 'invaders' : 'pacman';
+    }
+    function getStatsForGame(game) {
+        return game === 'invaders' ? (initInvadersStats || {}) : (initPacStats || {});
+    }
 
     function renderPacSvg(style, size = 18) {
         const s = style || (initPacStats && initPacStats.pac_style) || {};
@@ -1661,13 +1685,27 @@
     }
 
     function renderSummary() {
-        const hi = initPacStats.high_score || 0;
-        const lvl = initPacStats.best_level || 1;
-        const games = initPacStats.games_played || 0;
-        const html = `<span>Best: <strong>${hi}</strong></span><span>Lvl: <strong>${lvl}</strong></span><span>Runs: <strong>${games}</strong></span>`;
+        const game = getActiveGame();
+        const st = getStatsForGame(game);
+        const hi = st.high_score || 0;
+        const lvl = st.best_level || 1;
+        const games = st.games_played || 0;
+        const lvlLabel = game === 'invaders' ? 'Wave' : 'Lvl';
+        const html = `<span>Best: <strong>${hi}</strong></span><span>${lvlLabel}: <strong>${lvl}</strong></span><span>Runs: <strong>${games}</strong></span>`;
         if (sumEl) sumEl.innerHTML = html;
         const ovSum = document.getElementById('pac-ov-lb-sum');
         if (ovSum) ovSum.innerHTML = html;
+        if (scoreboardTitleEl) {
+            scoreboardTitleEl.textContent = game === 'invaders'
+                ? '🚀 Neon Invaders Scoreboard'
+                : '🏆 Pac-Man Scoreboard';
+        }
+        const ovTitleText = document.getElementById('pac-ov-lb-title-text');
+        if (ovTitleText) {
+            ovTitleText.textContent = game === 'invaders'
+                ? '🚀 Invaders Leaderboard'
+                : '🏆 Pac-Man Leaderboard';
+        }
     }
 
     function renderLbTarget(container, scopeEl, entries, scopeText, emptyMsg, isLocal) {
@@ -1698,7 +1736,8 @@
             `;
             row.querySelector('.lb-score').textContent = String(entry.score ?? 0);
             row.querySelector('.lb-name').textContent = playerName;
-            row.querySelector('.lb-meta').textContent = `Lvl ${entry.level || 1}${when}`;
+            const lvlPrefix = getActiveGame() === 'invaders' ? 'Wave' : 'Lvl';
+            row.querySelector('.lb-meta').textContent = `${lvlPrefix} ${entry.level || 1}${when}`;
             container.appendChild(row);
         });
     }
@@ -1714,83 +1753,113 @@
         renderLbTarget(ovListEl, ovScopeEl, entries, scopeText, emptyMsg, isLocal);
     }
 
+    function renderLeaderboardMessage(msg, scopeText) {
+        if (scopeLabel) scopeLabel.textContent = scopeText;
+        if (listEl) listEl.innerHTML = `<div class="lb-empty">${msg}</div>`;
+        const ovScopeEl = document.getElementById('pac-ov-lb-scope');
+        const ovListEl = document.getElementById('pac-ov-lb-list');
+        if (ovScopeEl) ovScopeEl.textContent = scopeText;
+        if (ovListEl) ovListEl.innerHTML = `<div class="lb-empty">${msg}</div>`;
+    }
+
     function refreshVisibleBoard() {
         renderSummary();
-        if (cachedGlobalEntries) {
-            renderLeaderboardRows(cachedGlobalEntries, { isLocal: false });
+        const game = getActiveGame();
+        const st = getStatsForGame(game);
+        const cached = cachedGlobalByGame[game];
+        if (cached) {
+            renderLeaderboardRows(cached, { isLocal: false });
         } else {
-            const localEntries = Array.isArray(initPacStats.leaderboard) ? initPacStats.leaderboard : [];
+            const localEntries = Array.isArray(st.leaderboard) ? st.leaderboard : [];
             renderLeaderboardRows(localEntries, { isLocal: true });
         }
     }
 
     async function renderScoreboard() {
         renderSummary();
-        const localEntries = Array.isArray(initPacStats.leaderboard) ? initPacStats.leaderboard : [];
+        const game = getActiveGame();
+        const st = getStatsForGame(game);
+        const localEntries = Array.isArray(st.leaderboard) ? st.leaderboard : [];
+        const minGlobalScore = game === 'invaders' ? 500 : 2000;
         if (!LB_ENDPOINT) {
-            cachedGlobalEntries = null;
+            cachedGlobalByGame[game] = null;
             renderLeaderboardRows(localEntries, { isLocal: true });
             return;
         }
-        if (!cachedGlobalEntries) {
+        if (!cachedGlobalByGame[game]) {
             if (localEntries.length > 0) {
                 renderLeaderboardRows(localEntries, { isLocal: true });
+                if (scopeLabel) scopeLabel.textContent = '• Syncing...';
+                const ovScopeEl = document.getElementById('pac-ov-lb-scope');
+                if (ovScopeEl) ovScopeEl.textContent = '• Syncing...';
             } else {
-                listEl.innerHTML = '<div class="lb-empty">Loading worldwide leaderboard...</div>';
+                renderLeaderboardMessage('Loading worldwide leaderboard...', '• Syncing...');
             }
-            if (scopeLabel) scopeLabel.textContent = '• Syncing...';
         }
         try {
             let entries = null;
             const bestLocal = Math.max(
-                initPacStats.high_score || 0,
+                st.high_score || 0,
                 ...localEntries.map(e => e.score || 0)
             );
-            if (initPacStats.username && initPacStats.player_id && bestLocal >= 2000) {
+            if (initPacStats.username && initPacStats.player_id && bestLocal >= minGlobalScore) {
                 const postRes = await fetch(`${LB_ENDPOINT}/score`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
+                        game,
                         player_id: initPacStats.player_id,
                         username: initPacStats.username,
                         score: bestLocal,
-                        level: initPacStats.best_level || 1,
+                        level: st.best_level || 1,
                     }),
                 }).catch(() => null);
                 if (postRes) {
                     const postData = await postRes.json().catch(() => null);
-                    if (postRes.ok && postData && Array.isArray(postData.leaderboard)) {
+                    const matchesGame = game === 'pacman' || (postData && postData.game === game);
+                    if (postRes.ok && matchesGame && postData && Array.isArray(postData.leaderboard)) {
                         entries = postData.leaderboard;
                     }
                 }
             }
             if (!entries) {
-                const res = await fetch(`${LB_ENDPOINT}/leaderboard`);
+                const res = await fetch(`${LB_ENDPOINT}/leaderboard?game=${encodeURIComponent(game)}`);
                 if (!res.ok) throw new Error('lb_fetch_failed');
                 const data = await res.json();
+                if (game !== 'pacman' && data.game !== game) {
+                    cachedGlobalByGame[game] = null;
+                    renderLeaderboardRows(localEntries, { isLocal: true });
+                    return;
+                }
                 entries = Array.isArray(data.leaderboard) ? data.leaderboard : [];
             }
-            cachedGlobalEntries = entries;
+            if (getActiveGame() !== game) {
+                cachedGlobalByGame[game] = entries;
+                return;
+            }
+            cachedGlobalByGame[game] = entries;
             if (entries.length === 0 && localEntries.length > 0) {
                 renderLeaderboardRows(localEntries, { isLocal: true });
                 return;
             }
             renderLeaderboardRows(entries, { isLocal: false });
         } catch (_) {
-            cachedGlobalEntries = null;
+            cachedGlobalByGame[game] = null;
+            if (getActiveGame() !== game) return;
             if (localEntries.length > 0) {
                 renderLeaderboardRows(localEntries, { isLocal: true, offline: true });
             } else {
-                if (scopeLabel) scopeLabel.textContent = '• Offline';
-                listEl.innerHTML = '<div class="lb-empty">Offline or unable to reach Global Leaderboard server.</div>';
+                renderLeaderboardMessage('Offline or unable to reach Global Leaderboard server.', '• Offline');
             }
         }
     }
 
-    window.__onGlobalLeaderboardUpdated = (entries) => {
+    window.__onGlobalLeaderboardUpdated = (entries, game = 'pacman') => {
         if (Array.isArray(entries)) {
-            cachedGlobalEntries = entries;
-            renderLeaderboardRows(entries, { isLocal: false });
+            cachedGlobalByGame[game] = entries;
+            if (getActiveGame() === game) {
+                renderLeaderboardRows(entries, { isLocal: false });
+            }
         }
     };
 
@@ -1801,10 +1870,73 @@
         renderClaimArea();
         refreshVisibleBoard();
         const nextUsername = (initPacStats && initPacStats.username) || '';
-        if (LB_ENDPOINT && ((nextUsername && nextUsername !== prevUsername) || !cachedGlobalEntries)) {
+        if (LB_ENDPOINT && ((nextUsername && nextUsername !== prevUsername) || !cachedGlobalByGame[getActiveGame()])) {
             renderScoreboard();
         }
     };
+
+    window.__onInvadersProfileUpdated = (updatedInvStats) => {
+        initInvadersStats = updatedInvStats || {};
+        window.__PACBROWSE_INVADERS_HIGH = initInvadersStats.high_score || 0;
+        refreshVisibleBoard();
+        if (LB_ENDPOINT && getActiveGame() === 'invaders') {
+            renderScoreboard();
+        }
+    };
+
+    function syncArcadeGameUI(game) {
+        const pacCanvas = document.getElementById('pacman-canvas');
+        const invCanvas = document.getElementById('invaders-canvas');
+        if (pacCanvas) pacCanvas.style.display = game === 'pacman' ? 'block' : 'none';
+        if (invCanvas) invCanvas.style.display = game === 'invaders' ? 'block' : 'none';
+        document.querySelectorAll('.arcade-game-tab').forEach(btn => {
+            const isSel = btn.getAttribute('data-game') === game;
+            btn.classList.toggle('active', isSel);
+            btn.setAttribute('aria-selected', isSel ? 'true' : 'false');
+        });
+        const launchBtn = document.getElementById('launch-pacman-btn');
+        if (launchBtn) {
+            const span = launchBtn.querySelector('span');
+            if (span) {
+                span.textContent = game === 'invaders'
+                    ? '▶ Click Background or Press Space / Enter to Play Neon Invaders'
+                    : '▶ Click Background or Press Arrow Keys to Play Pac-Man';
+            }
+        }
+    }
+
+    window.__setArcadeGame = (game, autoStart = false) => {
+        const next = game === 'invaders' ? 'invaders' : 'pacman';
+        const prev = getActiveGame();
+        window.__PACBROWSE_ACTIVE_GAME = next;
+        try { localStorage.setItem('pacbrowse_arcade_game', next); } catch (_) {}
+        if (prev !== next) {
+            if (prev === 'pacman' && window.__pacbrowsePacApi) {
+                window.__pacbrowsePacApi.stopForSwitch();
+            } else if (prev === 'invaders' && window.__pacbrowseInvadersApi) {
+                window.__pacbrowseInvadersApi.stopForSwitch();
+            }
+        }
+        syncArcadeGameUI(next);
+        if (next === 'pacman' && window.__pacbrowsePacApi) {
+            window.__pacbrowsePacApi.activate();
+            if (autoStart) window.__pacbrowsePacApi.startNewGame();
+        } else if (next === 'invaders' && window.__pacbrowseInvadersApi) {
+            window.__pacbrowseInvadersApi.activate();
+            if (autoStart) window.__pacbrowseInvadersApi.startNewGame();
+        }
+        renderScoreboard();
+    };
+
+    document.querySelectorAll('.arcade-game-tab').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const g = btn.getAttribute('data-game');
+            const wasActive = document.body.classList.contains('game-active');
+            window.__setArcadeGame(g, wasActive);
+        });
+    });
+    syncArcadeGameUI(getActiveGame());
 
     const saveStatus = document.getElementById('save-status');
     window.__onSaveStatus = (msg) => {
@@ -2338,5 +2470,6 @@
     }
 </script>
 <script>/*PACMAN_JS*/</script>
+<script>/*INVADERS_JS*/</script>
 </body>
 </html>

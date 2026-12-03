@@ -68,6 +68,7 @@ const OFFLINE_HTML: &str = include_str!("../assets/offline.html");
 const INTERNAL_HTML: &str = include_str!("../assets/internal.html");
 const PACMAN_CSS: &str = include_str!("../assets/pacman.css");
 const PACMAN_JS: &str = include_str!("../assets/pacman.js");
+const INVADERS_JS: &str = include_str!("../assets/invaders.js");
 const CONTROLLER_JS: &str = include_str!("../assets/controller.js");
 const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
@@ -83,7 +84,8 @@ const SHORTCUT_INIT_SCRIPT: &str = r#"
             const h = location.hostname || '';
             const isChrome = p === 'pacbrowse-chrome:' || h === 'pacbrowse-chrome.index.html';
             const isNewTab = (p === 'pacbrowse:' && h === 'newtab') || h.startsWith('pacbrowse.newtab');
-            if (!isChrome && !isNewTab) {
+            const isArcade = (p === 'pacbrowse:' && h === 'arcade') || h.startsWith('pacbrowse.arcade');
+            if (!isChrome && !isNewTab && !isArcade) {
                 window.ipc.postMessage(JSON.stringify({ type: 'shortcut', action: 'escape_focus' }));
             }
             return;
@@ -284,6 +286,7 @@ enum IpcMsg {
     },
     FindText { query: String, backwards: bool },
     PacmanScore { score: u32, level: u32 },
+    InvadersScore { score: u32, level: u32 },
     ClaimUsername { username: String },
     SaveToDocuments,
     LoadFromDocuments,
@@ -535,6 +538,7 @@ fn prebaked_newtab_base() -> &'static str {
         newtab_html()
             .replace("/*PACMAN_CSS*/", PACMAN_CSS)
             .replace("/*PACMAN_JS*/", PACMAN_JS)
+            .replace("/*INVADERS_JS*/", INVADERS_JS)
             .replace("/*ICON_DATA_URI*/", icon_data_uri())
             .replace("/*ARCADE_BG_DATA_URI*/", arcade_bg_data_uri())
     })
@@ -632,6 +636,7 @@ fn render_custom_page(
             })
             .to_string();
             let pac_json = serde_json::to_string(&data.pacman).unwrap_or_else(|_| "{}".to_string());
+            let invaders_json = serde_json::to_string(&data.invaders).unwrap_or_else(|_| "{}".to_string());
             let endpoint_json = serde_json::to_string(&data.settings.leaderboard_endpoint)
                 .unwrap_or_else(|_| "\"\"".to_string());
             let theme_json = serde_json::json!({
@@ -644,6 +649,7 @@ fn render_custom_page(
             prebaked_newtab_base()
                 .replace("/*HIGH_SCORE*/0", &data.pacman.high_score.to_string())
                 .replace("/*PACMAN_STATS_JSON*/{}", &pac_json)
+                .replace("/*INVADERS_STATS_JSON*/{}", &invaders_json)
                 .replace("/*LEADERBOARD_ENDPOINT_JSON*/\"\"", &endpoint_json)
                 .replace("/*THEME_JSON*/{}", &theme_json)
                 .replace("/*BOOKMARKS_JSON*/[]", &bms_json)
@@ -2248,6 +2254,31 @@ fn main() {
                                 let _ = t.webview.evaluate_script(&js);
                             }
                         }
+                        IpcMsg::InvadersScore { score, level } => {
+                            let mut g = data.write().unwrap();
+                            if score > g.invaders.high_score {
+                                g.invaders.high_score = score;
+                            }
+                            if level > g.invaders.best_level {
+                                g.invaders.best_level = level;
+                            }
+                            g.invaders.games_played += 1;
+                            if score >= 500 {
+                                g.invaders.leaderboard.push(LeaderboardEntry {
+                                    score,
+                                    level,
+                                    achieved_at: Utc::now(),
+                                });
+                                g.invaders.leaderboard.sort_by_key(|a| std::cmp::Reverse(a.score));
+                                g.invaders.leaderboard.truncate(5);
+                            }
+                            g.save();
+                            let inv_json = serde_json::to_string(&g.invaders).unwrap_or_else(|_| "{}".to_string());
+                            if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
+                                let js = format!("window.__onInvadersProfileUpdated && window.__onInvadersProfileUpdated({});", inv_json);
+                                let _ = t.webview.evaluate_script(&js);
+                            }
+                        }
                         IpcMsg::ClaimUsername { username } => {
                             let clean: String = username
                                 .trim()
@@ -3060,7 +3091,7 @@ fn main() {
                             }
                             "escape_focus" => {
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
-                                    if t.url.starts_with("pacbrowse://newtab") {
+                                    if t.url.starts_with("pacbrowse://newtab") || t.url.starts_with("pacbrowse://arcade") {
                                         let _ = t.webview.focus();
                                         let _ = t.webview.evaluate_script("window.__focusHomeSearch && window.__focusHomeSearch()");
                                     } else {

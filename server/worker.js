@@ -21,6 +21,15 @@ function cleanUsername(raw) {
     .slice(0, 20);
 }
 
+function cleanGame(raw) {
+  const g = String(raw || "pacman").trim().toLowerCase();
+  return g === "invaders" ? "invaders" : "pacman";
+}
+
+function kvKeyForGame(game) {
+  return game === "invaders" ? "leaderboard_invaders_v1" : "leaderboard_v1";
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
@@ -29,11 +38,12 @@ export default {
 
     const url = new URL(request.url);
 
-    // GET /leaderboard -> top 20 worldwide scores
+    // GET /leaderboard?game=pacman|invaders -> top 20 worldwide scores
     if (request.method === "GET" && url.pathname === "/leaderboard") {
-      const raw = await env.PACBROWSE_KV.get("leaderboard_v1");
+      const game = cleanGame(url.searchParams.get("game"));
+      const raw = await env.PACBROWSE_KV.get(kvKeyForGame(game));
       const leaderboard = raw ? JSON.parse(raw) : [];
-      return json({ leaderboard });
+      return json({ game, leaderboard });
     }
 
     // POST /claim -> claim a unique global username bound to player_id
@@ -57,6 +67,8 @@ export default {
     // POST /score -> submit a high score for a claimed username
     if (request.method === "POST" && url.pathname === "/score") {
       const body = await request.json().catch(() => ({}));
+      const game = cleanGame(body.game || url.searchParams.get("game"));
+      const kvKey = kvKeyForGame(game);
       const playerId = String(body.player_id || "").trim();
       const username = cleanUsername(body.username);
       const score = Number(body.score || 0);
@@ -75,7 +87,7 @@ export default {
         await env.PACBROWSE_KV.put(key, playerId);
       }
 
-      const raw = await env.PACBROWSE_KV.get("leaderboard_v1");
+      const raw = await env.PACBROWSE_KV.get(kvKey);
       let lb = raw ? JSON.parse(raw) : [];
       const idx = lb.findIndex((e) => e.player_id === playerId);
       if (idx >= 0) {
@@ -100,8 +112,8 @@ export default {
 
       lb.sort((a, b) => b.score - a.score);
       lb = lb.slice(0, 20);
-      await env.PACBROWSE_KV.put("leaderboard_v1", JSON.stringify(lb));
-      return json({ ok: true, leaderboard: lb });
+      await env.PACBROWSE_KV.put(kvKey, JSON.stringify(lb));
+      return json({ ok: true, game, leaderboard: lb });
     }
 
     return json({ error: "Not found" }, 404);

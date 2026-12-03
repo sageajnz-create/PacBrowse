@@ -131,10 +131,32 @@ impl Default for PacManStats {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameStats {
+    pub high_score: u32,
+    pub games_played: u32,
+    pub best_level: u32,
+    pub leaderboard: Vec<LeaderboardEntry>,
+}
+
+impl Default for GameStats {
+    fn default() -> Self {
+        Self {
+            high_score: 0,
+            games_played: 0,
+            best_level: 1,
+            leaderboard: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PacBrowseSave {
     pub version: u32,
     pub exported_at: DateTime<Utc>,
     pub pacman: PacManStats,
+    #[serde(default)]
+    pub invaders: GameStats,
     #[serde(default)]
     pub bookmarks: Vec<Bookmark>,
 }
@@ -156,6 +178,7 @@ pub struct BrowserData {
     pub history: Vec<HistoryEntry>,
     pub downloads: Vec<DownloadEntry>,
     pub pacman: PacManStats,
+    pub invaders: GameStats,
     pub total_ads_blocked: u64,
     pub saved_credentials: Vec<SavedCredential>,
 }
@@ -368,9 +391,10 @@ impl BrowserData {
 
     pub fn export_save_json(&self) -> String {
         let save = PacBrowseSave {
-            version: 1,
+            version: 2,
             exported_at: Utc::now(),
             pacman: self.pacman.clone(),
+            invaders: self.invaders.clone(),
             bookmarks: self.bookmarks.clone(),
         };
         serde_json::to_string_pretty(&save).unwrap_or_else(|_| "{}".to_string())
@@ -384,6 +408,7 @@ impl BrowserData {
             return Err("Save file is missing a valid player_id".to_string());
         }
         self.pacman = save.pacman;
+        self.invaders = save.invaders;
         if !save.bookmarks.is_empty() {
             for bm in save.bookmarks {
                 if !self.bookmarks.iter().any(|existing| existing.url == bm.url) {
@@ -881,6 +906,9 @@ mod tests {
         d1.pacman.username = Some("PacKing".to_string());
         d1.pacman.high_score = 4200;
         d1.pacman.best_level = 5;
+        d1.invaders.high_score = 9800;
+        d1.invaders.best_level = 7;
+        d1.invaders.games_played = 3;
         let json = d1.export_save_json();
 
         let mut d2 = BrowserData::default();
@@ -889,6 +917,9 @@ mod tests {
         assert_eq!(d2.pacman.high_score, 4200);
         assert_eq!(d2.pacman.best_level, 5);
         assert_eq!(d2.pacman.player_id, d1.pacman.player_id);
+        assert_eq!(d2.invaders.high_score, 9800);
+        assert_eq!(d2.invaders.best_level, 7);
+        assert_eq!(d2.invaders.games_played, 3);
     }
 
     #[test]
