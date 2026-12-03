@@ -842,8 +842,18 @@ fn open_downloads_popup(window: &Window, web_context: &mut WebContext, proxy: &E
         });
 
     match builder.build_gtk(&container.upcast::<gtk::Container>()) {
-        Ok(wv) => { popup.show_all(); DOWNLOADS_POPUP.with(|p| *p.borrow_mut() = Some((popup, wv))); }
+        Ok(wv) => { popup.connect_leave_notify_event(|w, _| { use gtk::prelude::*; w.close(); gtk::glib::Propagation::Stop }); popup.connect_destroy(|_| DOWNLOADS_POPUP.with(|p| *p.borrow_mut() = None)); popup.show_all(); DOWNLOADS_POPUP.with(|p| *p.borrow_mut() = Some((popup, wv))); }
         Err(e) => { eprintln!("failed to open downloads popup: {e}"); popup.close(); }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn toggle_downloads_popup(window: &Window, web_context: &mut WebContext, proxy: &EventLoopProxy<UserEvent>) {
+    let open = DOWNLOADS_POPUP.with(|p| p.borrow().is_some());
+    if open {
+        close_downloads_popup();
+    } else {
+        open_downloads_popup(window, web_context, proxy);
     }
 }
 
@@ -899,6 +909,9 @@ fn open_settings_popup(window: &Window, web_context: &mut WebContext, proxy: &Ev
 
     match builder.build_gtk(&container.upcast::<gtk::Container>()) {
         Ok(wv) => {
+            // Close when the mouse/control leaves the popup box; clear state on destroy.
+            popup.connect_leave_notify_event(|w, _| { use gtk::prelude::*; w.close(); gtk::glib::Propagation::Stop });
+            popup.connect_destroy(|_| SETTINGS_POPUP.with(|p| *p.borrow_mut() = None));
             popup.show_all();
             SETTINGS_POPUP.with(|p| *p.borrow_mut() = Some((popup, wv)));
         }
@@ -924,6 +937,16 @@ fn resize_settings_popup(width: f64, height: f64) {
             });
         }
     });
+}
+
+#[cfg(target_os = "linux")]
+fn toggle_settings_popup(window: &Window, web_context: &mut WebContext, proxy: &EventLoopProxy<UserEvent>) {
+    let open = SETTINGS_POPUP.with(|p| p.borrow().is_some());
+    if open {
+        close_settings_popup();
+    } else {
+        open_settings_popup(window, web_context, proxy);
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -2158,7 +2181,7 @@ fn main() {
                         }
                         IpcMsg::OpenSettingsPopup => {
                             #[cfg(target_os = "linux")]
-                            open_settings_popup(&window, &mut web_context, &proxy);
+                            toggle_settings_popup(&window, &mut web_context, &proxy);
                         }
                         IpcMsg::CloseSettingsPopup => {
                             #[cfg(target_os = "linux")]
@@ -2166,7 +2189,7 @@ fn main() {
                         }
                         IpcMsg::OpenDownloadsPopup => {
                             #[cfg(target_os = "linux")]
-                            open_downloads_popup(&window, &mut web_context, &proxy);
+                            toggle_downloads_popup(&window, &mut web_context, &proxy);
                         }
                         IpcMsg::CloseDownloadsPopup => {
                             #[cfg(target_os = "linux")]
