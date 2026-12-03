@@ -37,4 +37,23 @@ class BrowserStateTest {
 
         assertFalse(restored.importSaveJson("{\"format\":\"invalid\"}"))
     }
+
+    @Test
+    fun emitsArcadeThemeAndPacStyleMetadata() {
+        val data = BrowserData()
+        assertTrue(data.settings.workMode)
+        val defaultTheme = data.toThemeJson()
+        assertTrue(defaultTheme.contains("\"work_mode\":true"))
+        assertTrue(defaultTheme.contains("\"arcade_only\":false"))
+
+        val arcadeTheme = data.toThemeJson(arcadeOnly = true)
+        assertTrue(arcadeTheme.contains("\"work_mode\":false"))
+        assertTrue(arcadeTheme.contains("\"arcade_only\":true"))
+
+        data.pacman.style = PacStyle(color = "#22d3ee", hat = "crown", trail = "rainbow")
+        val pacJson = data.toPacJson()
+        assertTrue(pacJson.contains("\"pac_style\""))
+        assertTrue(pacJson.contains("\"player_id\""))
+        assertTrue(pacJson.contains("\"crown\""))
+    }
 }

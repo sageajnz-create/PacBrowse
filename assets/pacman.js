@@ -519,11 +519,14 @@
     const btnMute = document.getElementById('pac-btn-mute');
     const btnCrt = document.getElementById('pac-btn-crt');
     const btnTurbo = document.getElementById('pac-btn-turbo');
+    const btnDpadToggle = document.getElementById('pac-btn-dpad');
     const btnExit = document.getElementById('pac-btn-exit');
+    const btnOverlayCustomize = document.getElementById('pac-overlay-customize');
     const pauseSearchForm = document.getElementById('pause-search-form');
     const launchPlayBtn = document.getElementById('launch-pacman-btn');
 
     const hasLanding = document.body.classList.contains('has-landing');
+    const isArcadeOnly = () => document.body.classList.contains('arcade-only');
 
     let highScore = Number(window.__PACBROWSE_HIGH_SCORE || localStorage.getItem('pacbrowse_pacman_high') || 0);
     if (highEl) highEl.textContent = highScore;
@@ -535,10 +538,11 @@
     function resizeCanvas() {
         if (!stageWrap) return;
         const rect = stageWrap.getBoundingClientRect();
-        const padX = hasLanding && !document.body.classList.contains('game-active') ? 24 : 28;
-        const padY = hasLanding && !document.body.classList.contains('game-active') ? 20 : 20;
-        const availW = Math.max(300, rect.width - padX);
-        const availH = Math.max(200, rect.height - padY);
+        const arcadeOnly = isArcadeOnly();
+        const padX = arcadeOnly ? 10 : (hasLanding && !document.body.classList.contains('game-active') ? 24 : 28);
+        const padY = arcadeOnly ? 6 : 20;
+        const availW = Math.max(160, rect.width - padX);
+        const availH = Math.max(140, rect.height - padY);
         renderScale = Math.min(availW / LOGICAL_W, availH / LOGICAL_H);
         const cssW = Math.floor(LOGICAL_W * renderScale);
         const cssH = Math.floor(LOGICAL_H * renderScale);
@@ -552,6 +556,7 @@
             canvasFrame.style.height = `${cssH}px`;
         }
     }
+    window.__pacResizeCanvas = resizeCanvas;
 
     if (typeof ResizeObserver !== 'undefined' && stageWrap) {
         new ResizeObserver(resizeCanvas).observe(stageWrap);
@@ -739,15 +744,22 @@
 
     function showOverlay(title, sub, btnText, isPaused = false) {
         if (!overlay) return;
+        const arcadeOnly = isArcadeOnly();
         overlayTitle.textContent = title;
         overlaySub.textContent = sub;
         overlayBtn.textContent = btnText;
-        if (pauseSearchForm) pauseSearchForm.classList.toggle('visible', isPaused);
-        if (btnExit) btnExit.classList.toggle('visible', isPaused);
+        if (pauseSearchForm) pauseSearchForm.classList.toggle('visible', isPaused && !arcadeOnly);
+        if (btnExit) {
+            btnExit.textContent = arcadeOnly ? '🌐 Browse Mode' : 'Exit Game';
+            btnExit.classList.toggle('visible', isPaused);
+        }
+        if (btnOverlayCustomize) {
+            btnOverlayCustomize.classList.toggle('visible', arcadeOnly && !isPaused);
+        }
         pauseMenuIdx = 0;
         updatePauseMenuSelection();
         overlay.classList.remove('hidden');
-        if (isPaused) {
+        if (isPaused && !arcadeOnly) {
             setTimeout(() => {
                 const inp = document.getElementById('pause-search-input');
                 if (inp) {
@@ -768,6 +780,17 @@
     }
 
     function exitToLanding() {
+        if (isArcadeOnly()) {
+            closeMixerPop();
+            audio.stopAll();
+            if (state === 'playing' || state === 'ready' || state === 'paused') {
+                submitFinalScore();
+            }
+            if (window.ipc && typeof window.ipc.postMessage === 'function') {
+                window.ipc.postMessage(JSON.stringify({ type: 'toggle_work_mode' }));
+            }
+            return;
+        }
         if (!hasLanding) return;
         closeMixerPop();
         audio.stopAll();
@@ -790,7 +813,7 @@
     }
 
     function startNewGame() {
-        if (hasLanding && window.__pacbrowseWorkMode) return;
+        if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return;
         if ((state === 'playing' || state === 'ready' || state === 'paused') && score > 0) {
             submitFinalScore();
         }
@@ -819,7 +842,10 @@
         if (state === 'playing' || state === 'ready') {
             state = 'paused';
             audio.stopLoop();
-            showOverlay('PAUSED', 'Press Esc, Space, or Resume — or search below to open a new tab', 'Resume', true);
+            const sub = isArcadeOnly()
+                ? 'Tap Resume to keep playing or switch back to Browse Mode'
+                : 'Press Esc, Space, or Resume — or search below to open a new tab';
+            showOverlay('PAUSED', sub, 'Resume', true);
             if (btnPause) btnPause.textContent = '▶ Resume';
         } else if (state === 'paused') {
             state = 'playing';
@@ -2092,9 +2118,10 @@
     let lastTime = 0;
     let accumulator = 0;
     let pacRafId = null;
+    let androidPaused = false;
 
     function syncBackgroundAudio() {
-        if (state !== 'playing' || audio.muted || document.hidden || (hasLanding && window.__pacbrowseWorkMode)) {
+        if (state !== 'playing' || audio.muted || document.hidden || androidPaused || (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode)) {
             audio.updateLoop(null);
             return;
         }
@@ -2114,7 +2141,7 @@
     }
 
     function loop(now) {
-        if ((hasLanding && window.__pacbrowseWorkMode) || document.hidden) {
+        if ((hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) || androidPaused || document.hidden) {
             audio.stopLoop();
             pacRafId = null;
             return;
@@ -2141,8 +2168,35 @@
         pacRafId = requestAnimationFrame(loop);
     }
 
+    window.__pauseForBrowse = function() {
+        androidPaused = true;
+        closeMixerPop();
+        audio.stopAll();
+        if (state === 'playing' || state === 'ready') {
+            state = 'paused';
+            showOverlay('PAUSED', 'Tap Resume to keep playing or switch back to Browse Mode', 'Resume', true);
+            if (btnPause) btnPause.textContent = '▶ Resume';
+        }
+        if (pacRafId !== null) {
+            cancelAnimationFrame(pacRafId);
+            pacRafId = null;
+        }
+    };
+
+    window.__enterAndroidArcade = function() {
+        androidPaused = false;
+        resizeCanvas();
+        if (state === 'attract' && overlay && overlay.classList.contains('hidden')) {
+            showOverlay('PAC-MAN', 'Swipe anywhere or tap Play to start!', '▶ Play', false);
+        }
+        if (pacRafId === null && !document.hidden) {
+            lastTime = 0;
+            pacRafId = requestAnimationFrame(loop);
+        }
+    };
+
     window.__setPacWorkMode = function(on) {
-        if (!hasLanding) return;
+        if (!hasLanding || isArcadeOnly()) return;
         if (on) {
             audio.stopAll();
             if (document.body.classList.contains('game-active')) {
@@ -2162,13 +2216,13 @@
     };
 
     function setDir(d) {
-        if (hasLanding && window.__pacbrowseWorkMode) return;
+        if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return;
         if (state === 'idle' || state === 'attract') startNewGame();
         if (state === 'playing' || state === 'ready') pacman.nextDir = d;
     }
 
     window.addEventListener('keydown', (e) => {
-        if (hasLanding && window.__pacbrowseWorkMode) return;
+        if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return;
         const activeTag = document.activeElement && document.activeElement.tagName;
         if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
             if ((state === 'paused' || state === 'playing' || state === 'ready') && (e.key === 'Escape' || (state === 'paused' && e.key === 'ArrowDown'))) {
@@ -2357,30 +2411,35 @@
         stageWrap.addEventListener('click', () => {
             closeMixerPop();
             stageWrap.focus();
+            if (isArcadeOnly() && state === 'gameover') return;
             if (state === 'idle' || state === 'attract' || state === 'gameover') {
                 startNewGame();
             }
         });
         let swipeStart = null;
+        let swipeFired = false;
+        const SWIPE_EXCLUDE = '.center-card, #dpad, .floating-dpad, .hud, .active-topbar, .modal, .pac-modal-backdrop, .mixer-pop, .pac-mixer-pop, .pacman-overlay, .arcade-btn, button, input, a';
         stageWrap.addEventListener('touchstart', (e) => {
             audio.preload();
             if (e.touches.length !== 1) return;
             const target = e.target;
-            if (target && target.closest && target.closest('.center-card, #dpad, .hud, .modal, .mixer-pop')) {
+            if (target && target.closest && target.closest(SWIPE_EXCLUDE)) {
                 swipeStart = null;
+                swipeFired = false;
                 return;
             }
             const t = e.touches[0];
             swipeStart = { x: t.clientX, y: t.clientY };
+            swipeFired = false;
         }, { passive: true });
-        stageWrap.addEventListener('touchend', (e) => {
-            if (!swipeStart || !e.changedTouches.length) return;
-            const t = e.changedTouches[0];
+        stageWrap.addEventListener('touchmove', (e) => {
+            if (!swipeStart || e.touches.length !== 1) return;
+            const t = e.touches[0];
             const dx = t.clientX - swipeStart.x;
             const dy = t.clientY - swipeStart.y;
-            swipeStart = null;
-            if (Math.hypot(dx, dy) < 22) return;
-            if (state === 'idle' || state === 'attract' || state === 'gameover') {
+            if (Math.hypot(dx, dy) < 18) return;
+            if (state === 'gameover' || state === 'paused') return;
+            if (state === 'idle' || state === 'attract') {
                 startNewGame();
             }
             if (Math.abs(dx) > Math.abs(dy)) {
@@ -2388,6 +2447,31 @@
             } else {
                 setDir(dy > 0 ? DIRS.DOWN : DIRS.UP);
             }
+            swipeStart = { x: t.clientX, y: t.clientY };
+            swipeFired = true;
+        }, { passive: true });
+        stageWrap.addEventListener('touchend', (e) => {
+            if (!swipeStart || !e.changedTouches.length) return;
+            const t = e.changedTouches[0];
+            const dx = t.clientX - swipeStart.x;
+            const dy = t.clientY - swipeStart.y;
+            const alreadyFired = swipeFired;
+            swipeStart = null;
+            swipeFired = false;
+            if (alreadyFired || Math.hypot(dx, dy) < 18) return;
+            if (state === 'gameover' || state === 'paused') return;
+            if (state === 'idle' || state === 'attract') {
+                startNewGame();
+            }
+            if (Math.abs(dx) > Math.abs(dy)) {
+                setDir(dx > 0 ? DIRS.RIGHT : DIRS.LEFT);
+            } else {
+                setDir(dy > 0 ? DIRS.DOWN : DIRS.UP);
+            }
+        }, { passive: true });
+        stageWrap.addEventListener('touchcancel', () => {
+            swipeStart = null;
+            swipeFired = false;
         }, { passive: true });
     }
     if (launchPlayBtn) {
@@ -2437,6 +2521,30 @@
             exitToLanding();
         });
     }
+    if (btnOverlayCustomize) {
+        btnOverlayCustomize.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (window.__openPacModal) window.__openPacModal();
+        });
+    }
+    if (btnDpadToggle) {
+        const DPAD_KEY = 'pacbrowse_android_dpad';
+        const syncDpadPref = (visible) => {
+            document.body.classList.toggle('dpad-hidden', !visible);
+            btnDpadToggle.classList.toggle('active', visible);
+        };
+        let dpadVisible = true;
+        try {
+            dpadVisible = localStorage.getItem(DPAD_KEY) !== '0';
+        } catch (_) {}
+        syncDpadPref(dpadVisible);
+        btnDpadToggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            dpadVisible = document.body.classList.contains('dpad-hidden');
+            syncDpadPref(dpadVisible);
+            try { localStorage.setItem(DPAD_KEY, dpadVisible ? '1' : '0'); } catch (_) {}
+        });
+    }
 
     const searchInput = document.getElementById('google-search-input');
     if (searchInput) {
@@ -2446,7 +2554,8 @@
     }
 
     document.querySelectorAll('[data-dir]').forEach(btn => {
-        btn.addEventListener('click', (e) => {
+        let lastPointerTrigger = 0;
+        const triggerDir = (e) => {
             e.stopPropagation();
             const d = btn.getAttribute('data-dir');
             if (d === 'left') setDir(DIRS.LEFT);
@@ -2454,6 +2563,23 @@
             if (d === 'up') setDir(DIRS.UP);
             if (d === 'down') setDir(DIRS.DOWN);
             stageWrap.focus();
+        };
+        btn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            lastPointerTrigger = Date.now();
+            btn.classList.add('pressed');
+            triggerDir(e);
+        });
+        const releaseBtn = () => btn.classList.remove('pressed');
+        btn.addEventListener('pointerup', releaseBtn);
+        btn.addEventListener('pointercancel', releaseBtn);
+        btn.addEventListener('pointerleave', releaseBtn);
+        btn.addEventListener('click', (e) => {
+            if (Date.now() - lastPointerTrigger < 450) {
+                e.stopPropagation();
+                return;
+            }
+            triggerDir(e);
         });
     });
 
@@ -2462,17 +2588,19 @@
     updateHUD();
     if (!hasLanding) {
         showOverlay('PAC-MAN', 'Click anywhere or press any Arrow Key to start!', 'Click to Play');
+    } else if (isArcadeOnly()) {
+        showOverlay('PAC-MAN', 'Swipe anywhere or tap Play to start!', '▶ Play', false);
     }
     resizeCanvas();
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
             audio.stopLoop();
-        } else if (!(hasLanding && window.__pacbrowseWorkMode) && pacRafId === null) {
+        } else if (!(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) && !androidPaused && pacRafId === null) {
             lastTime = 0;
             pacRafId = requestAnimationFrame(loop);
         }
     });
-    if (!(hasLanding && window.__pacbrowseWorkMode) && !document.hidden) {
+    if (!(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) && !androidPaused && !document.hidden) {
         pacRafId = requestAnimationFrame(loop);
     }
 })();

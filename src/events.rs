@@ -1,3 +1,5 @@
+use crate::platform::BrowserExtensionInfo;
+
 #[derive(Debug, Clone)]
 pub enum UserEvent {
     ChromeIpc(String),
@@ -32,4 +34,6 @@ pub enum UserEvent {
     Relayout,
     FullscreenChanged { fullscreen: bool },
     OtherWindows(Vec<crate::window_ipc::WindowInfo>),
+    ExtensionsUpdated(Vec<BrowserExtensionInfo>),
+    ExtensionStatus { ok: bool, message: String },
 }

@@ -4,8 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/pac_bg"
-    android:fitsSystemWindows="true">
+    android:background="@color/pac_bg">
 
     <!-- Top Chrome Bar -->
     <LinearLayout
@@ -271,12 +270,43 @@
             android:textSize="15sp" />
     </LinearLayout>
 
-    <!-- WebView Container (active + background tabs live here) -->
+    <!-- WebView + Fullscreen Arcade Stage Container -->
     <FrameLayout
-        android:id="@+id/webview_container"
+        android:id="@+id/content_stage"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="@color/pac_bg" />
+        android:background="@color/pac_bg">
+
+        <FrameLayout
+            android:id="@+id/webview_container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/pac_bg" />
+
+        <!-- Non-invasive floating toggle to switch back to Browse Mode from Fullscreen Arcade Mode -->
+        <TextView
+            android:id="@+id/btn_arcade_browse_toggle"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="6dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:gravity="center"
+            android:background="@drawable/bg_arcade_browse_pill"
+            android:text="🌐 Browse"
+            android:textColor="@color/pac_text"
+            android:textSize="11dp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:alpha="0.86"
+            android:elevation="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="Switch to Browse Mode"
+            android:visibility="gone" />
+    </FrameLayout>
 
 </LinearLayout>

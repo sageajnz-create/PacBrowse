@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>New Tab — PacBrowse</title>
 <style>
     :root {
@@ -232,6 +232,44 @@
     body.work-mode .active-topbar,
     body.work-mode .floating-dpad {
         display: none !important;
+    }
+    body.arcade-only #landing-hub,
+    body.arcade-only #work-bg-canvas,
+    body.arcade-only .pause-search-form {
+        display: none !important;
+    }
+    body.arcade-only .active-topbar {
+        height: calc(40px + var(--pac-safe-top, 0px));
+        opacity: 1;
+        overflow: visible;
+        padding: var(--pac-safe-top, 0px) calc(10px + var(--pac-safe-right, 0px)) 0 calc(98px + var(--pac-safe-left, 0px));
+        gap: 8px;
+    }
+    body.arcade-only .stage-container {
+        padding-left: var(--pac-safe-left, 0px);
+        padding-right: var(--pac-safe-right, 0px);
+        padding-bottom: var(--pac-safe-bottom, 0px);
+    }
+    .pac-dpad-toggle,
+    .overlay-btn-customize {
+        display: none;
+    }
+    body.arcade-only .pac-dpad-toggle {
+        display: inline-flex;
+    }
+    body.arcade-only .overlay-btn-customize.visible {
+        display: inline-flex;
+    }
+    @media (max-height: 500px) {
+        .pac-modal {
+            max-height: calc(100vh - 20px);
+            overflow-y: auto;
+            padding: 14px 16px;
+            gap: 10px;
+        }
+        .pac-preview-box {
+            height: 74px;
+        }
     }
     body.work-mode .landing-hub {
         top: 50%;
@@ -773,6 +811,7 @@
             </div>
             <button class="arcade-btn active" id="pac-btn-crt" type="button">📺 CRT</button>
             <button class="arcade-btn" id="pac-btn-turbo" type="button">⚡ Turbo</button>
+            <button class="arcade-btn active pac-dpad-toggle" id="pac-btn-dpad" type="button" title="Toggle On-Screen D-Pad">🎮 Pad</button>
         </div>
     </div>
 
@@ -842,6 +881,7 @@
                     </form>
                     <div class="overlay-actions">
                         <button class="overlay-btn" id="pacman-start-btn" type="button">Click to Play</button>
+                        <button class="overlay-btn-secondary overlay-btn-customize" id="pac-overlay-customize" type="button">🎨 Customize</button>
                         <button class="overlay-btn-secondary" id="pac-btn-exit" type="button">Exit Game</button>
                     </div>
                 </div>
@@ -916,7 +956,11 @@
         return mode === 'light' ? 'light' : 'dark';
     }
     let currentThemeCfg = initTheme || {};
-    window.__pacbrowseWorkMode = !!currentThemeCfg.work_mode;
+    window.__pacbrowseWorkMode = !currentThemeCfg.arcade_only && !!currentThemeCfg.work_mode;
+    const THEME_ALIASES = { matrix: 'emerald', amber: 'crimson', frost: 'midnight' };
+    function normalizeThemeAccent(accent) {
+        return THEME_ALIASES[accent] || accent || 'arcade';
+    }
 
     // Lightweight Interactive Theme-Matched ASCII Canvas for Work Mode
     const workCanvas = document.getElementById('work-bg-canvas');
@@ -1000,7 +1044,7 @@
 
         const w = window.innerWidth;
         const h = window.innerHeight;
-        const themeKey = currentThemeCfg.theme_accent || 'arcade';
+        const themeKey = normalizeThemeAccent(currentThemeCfg.theme_accent || 'arcade');
         const cfg = WORK_THEMES[themeKey] || WORK_THEMES.arcade;
         const isLight = document.documentElement.getAttribute('data-mode') === 'light';
         const col1 = isLight ? cfg.light1 : cfg.c1;
@@ -1103,6 +1147,7 @@
     }
 
     function syncWorkMode(on) {
+        if (document.body.classList.contains('arcade-only')) on = false;
         window.__pacbrowseWorkMode = !!on;
         document.body.classList.toggle('work-mode', !!on);
         if (window.__setPacWorkMode) window.__setPacWorkMode(!!on);
@@ -1127,14 +1172,28 @@
         }
     });
 
+    window.__setAndroidSafeInsets = (l, t, r, b) => {
+        const root = document.documentElement.style;
+        root.setProperty('--pac-safe-left', `${Math.max(0, l || 0)}px`);
+        root.setProperty('--pac-safe-top', `${Math.max(0, t || 0)}px`);
+        root.setProperty('--pac-safe-right', `${Math.max(0, r || 0)}px`);
+        root.setProperty('--pac-safe-bottom', `${Math.max(0, b || 0)}px`);
+        if (window.__pacResizeCanvas) window.__pacResizeCanvas();
+    };
+
     window.__applyTheme = (t) => {
         currentThemeCfg = t || currentThemeCfg || {};
-        const theme = currentThemeCfg.theme_accent || 'arcade';
+        const isArcadeOnly = !!currentThemeCfg.arcade_only;
+        document.body.classList.toggle('arcade-only', isArcadeOnly);
+        if (isArcadeOnly) {
+            document.body.classList.add('game-active');
+        }
+        const theme = normalizeThemeAccent(currentThemeCfg.theme_accent || 'arcade');
         const mode = currentThemeCfg.theme_mode || 'dark';
         document.documentElement.setAttribute('data-theme', theme);
         document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
         document.documentElement.classList.toggle('no-crt', !!(currentThemeCfg.crt_enabled === false));
-        syncWorkMode(!!currentThemeCfg.work_mode);
+        syncWorkMode(isArcadeOnly ? false : !!currentThemeCfg.work_mode);
     };
     window.__applyTheme(initTheme);
     if (window.matchMedia) {
@@ -1563,6 +1622,7 @@
         pacModal.classList.add('open');
         if (!previewAnimId) drawPacPreviewFrame();
     }
+    window.__openPacModal = openPacModal;
     function closePacModal() {
         pacModal.classList.remove('open');
     }
@@ -1848,7 +1908,7 @@
     });
     ntInput.addEventListener('blur', () => setTimeout(() => ntSugg.classList.remove('visible'), 120));
     setTimeout(() => {
-        if (!document.body.classList.contains('game-active')) {
+        if (!document.body.classList.contains('game-active') && !document.body.classList.contains('arcade-only')) {
             ntInput.focus();
             ntInput.select();
         }

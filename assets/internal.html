@@ -347,14 +347,18 @@
     const PAGE = /*PAGE_NAME_JSON*/"settings";
     const DATA = /*BROWSER_DATA_JSON*/{};
     const DETECTED_BROWSERS = /*DETECTED_BROWSERS_JSON*/[];
+    const EXTENSIONS_SUPPORTED = /*EXTENSIONS_SUPPORTED_JSON*/false;
+    let currentExtensions = /*EXTENSIONS_JSON*/[];
     function resolveColorMode(mode) {
         if (mode === 'system') {
             return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
         }
         return mode === 'light' ? 'light' : 'dark';
     }
+    const THEME_ALIASES = { matrix: 'emerald', amber: 'crimson', frost: 'midnight' };
     window.__applyTheme = (t) => {
-        const theme = (t && t.theme_accent) || 'arcade';
+        const rawTheme = (t && t.theme_accent) || 'arcade';
+        const theme = THEME_ALIASES[rawTheme] || rawTheme;
         const mode = (t && t.theme_mode) || 'dark';
         document.documentElement.setAttribute('data-theme', theme);
         document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
@@ -364,6 +368,8 @@
         if (mSel) mSel.value = mode;
         const crt = document.getElementById('set-crt');
         if (crt && t && t.crt_enabled !== undefined) crt.checked = t.crt_enabled !== false;
+        const wm = document.getElementById('set-workmode');
+        if (wm && t && t.work_mode !== undefined) wm.checked = !!t.work_mode;
     };
     window.__applyTheme(DATA.settings || {});
 
@@ -522,6 +528,28 @@
                 <div id="cred-list"></div>
             </div>
 
+            ${!/Android/i.test(navigator.userAgent || '') ? `
+            <div class="card">
+                <div class="card-title">Chrome Extensions (PC)</div>
+                ${EXTENSIONS_SUPPORTED ? `
+                <div class="row">
+                    <div>
+                        <div class="row-label">Native WebView2 Extensions</div>
+                        <div class="row-desc">Load unpacked Chrome / Edge extension folders (containing <code>manifest.json</code>).</div>
+                    </div>
+                    <div style="display:flex;gap:8px">
+                        <button class="btn" id="ext-add-btn">🧩 Load Unpacked</button>
+                        <button class="btn" id="ext-refresh-btn" style="background:#334155">↻ Refresh</button>
+                    </div>
+                </div>
+                <div id="ext-status" style="font-size:12.5px;color:#6ee7b7;margin-bottom:8px"></div>
+                <div id="ext-list"></div>
+                ` : `
+                <div class="row-desc">Native Chrome extensions are supported on <strong>Windows (Edge WebView2)</strong>. On Linux (WebKit2GTK 4.1), the WebKit engine does not include a Chrome WebExtension runtime; built-in Ghost-Shield AdBlock handles ad and tracker blocking natively.</div>
+                `}
+            </div>
+            ` : ''}
+
             <div class="card">
                 <div class="card-title">Whitelisted Domains (AdBlock Paused)</div>
                 <div class="toolbar-row">
@@ -676,6 +704,53 @@
                 btns[1].addEventListener('click', () => sendIpc({ type: 'delete_credential', id: c.id }));
                 credList.appendChild(div);
             });
+        }
+
+        const renderExtensions = () => {
+            const extList = document.getElementById('ext-list');
+            if (!extList) return;
+            extList.innerHTML = '';
+            if (!Array.isArray(currentExtensions) || currentExtensions.length === 0) {
+                extList.innerHTML = '<div class="row-desc">No extensions installed yet. Click "Load Unpacked" to add an unpacked Chrome/Edge extension folder.</div>';
+                return;
+            }
+            currentExtensions.forEach(ext => {
+                const div = document.createElement('div');
+                div.className = 'list-item';
+                div.innerHTML = `
+                    <div style="min-width:0;flex:1">
+                        <div style="font-weight:600">${esc(ext.name || ext.id)}</div>
+                        <div class="list-meta">${esc(ext.id)}</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:10px">
+                        <label class="switch"><input type="checkbox" ${ext.enabled ? 'checked' : ''}><span class="slider"></span></label>
+                        <button class="btn btn-danger" style="padding:5px 10px">Remove</button>
+                    </div>
+                `;
+                const cb = div.querySelector('input[type="checkbox"]');
+                cb.addEventListener('change', () => sendIpc({ type: 'toggle_extension', id: ext.id, enabled: cb.checked }));
+                div.querySelector('button').addEventListener('click', () => sendIpc({ type: 'remove_extension', id: ext.id }));
+                extList.appendChild(div);
+            });
+        };
+        window.__onExtensionsUpdated = (list) => {
+            currentExtensions = Array.isArray(list) ? list : [];
+            renderExtensions();
+        };
+        window.__onExtensionStatus = (ok, msg) => {
+            const st = document.getElementById('ext-status');
+            if (st) {
+                st.style.color = ok ? '#6ee7b7' : '#fda4af';
+                st.textContent = msg || '';
+            }
+        };
+        if (EXTENSIONS_SUPPORTED) {
+            renderExtensions();
+            const addBtn = document.getElementById('ext-add-btn');
+            const refBtn = document.getElementById('ext-refresh-btn');
+            if (addBtn) addBtn.addEventListener('click', () => sendIpc({ type: 'add_extension' }));
+            if (refBtn) refBtn.addEventListener('click', () => sendIpc({ type: 'get_extensions' }));
+            sendIpc({ type: 'get_extensions' });
         }
 
         const wlList = document.getElementById('wl-list');

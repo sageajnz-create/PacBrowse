@@ -204,6 +204,10 @@ enum IpcMsg {
     CloseWindow,
     ChromeReady,
     Shortcut { action: String },
+    GetExtensions,
+    AddExtension,
+    ToggleExtension { id: String, enabled: bool },
+    RemoveExtension { id: String },
 }
 
 fn extract_pacbrowse_page<'a>(host: &'a str, path: &'a str) -> &'a str {
@@ -334,6 +338,7 @@ fn render_custom_page(
     page: &str,
     data: &BrowserData,
     retry_url: &str,
+    extensions: &[platform::BrowserExtensionInfo],
 ) -> Response<Cow<'static, [u8]>> {
     if page == "favicon.ico" {
         return Response::builder()
@@ -372,10 +377,14 @@ fn render_custom_page(
             } else {
                 "[]".to_string()
             };
+            let ext_supported_json = if platform::extensions_supported() { "true" } else { "false" };
+            let ext_json = serde_json::to_string(extensions).unwrap_or_else(|_| "[]".to_string());
             INTERNAL_HTML
                 .replace("/*PAGE_NAME_JSON*/\"settings\"", &page_json)
                 .replace("/*BROWSER_DATA_JSON*/{}", &data_json)
                 .replace("/*DETECTED_BROWSERS_JSON*/[]", &browsers_json)
+                .replace("/*EXTENSIONS_SUPPORTED_JSON*/false", ext_supported_json)
+                .replace("/*EXTENSIONS_JSON*/[]", &ext_json)
         }
         _ => {
             let bms_json = serde_json::to_string(&data.bookmarks).unwrap_or_else(|_| "[]".to_string());
@@ -446,10 +455,12 @@ fn build_tab_webview(
     proxy: &EventLoopProxy<UserEvent>,
     register_pacbrowse_protocol: bool,
     active_tab_atomic: &Arc<std::sync::atomic::AtomicU64>,
+    extensions: &Arc<RwLock<Vec<platform::BrowserExtensionInfo>>>,
 ) -> WebView {
     let data_proto = data.clone();
     let retry_proto = retry_urls.clone();
     let active_proto = active_tab_atomic.clone();
+    let ext_proto = extensions.clone();
     let proxy_title = proxy.clone();
     let proxy_url = proxy.clone();
     let proxy_ipc = proxy.clone();
@@ -462,6 +473,11 @@ fn build_tab_webview(
         .with_bounds(bounds)
         .with_url(&initial_webview_url)
         .with_initialization_script(SHORTCUT_INIT_SCRIPT);
+    #[cfg(target_os = "windows")]
+    {
+        use wry::WebViewBuilderExtWindows;
+        builder = builder.with_browser_extensions_enabled(true);
+    }
     if register_pacbrowse_protocol {
         builder = builder.with_custom_protocol("pacbrowse".to_string(), move |_webview_id, request| {
             let path = request.uri().path();
@@ -483,7 +499,8 @@ fn build_tab_webview(
                 .ok()
                 .and_then(|m| m.get(&cur_id).or_else(|| m.get(&tab_id)).cloned())
                 .unwrap_or_else(|| "https://www.google.com".to_string());
-            render_custom_page(page, &guard, &retry)
+            let exts = ext_proto.read().map(|g| g.clone()).unwrap_or_default();
+            render_custom_page(page, &guard, &retry, &exts)
         });
     }
     let builder = builder
@@ -928,7 +945,8 @@ fn main() {
     };
 
     let proxy_chrome = proxy.clone();
-    let chrome_builder = WebViewBuilder::new_with_web_context(&mut web_context)
+    #[allow(unused_mut)]
+    let mut chrome_builder = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_transparent(true)
         .with_bounds(Rect {
             position: LogicalPosition::new(0.0, 0.0).into(),
@@ -946,9 +964,22 @@ fn main() {
         .with_ipc_handler(move |req| {
             let _ = proxy_chrome.send_event(UserEvent::ChromeIpc(req.body().to_string()));
         });
+    #[cfg(target_os = "windows")]
+    {
+        use wry::WebViewBuilderExtWindows;
+        chrome_builder = chrome_builder.with_browser_extensions_enabled(true);
+    }
     let chrome_webview = chrome_host
         .build(chrome_builder)
         .expect("Failed to build chrome WebView");
+
+    let extensions_dir = dirs::data_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("PacBrowse")
+        .join("extensions");
+    let cached_extensions: Arc<RwLock<Vec<platform::BrowserExtensionInfo>>> =
+        Arc::new(RwLock::new(Vec::new()));
+    platform::sync_extensions_folder(&chrome_webview, &extensions_dir, proxy.clone());
     #[cfg(target_os = "linux")]
     if std::env::var_os("PACBROWSE_DEBUG_CONSOLE").is_some() {
         use webkit2gtk::{SettingsExt, WebViewExt};
@@ -994,6 +1025,7 @@ fn main() {
         &proxy,
         true,
         &active_tab_atomic,
+        &cached_extensions,
     );
 
     let mut tabs = vec![Tab {
@@ -1173,6 +1205,7 @@ fn main() {
                         &proxy,
                         cfg!(target_os = "windows"),
                         &active_tab_atomic,
+                        &cached_extensions,
                     );
                     let is_newtab = url == "pacbrowse://newtab";
                     tabs.push(Tab {
@@ -1295,6 +1328,27 @@ fn main() {
                     let list_json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
                     let js = format!("window.__onOtherWindows && window.__onOtherWindows({list_json});");
                     let _ = chrome_webview.evaluate_script(&js);
+                }
+                UserEvent::ExtensionsUpdated(list) => {
+                    if let Ok(mut guard) = cached_extensions.write() {
+                        *guard = list.clone();
+                    }
+                    let list_json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
+                    let js = format!("window.__onExtensionsUpdated && window.__onExtensionsUpdated({list_json});");
+                    for t in &tabs {
+                        if t.url.starts_with("pacbrowse://settings") {
+                            let _ = t.webview.evaluate_script(&js);
+                        }
+                    }
+                }
+                UserEvent::ExtensionStatus { ok, message } => {
+                    let msg_json = serde_json::to_string(&message).unwrap_or_else(|_| "\"\"".to_string());
+                    let js = format!("window.__onExtensionStatus && window.__onExtensionStatus({ok}, {msg_json});");
+                    for t in &tabs {
+                        if t.url.starts_with("pacbrowse://settings") {
+                            let _ = t.webview.evaluate_script(&js);
+                        }
+                    }
                 }
                 UserEvent::ResizeSplit { ratio } => {
                     let clamped = ratio.clamp(0.2, 0.8);
@@ -1732,6 +1786,28 @@ fn main() {
                                     }
                                 }
                             }
+                        }
+                        IpcMsg::GetExtensions => {
+                            platform::list_extensions(&chrome_webview, proxy.clone());
+                        }
+                        IpcMsg::AddExtension => {
+                            let picked = rfd::FileDialog::new()
+                                .set_title("Select Unpacked Chrome Extension Folder")
+                                .pick_folder();
+                            if let Some(folder) = picked {
+                                platform::add_extension(
+                                    &chrome_webview,
+                                    &folder,
+                                    &extensions_dir,
+                                    proxy.clone(),
+                                );
+                            }
+                        }
+                        IpcMsg::ToggleExtension { id, enabled } => {
+                            platform::set_extension_enabled(&chrome_webview, &id, enabled, proxy.clone());
+                        }
+                        IpcMsg::RemoveExtension { id } => {
+                            platform::remove_extension(&chrome_webview, &id, proxy.clone());
                         }
                         IpcMsg::ToggleWorkMode => {
                             let theme_json = {

@@ -8,8 +8,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
@@ -18,6 +20,7 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -45,6 +48,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONObject
@@ -74,7 +82,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dataFile: File
     private lateinit var data: BrowserData
 
+    private lateinit var rootLayout: View
+    private lateinit var chromeBar: View
     private lateinit var webViewContainer: FrameLayout
+    private lateinit var btnArcadeBrowseToggle: TextView
     private lateinit var omniboxInput: EditText
     private lateinit var omniboxLock: TextView
     private lateinit var btnBookmark: TextView
@@ -105,6 +116,8 @@ class MainActivity : AppCompatActivity() {
     private var lastFailedUrl = "https://www.google.com"
 
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
+    private var arcadeWebView: WebView? = null
+    private var lastCutoutInsets: Insets = Insets.NONE
     private var downloadsSheetDialog: BottomSheetDialog? = null
     private var downloadsListLayout: LinearLayout? = null
     private var downloadsEmptyView: View? = null
@@ -168,20 +181,36 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         setContentView(R.layout.activity_main)
 
         dataFile = File(filesDir, "pacbrowse_data.json")
         data = BrowserData.loadFromFile(dataFile)
 
         bindViews()
+        setupWindowInsets()
         setupListeners()
         setupBackNavigation()
 
-        val launchUrl = intent?.dataString?.takeIf {
+        val externalLaunchUrl = intent?.dataString?.takeIf {
             it.startsWith("http://") || it.startsWith("https://")
-        } ?: "pacbrowse://newtab"
+        }
+        if (externalLaunchUrl != null && !data.settings.workMode) {
+            data.settings.workMode = true
+            saveData()
+        }
 
-        createTab(launchUrl, select = true)
+        createTab(externalLaunchUrl ?: "pacbrowse://newtab", select = true)
         updateShieldUi()
         updateDownloadsBadge()
         updateThemeUi()
@@ -192,24 +221,66 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         val url = intent.dataString ?: return
         if (url.startsWith("http://") || url.startsWith("https://")) {
+            if (!data.settings.workMode) {
+                setWorkMode(true, showToast = false)
+            }
             createTab(url, select = true)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        ViewCompat.requestApplyInsets(rootLayout)
+        if (!data.settings.workMode) {
+            applyFullscreenSystemBars(fullscreen = true)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && !data.settings.workMode) {
+            applyFullscreenSystemBars(fullscreen = true)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!data.settings.workMode) {
+            arcadeWebView?.onResume()
+            arcadeWebView?.evaluateJavascript(
+                "window.__enterAndroidArcade && window.__enterAndroidArcade();",
+                null
+            )
+            applyFullscreenSystemBars(fullscreen = true)
         }
     }
 
     override fun onPause() {
         super.onPause()
+        if (!data.settings.workMode) {
+            arcadeWebView?.evaluateJavascript(
+                "window.__pauseForBrowse && window.__pauseForBrowse();",
+                null
+            )
+            arcadeWebView?.onPause()
+        }
         saveData()
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
         tabs.forEach { it.webView.destroy() }
+        arcadeWebView?.destroy()
+        arcadeWebView = null
         bgExecutor.shutdownNow()
         super.onDestroy()
     }
 
     private fun bindViews() {
+        rootLayout = findViewById(R.id.root_layout)
+        chromeBar = findViewById(R.id.chrome_bar)
         webViewContainer = findViewById(R.id.webview_container)
+        btnArcadeBrowseToggle = findViewById(R.id.btn_arcade_browse_toggle)
         omniboxInput = findViewById(R.id.omnibox_input)
         omniboxLock = findViewById(R.id.omnibox_lock)
         btnBookmark = findViewById(R.id.btn_bookmark)
@@ -230,6 +301,53 @@ class MainActivity : AppCompatActivity() {
         findPrev = findViewById(R.id.find_prev)
         findNext = findViewById(R.id.find_next)
         findClose = findViewById(R.id.find_close)
+    }
+
+    private fun setupWindowInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { _, insets ->
+            lastCutoutInsets = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            if (data.settings.workMode) {
+                val barsAndIme = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or
+                        WindowInsetsCompat.Type.ime() or
+                        WindowInsetsCompat.Type.displayCutout()
+                )
+                rootLayout.setPadding(
+                    barsAndIme.left,
+                    barsAndIme.top,
+                    barsAndIme.right,
+                    barsAndIme.bottom
+                )
+            } else {
+                rootLayout.setPadding(0, 0, 0, 0)
+            }
+            updateArcadeSafeAreaUi()
+            insets
+        }
+    }
+
+    private fun updateArcadeSafeAreaUi() {
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val lp = btnArcadeBrowseToggle.layoutParams as? FrameLayout.LayoutParams
+        if (lp != null) {
+            val marginStart = lastCutoutInsets.left + (8 * density).toInt()
+            val marginTop = lastCutoutInsets.top + (6 * density).toInt()
+            if (lp.marginStart != marginStart || lp.topMargin != marginTop) {
+                lp.marginStart = marginStart
+                lp.topMargin = marginTop
+                btnArcadeBrowseToggle.layoutParams = lp
+            }
+        }
+        if (!data.settings.workMode) {
+            val l = (lastCutoutInsets.left / density).toInt()
+            val t = (lastCutoutInsets.top / density).toInt()
+            val r = (lastCutoutInsets.right / density).toInt()
+            val b = (lastCutoutInsets.bottom / density).toInt()
+            arcadeWebView?.evaluateJavascript(
+                "window.__setAndroidSafeInsets && window.__setAndroidSafeInsets($l,$t,$r,$b);",
+                null
+            )
+        }
     }
 
     private fun setupListeners() {
@@ -270,6 +388,7 @@ class MainActivity : AppCompatActivity() {
         btnDownloadsWrap.setOnClickListener { openDownloadsSheet() }
         btnThemeCycle.setOnClickListener { cycleTheme() }
         btnModeToggle.setOnClickListener { toggleWorkArcadeMode() }
+        btnArcadeBrowseToggle.setOnClickListener { setWorkMode(true, showToast = false) }
         btnTabs.setOnClickListener { openTabsSheet() }
         btnMenu.setOnClickListener { showOverflowMenu(it) }
 
@@ -285,6 +404,10 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (!data.settings.workMode) {
+                    setWorkMode(true, showToast = false)
+                    return
+                }
                 if (findBar.visibility == View.VISIBLE) {
                     toggleFindBar(false)
                     return
@@ -586,8 +709,10 @@ class MainActivity : AppCompatActivity() {
         val retryBtn = Button(this).apply {
             text = "Retry Launch"
             setOnClickListener {
+                arcadeWebView = null
                 webViewContainer.removeAllViews()
                 createTab("pacbrowse://newtab", select = true)
+                applyOrientationAndModeUi()
             }
         }
         val playBtn = Button(this).apply {
@@ -608,6 +733,7 @@ class MainActivity : AppCompatActivity() {
         panel.addView(body)
         panel.addView(retryBtn)
         panel.addView(playBtn)
+        arcadeWebView = null
         webViewContainer.removeAllViews()
         webViewContainer.addView(panel)
     }
@@ -616,7 +742,8 @@ class MainActivity : AppCompatActivity() {
         if (index !in tabs.indices) return
         activeTabIndex = index
         tabs.forEachIndexed { idx, tab ->
-            tab.webView.visibility = if (idx == index) View.VISIBLE else View.GONE
+            tab.webView.visibility =
+                if (data.settings.workMode && idx == index) View.VISIBLE else View.GONE
         }
         val active = tabs[index]
         updateOmnibox(active.url)
@@ -708,20 +835,181 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleWorkArcadeMode() {
-        data.settings.workMode = !data.settings.workMode
+        setWorkMode(!data.settings.workMode, showToast = false)
+    }
+
+    private fun setWorkMode(work: Boolean, showToast: Boolean = false) {
+        if (data.settings.workMode == work) return
+        data.settings.workMode = work
         saveData()
         applyOrientationAndModeUi()
         pushWorkModeToPages()
-        toast(if (data.settings.workMode) "Work Mode (Portrait)" else "Arcade Mode (Landscape)")
+        if (showToast) {
+            toast(if (work) "Browse Mode (Portrait)" else "Arcade Mode (Fullscreen)")
+        }
+    }
+
+    private fun applyFullscreenSystemBars(fullscreen: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (fullscreen) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     private fun applyOrientationAndModeUi() {
         val work = data.settings.workMode
         btnModeToggle.text = if (work) "💼" else "🕹️"
+        btnModeToggle.contentDescription =
+            if (work) "Switch to Arcade Mode" else "Switch to Browse Mode"
         requestedOrientation = if (work) {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        applyFullscreenSystemBars(fullscreen = !work)
+
+        if (work) {
+            chromeBar.visibility = View.VISIBLE
+            btnArcadeBrowseToggle.visibility = View.GONE
+            exitArcadeSurface()
+            currentTab()?.webView?.let { wv ->
+                wv.visibility = View.VISIBLE
+                wv.onResume()
+            }
+        } else {
+            hideKeyboard(omniboxInput)
+            omniboxInput.clearFocus()
+            if (findBar.visibility == View.VISIBLE) {
+                toggleFindBar(false)
+            }
+            downloadsSheetDialog?.dismiss()
+            chromeBar.visibility = View.GONE
+            pageProgress.visibility = View.GONE
+            btnArcadeBrowseToggle.visibility = View.VISIBLE
+            tabs.forEach { tab ->
+                tab.webView.visibility = View.GONE
+                tab.webView.onPause()
+            }
+            enterArcadeSurface()
+        }
+        ViewCompat.requestApplyInsets(rootLayout)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createArcadeWebView(): WebView {
+        val wv = WebView(this)
+        wv.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        wv.setBackgroundColor(Color.parseColor("#080A14"))
+        val s = wv.settings
+        s.javaScriptEnabled = true
+        s.domStorageEnabled = true
+        s.databaseEnabled = true
+        s.mediaPlaybackRequiresUserGesture = false
+        s.useWideViewPort = true
+        s.loadWithOverviewMode = true
+        s.builtInZoomControls = false
+        s.displayZoomControls = false
+        wv.addJavascriptInterface(PacBrowseBridge("__arcade__"), "PacBrowseBridge")
+        wv.webChromeClient = WebChromeClient()
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                return try {
+                    val reqUrl = request?.url?.toString() ?: return null
+                    PageRenderer.interceptInternalRequest(reqUrl, assets, data, lastFailedUrl)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val reqUrl = request?.url?.toString() ?: return false
+                if (reqUrl.startsWith("pacbrowse://arcade") ||
+                    reqUrl.startsWith("${PageRenderer.INTERNAL_ORIGIN}/arcade")
+                ) {
+                    return false
+                }
+                setWorkMode(true, showToast = false)
+                navigateCurrentTab(reqUrl)
+                return true
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                updateArcadeSafeAreaUi()
+                view?.evaluateJavascript(
+                    "window.__applyTheme && window.__applyTheme(${data.toThemeJson(arcadeOnly = true)});",
+                    null
+                )
+                view?.evaluateJavascript(
+                    "window.__onProfileUpdated && window.__onProfileUpdated(${data.toPacJson()});",
+                    null
+                )
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?
+            ): Boolean {
+                arcadeWebView?.let { old ->
+                    webViewContainer.removeView(old)
+                    old.destroy()
+                }
+                arcadeWebView = null
+                if (!data.settings.workMode) {
+                    enterArcadeSurface()
+                }
+                return true
+            }
+        }
+        return wv
+    }
+
+    private fun enterArcadeSurface() {
+        val existing = arcadeWebView
+        if (existing == null) {
+            val wv = try {
+                createArcadeWebView()
+            } catch (t: Throwable) {
+                showWebViewRecoveryCard(t)
+                return
+            }
+            arcadeWebView = wv
+            webViewContainer.addView(wv)
+            wv.loadUrl(PageRenderer.toWebViewUrl("pacbrowse://arcade"))
+        } else {
+            existing.visibility = View.VISIBLE
+            existing.onResume()
+            existing.bringToFront()
+            updateArcadeSafeAreaUi()
+            existing.evaluateJavascript(
+                "window.__applyTheme && window.__applyTheme(${data.toThemeJson(arcadeOnly = true)});" +
+                    "window.__onProfileUpdated && window.__onProfileUpdated(${data.toPacJson()});" +
+                    "window.__enterAndroidArcade && window.__enterAndroidArcade();",
+                null
+            )
+        }
+    }
+
+    private fun exitArcadeSurface() {
+        arcadeWebView?.let { wv ->
+            wv.evaluateJavascript("window.__pauseForBrowse && window.__pauseForBrowse();", null)
+            wv.visibility = View.GONE
+            wv.onPause()
         }
     }
 
@@ -897,7 +1185,7 @@ class MainActivity : AppCompatActivity() {
         menu.add(0, 7, 6, "Downloads")
         menu.add(0, 8, 7, "Find in Page")
         menu.add(0, 9, 8, if (data.settings.desktopSite) "✓ Desktop Site" else "Desktop Site")
-        menu.add(0, 10, 9, if (data.settings.workMode) "✓ Work Mode" else "Work Mode")
+        menu.add(0, 10, 9, if (data.settings.workMode) "🕹️ Arcade Mode" else "💼 Browse Mode")
         menu.add(0, 11, 10, "Settings")
         menu.add(0, 12, 11, "Share Page")
         menu.add(0, 13, 12, "Export Save (.pacbrowse)")
@@ -1090,11 +1378,13 @@ class MainActivity : AppCompatActivity() {
                 tab.webView.reload()
             }
         }
+        arcadeWebView?.reload()
     }
 
     private fun pushPacToPages() {
         val js = "window.__onProfileUpdated && window.__onProfileUpdated(${data.toPacJson()});"
         tabs.forEach { if (PageRenderer.isInternalUrl(it.url)) it.webView.evaluateJavascript(js, null) }
+        arcadeWebView?.evaluateJavascript(js, null)
     }
 
     private fun pushAdblockToPages() {
@@ -1103,13 +1393,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pushWorkModeToPages() {
-        val js = "window.__setPacWorkMode && window.__setPacWorkMode(${data.settings.workMode});"
+        val js = "window.__applyTheme && window.__applyTheme(${data.toThemeJson(arcadeOnly = false)});"
         tabs.forEach { if (PageRenderer.isInternalUrl(it.url)) it.webView.evaluateJavascript(js, null) }
     }
 
     private fun pushThemeToPages() {
-        val js = "window.__setPacTheme && window.__setPacTheme(${data.toThemeJson()});"
+        val js = "window.__applyTheme && window.__applyTheme(${data.toThemeJson(arcadeOnly = false)});"
         tabs.forEach { if (PageRenderer.isInternalUrl(it.url)) it.webView.evaluateJavascript(js, null) }
+        val arcadeJs = "window.__applyTheme && window.__applyTheme(${data.toThemeJson(arcadeOnly = true)});"
+        arcadeWebView?.evaluateJavascript(arcadeJs, null)
     }
 
     private fun pushDownloadsToPages() {
@@ -1158,6 +1450,11 @@ class MainActivity : AppCompatActivity() {
                     obj.optString("url"),
                     data.settings.searchEngine
                 )
+                if (tabId == "__arcade__") {
+                    setWorkMode(true, showToast = false)
+                    navigateCurrentTab(url)
+                    return
+                }
                 val tab = tabs.find { it.id == tabId } ?: return
                 tab.url = url
                 tabUrls[tabId] = url
@@ -1175,6 +1472,9 @@ class MainActivity : AppCompatActivity() {
             }
             "new_tab" -> {
                 val url = obj.optString("url").ifBlank { "pacbrowse://newtab" }
+                if (tabId == "__arcade__") {
+                    setWorkMode(true, showToast = false)
+                }
                 createTab(url, select = true)
             }
             "pacman_score" -> {
@@ -1206,10 +1506,7 @@ class MainActivity : AppCompatActivity() {
                 pushAdblockToPages()
             }
             "toggle_work_mode" -> {
-                data.settings.workMode = !data.settings.workMode
-                saveData()
-                applyOrientationAndModeUi()
-                pushWorkModeToPages()
+                toggleWorkArcadeMode()
             }
             "update_settings" -> {
                 data.settings.adblockEnabled = obj.optBoolean("adblock_enabled", data.settings.adblockEnabled)

@@ -1,15 +1,18 @@
 use crate::adblock::AdBlocker;
 use crate::events::UserEvent;
-use crate::platform::SharedBlockerState;
+use crate::platform::{BrowserExtensionInfo, SharedBlockerState};
+use std::path::Path;
 use std::sync::{Arc, RwLock};
 use tao::event_loop::EventLoopProxy;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
+    BrowserExtensionEnableCompletedHandler, BrowserExtensionRemoveCompletedHandler,
     BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
-    NavigationCompletedEventHandler, NewWindowRequestedEventHandler, StateChangedEventHandler,
-    WebResourceRequestedEventHandler, take_pwstr,
+    NavigationCompletedEventHandler, NewWindowRequestedEventHandler,
+    ProfileAddBrowserExtensionCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler,
+    StateChangedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
 };
-use windows::core::{HSTRING, Interface, PWSTR, w};
+use windows::core::{BOOL, HSTRING, Interface, PWSTR, w};
 use wry::{WebView, WebViewExtWindows};
 
 thread_local! {
@@ -444,5 +447,336 @@ pub fn bring_to_front(webview: &WebView) {
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
             );
         }
+    }
+}
+
+fn profile7(webview: &WebView) -> Option<ICoreWebView2Profile7> {
+    let controller = webview.controller();
+    unsafe {
+        let core = controller.CoreWebView2().ok()?;
+        let core13 = core.cast::<ICoreWebView2_13>().ok()?;
+        let profile = core13.Profile().ok()?;
+        profile.cast::<ICoreWebView2Profile7>().ok()
+    }
+}
+
+fn read_extension_info(ext: &ICoreWebView2BrowserExtension) -> Option<BrowserExtensionInfo> {
+    unsafe {
+        let mut id_ptr = PWSTR::null();
+        ext.Id(&mut id_ptr).ok()?;
+        let id = take_pwstr(id_ptr);
+
+        let mut name_ptr = PWSTR::null();
+        let name = if ext.Name(&mut name_ptr).is_ok() {
+            take_pwstr(name_ptr)
+        } else {
+            id.clone()
+        };
+
+        let mut enabled_bool = BOOL(0);
+        let _ = ext.IsEnabled(&mut enabled_bool);
+        Some(BrowserExtensionInfo {
+            id,
+            name,
+            enabled: enabled_bool.as_bool(),
+        })
+    }
+}
+
+fn list_extensions_from_profile(
+    profile: ICoreWebView2Profile7,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    unsafe {
+        let handler = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(
+            move |res, list| {
+                let mut items = Vec::new();
+                if res.is_ok()
+                    && let Some(list) = list
+                {
+                    let mut count = 0u32;
+                    if list.Count(&mut count).is_ok() {
+                        for idx in 0..count {
+                            if let Ok(ext) = list.GetValueAtIndex(idx)
+                                && let Some(info) = read_extension_info(&ext)
+                            {
+                                items.push(info);
+                            }
+                        }
+                    }
+                }
+                let _ = proxy.send_event(UserEvent::ExtensionsUpdated(items));
+                Ok(())
+            },
+        ));
+        let _ = profile.GetBrowserExtensions(&handler);
+    }
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let dest_path = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_recursive(&entry.path(), &dest_path)?;
+        } else {
+            std::fs::copy(entry.path(), dest_path)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopProxy<UserEvent>) {
+    let _ = std::fs::create_dir_all(dir);
+    let Some(profile) = profile7(webview) else {
+        let _ = proxy.send_event(UserEvent::ExtensionsUpdated(Vec::new()));
+        return;
+    };
+    let dir_owned = dir.to_path_buf();
+    let profile_list = profile.clone();
+    unsafe {
+        let handler = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(
+            move |res, list| {
+                let mut existing_names = std::collections::HashSet::new();
+                let mut items = Vec::new();
+                if res.is_ok()
+                    && let Some(list) = list
+                {
+                    let mut count = 0u32;
+                    if list.Count(&mut count).is_ok() {
+                        for idx in 0..count {
+                            if let Ok(ext) = list.GetValueAtIndex(idx)
+                                && let Some(info) = read_extension_info(&ext)
+                            {
+                                existing_names.insert(info.name.to_lowercase());
+                                items.push(info);
+                            }
+                        }
+                    }
+                }
+
+                let mut added_any = false;
+                if let Ok(entries) = std::fs::read_dir(&dir_owned) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        let manifest = path.join("manifest.json");
+                        if !path.is_dir() || !manifest.exists() {
+                            continue;
+                        }
+                        let manifest_name = std::fs::read_to_string(&manifest)
+                            .ok()
+                            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+                            .and_then(|v| {
+                                v.get("name")
+                                    .and_then(|n| n.as_str())
+                                    .map(|s| s.to_lowercase())
+                            });
+                        if let Some(ref mname) = manifest_name
+                            && !mname.starts_with("__msg_")
+                            && existing_names.contains(mname)
+                        {
+                            continue;
+                        }
+                        let path_hs = HSTRING::from(path.as_os_str());
+                        let proxy_done = proxy.clone();
+                        let prof_done = profile_list.clone();
+                        let add_h = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(
+                            move |_res, _ext| {
+                                list_extensions_from_profile(prof_done.clone(), proxy_done.clone());
+                                Ok(())
+                            },
+                        ));
+                        if profile_list.AddBrowserExtension(&path_hs, &add_h).is_ok() {
+                            added_any = true;
+                        }
+                    }
+                }
+                if !added_any {
+                    let _ = proxy.send_event(UserEvent::ExtensionsUpdated(items));
+                }
+                Ok(())
+            },
+        ));
+        let _ = profile.GetBrowserExtensions(&handler);
+    }
+}
+
+pub fn list_extensions(webview: &WebView, proxy: EventLoopProxy<UserEvent>) {
+    if let Some(profile) = profile7(webview) {
+        list_extensions_from_profile(profile, proxy);
+    } else {
+        let _ = proxy.send_event(UserEvent::ExtensionsUpdated(Vec::new()));
+    }
+}
+
+pub fn add_extension(
+    webview: &WebView,
+    folder: &Path,
+    extensions_dir: &Path,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    if !folder.join("manifest.json").exists() {
+        let _ = proxy.send_event(UserEvent::ExtensionStatus {
+            ok: false,
+            message: "Selected folder must contain a Chrome extension manifest.json.".to_string(),
+        });
+        return;
+    }
+    let Some(profile) = profile7(webview) else {
+        let _ = proxy.send_event(UserEvent::ExtensionStatus {
+            ok: false,
+            message: "WebView2 extension profile API is unavailable on this runtime.".to_string(),
+        });
+        return;
+    };
+
+    let target_dir = if folder.starts_with(extensions_dir) {
+        folder.to_path_buf()
+    } else {
+        let _ = std::fs::create_dir_all(extensions_dir);
+        let folder_name = folder
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("extension");
+        let dest = extensions_dir.join(folder_name);
+        if dest.exists() {
+            let _ = std::fs::remove_dir_all(&dest);
+        }
+        match copy_dir_recursive(folder, &dest) {
+            Ok(()) => dest,
+            Err(e) => {
+                let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                    ok: false,
+                    message: format!("Could not copy extension folder: {e}"),
+                });
+                return;
+            }
+        }
+    };
+
+    let path_hs = HSTRING::from(target_dir.as_os_str());
+    let profile_refresh = profile.clone();
+    unsafe {
+        let handler = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(
+            move |res, ext| {
+                match res {
+                    Ok(()) => {
+                        let name = ext
+                            .as_ref()
+                            .and_then(read_extension_info)
+                            .map(|i| i.name)
+                            .unwrap_or_else(|| "Extension".to_string());
+                        let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                            ok: true,
+                            message: format!("Loaded extension: {name}"),
+                        });
+                        list_extensions_from_profile(profile_refresh.clone(), proxy.clone());
+                    }
+                    Err(err) => {
+                        let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                            ok: false,
+                            message: format!("Failed to load extension: {err}"),
+                        });
+                    }
+                }
+                Ok(())
+            },
+        ));
+        if let Err(err) = profile.AddBrowserExtension(&path_hs, &handler) {
+            let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                ok: false,
+                message: format!("Failed to register extension: {err}"),
+            });
+        }
+    }
+}
+
+pub fn set_extension_enabled(
+    webview: &WebView,
+    id: &str,
+    enabled: bool,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    let Some(profile) = profile7(webview) else { return };
+    let target_id = id.to_string();
+    let profile_refresh = profile.clone();
+    unsafe {
+        let handler = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(
+            move |res, list| {
+                if res.is_ok()
+                    && let Some(list) = list
+                {
+                    let mut count = 0u32;
+                    if list.Count(&mut count).is_ok() {
+                        for idx in 0..count {
+                            if let Ok(ext) = list.GetValueAtIndex(idx)
+                                && let Some(info) = read_extension_info(&ext)
+                                && info.id == target_id
+                            {
+                                let prof_done = profile_refresh.clone();
+                                let proxy_done = proxy.clone();
+                                let en_h = BrowserExtensionEnableCompletedHandler::create(
+                                    Box::new(move |_| {
+                                        list_extensions_from_profile(
+                                            prof_done.clone(),
+                                            proxy_done.clone(),
+                                        );
+                                        Ok(())
+                                    }),
+                                );
+                                let _ = ext.Enable(enabled, &en_h);
+                                break;
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            },
+        ));
+        let _ = profile.GetBrowserExtensions(&handler);
+    }
+}
+
+pub fn remove_extension(webview: &WebView, id: &str, proxy: EventLoopProxy<UserEvent>) {
+    let Some(profile) = profile7(webview) else { return };
+    let target_id = id.to_string();
+    let profile_refresh = profile.clone();
+    unsafe {
+        let handler = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(
+            move |res, list| {
+                if res.is_ok()
+                    && let Some(list) = list
+                {
+                    let mut count = 0u32;
+                    if list.Count(&mut count).is_ok() {
+                        for idx in 0..count {
+                            if let Ok(ext) = list.GetValueAtIndex(idx)
+                                && let Some(info) = read_extension_info(&ext)
+                                && info.id == target_id
+                            {
+                                let prof_done = profile_refresh.clone();
+                                let proxy_done = proxy.clone();
+                                let rm_h = BrowserExtensionRemoveCompletedHandler::create(
+                                    Box::new(move |_| {
+                                        list_extensions_from_profile(
+                                            prof_done.clone(),
+                                            proxy_done.clone(),
+                                        );
+                                        Ok(())
+                                    }),
+                                );
+                                let _ = ext.Remove(&rm_h);
+                                break;
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            },
+        ));
+        let _ = profile.GetBrowserExtensions(&handler);
     }
 }

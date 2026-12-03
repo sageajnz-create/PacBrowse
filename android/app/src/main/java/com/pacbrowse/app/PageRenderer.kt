@@ -136,6 +136,7 @@ object PageRenderer {
                 readAsset("offline.html")
                     .replace("/*PACMAN_CSS*/", pacCss)
                     .replace("/*PACMAN_JS*/", pacJs)
+                    .replace("/*ARCADE_BG_DATA_URI*/", "/arcade-bg.jpg")
                     .replace("/*HIGH_SCORE*/0", data.pacman.highScore.toString())
                     .replace("/*RETRY_URL_JSON*/\"https://www.google.com\"", retryJson)
             }
@@ -146,8 +147,11 @@ object PageRenderer {
                     .replace("/*PAGE_NAME_JSON*/\"settings\"", pageJson)
                     .replace("/*BROWSER_DATA_JSON*/{}", dataJson)
                     .replace("/*DETECTED_BROWSERS_JSON*/[]", "[]")
+                    .replace("/*EXTENSIONS_SUPPORTED_JSON*/false", "false")
+                    .replace("/*EXTENSIONS_JSON*/[]", "[]")
             }
             else -> {
+                val arcadeOnly = page == "arcade"
                 val pacCss = readAsset("pacman.css")
                 val pacJs = readAsset("pacman.js")
                 val bmsJson = JSONArray().apply {
@@ -162,12 +166,13 @@ object PageRenderer {
                     .toString()
                 val pacJson = data.toPacJson()
                 val endpointJson = JSONObject.quote(data.settings.leaderboardEndpoint)
-                val themeJson = data.toThemeJson()
+                val themeJson = data.toThemeJson(arcadeOnly = arcadeOnly)
 
                 readAsset("newtab.html")
                     .replace("/*PACMAN_CSS*/", pacCss)
                     .replace("/*PACMAN_JS*/", pacJs)
                     .replace("/*ICON_DATA_URI*/", "/icon.png")
+                    .replace("/*ARCADE_BG_DATA_URI*/", "/arcade-bg.jpg")
                     .replace("pacbrowse://icon.png", "/icon.png")
                     .replace("pacbrowse://arcade-bg.jpg", "/arcade-bg.jpg")
                     .replace("/*HIGH_SCORE*/0", data.pacman.highScore.toString())

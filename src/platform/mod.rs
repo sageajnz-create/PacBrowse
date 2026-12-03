@@ -4,10 +4,19 @@ pub mod windows;
 pub mod linux;
 
 use crate::events::UserEvent;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::{Arc, RwLock};
 use tao::event_loop::EventLoopProxy;
 use wry::WebView;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrowserExtensionInfo {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+}
 
 #[derive(Debug, Clone)]
 pub struct SharedBlockerState {
@@ -196,5 +205,74 @@ pub fn show_in_folder(path: &str) {
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = path;
+    }
+}
+
+pub fn extensions_supported() -> bool {
+    cfg!(target_os = "windows")
+}
+
+pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopProxy<UserEvent>) {
+    #[cfg(target_os = "windows")]
+    windows::sync_extensions_folder(webview, dir, proxy);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (webview, dir, proxy);
+    }
+}
+
+pub fn list_extensions(webview: &WebView, proxy: EventLoopProxy<UserEvent>) {
+    #[cfg(target_os = "windows")]
+    windows::list_extensions(webview, proxy);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = webview;
+        let _ = proxy.send_event(UserEvent::ExtensionsUpdated(Vec::new()));
+    }
+}
+
+pub fn add_extension(
+    webview: &WebView,
+    folder: &Path,
+    extensions_dir: &Path,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    #[cfg(target_os = "windows")]
+    windows::add_extension(webview, folder, extensions_dir, proxy);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (webview, folder, extensions_dir);
+        let _ = proxy.send_event(UserEvent::ExtensionStatus {
+            ok: false,
+            message: "Native Chrome extensions are only supported on Windows (Edge WebView2).".to_string(),
+        });
+    }
+}
+
+pub fn set_extension_enabled(
+    webview: &WebView,
+    id: &str,
+    enabled: bool,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    #[cfg(target_os = "windows")]
+    windows::set_extension_enabled(webview, id, enabled, proxy);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (webview, id, enabled, proxy);
+    }
+}
+
+pub fn remove_extension(webview: &WebView, id: &str, proxy: EventLoopProxy<UserEvent>) {
+    #[cfg(target_os = "windows")]
+    windows::remove_extension(webview, id, proxy);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (webview, id, proxy);
     }
 }

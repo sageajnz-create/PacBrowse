@@ -60,17 +60,31 @@ data class PacManStats(
     var gamesPlayed: Long = 0L,
     var totalDotsEaten: Long = 0L,
     var highestLevel: Int = 1,
-    val recentScores: MutableList<PacScoreEntry> = mutableListOf()
+    val recentScores: MutableList<PacScoreEntry> = mutableListOf(),
+    var playerId: String = "pb-${UUID.randomUUID().toString().replace("-", "").take(12)}"
 ) {
     fun toJson(): JSONObject = JSONObject()
+        .put("player_id", playerId)
         .put("username", username)
         .put("style", style.toJson())
+        .put("pac_style", style.toJson())
         .put("high_score", highScore)
         .put("games_played", gamesPlayed)
         .put("total_dots_eaten", totalDotsEaten)
         .put("highest_level", highestLevel)
+        .put("best_level", highestLevel)
         .put("recent_scores", JSONArray().apply {
             recentScores.forEach { put(it.toJson()) }
+        })
+        .put("leaderboard", JSONArray().apply {
+            recentScores.forEach { entry ->
+                put(
+                    JSONObject()
+                        .put("score", entry.score)
+                        .put("level", entry.level)
+                        .put("achieved_at", entry.date)
+                )
+            }
         })
 
     companion object {
@@ -83,14 +97,18 @@ data class PacManStats(
                     arr.optJSONObject(i)?.let { scores.add(PacScoreEntry.fromJson(it)) }
                 }
             }
+            val parsedId = obj.optString("player_id", "").ifBlank {
+                "pb-${UUID.randomUUID().toString().replace("-", "").take(12)}"
+            }
             return PacManStats(
                 username = obj.optString("username", ""),
-                style = PacStyle.fromJson(obj.optJSONObject("style")),
+                style = PacStyle.fromJson(obj.optJSONObject("pac_style") ?: obj.optJSONObject("style")),
                 highScore = obj.optLong("high_score", 0L),
                 gamesPlayed = obj.optLong("games_played", 0L),
                 totalDotsEaten = obj.optLong("total_dots_eaten", 0L),
-                highestLevel = obj.optInt("highest_level", 1),
-                recentScores = scores
+                highestLevel = obj.optInt("highest_level", obj.optInt("best_level", 1)),
+                recentScores = scores,
+                playerId = parsedId
             )
         }
     }
@@ -246,11 +264,12 @@ class BrowserData(
 
     fun toPacJson(): String = pacman.toJson().toString()
 
-    fun toThemeJson(): String = JSONObject()
+    fun toThemeJson(arcadeOnly: Boolean = false): String = JSONObject()
         .put("theme_accent", settings.themeAccent)
         .put("theme_mode", settings.themeMode)
         .put("crt_enabled", settings.crtEnabled)
-        .put("work_mode", settings.workMode)
+        .put("work_mode", if (arcadeOnly) false else settings.workMode)
+        .put("arcade_only", arcadeOnly)
         .toString()
 
     fun toDownloadsJson(): String = JSONArray().apply {

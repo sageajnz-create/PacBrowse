@@ -6,3 +6,5 @@
 Thumbs.db
 server/node_modules/
 server/.wrangler/
+android/.gradle/
+android/app/build/

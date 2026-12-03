@@ -411,3 +411,121 @@ html[data-mode="light"] .pac-mixer-ch-btn {
     color: #1e293b;
     border-color: rgba(148, 163, 184, 0.4);
 }
+
+/* Android Mobile Fullscreen Arcade Mode */
+body.arcade-only .pacman-stage-wrap {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    cursor: default;
+}
+
+body.arcade-only .pacman-canvas-frame {
+    border-radius: 10px;
+}
+
+body.arcade-only .topbar-hud {
+    gap: 10px;
+}
+
+body.arcade-only .hud-stat {
+    gap: 4px;
+}
+
+body.arcade-only .hud-label {
+    font-size: 9px;
+    letter-spacing: 0.6px;
+}
+
+body.arcade-only .hud-value {
+    font-size: 13px;
+}
+
+body.arcade-only .topbar-controls {
+    gap: 4px;
+}
+
+body.arcade-only .arcade-btn {
+    padding: 4px 7px;
+    font-size: 11px;
+    border-radius: 7px;
+    -webkit-tap-highlight-color: transparent;
+}
+
+body.arcade-only .pac-mixer-pop {
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 52px);
+    overflow-y: auto;
+}
+
+body.arcade-only .floating-dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 40px);
+    grid-template-rows: repeat(3, 40px);
+    gap: 3px;
+    right: calc(12px + var(--pac-safe-right, 0px));
+    bottom: calc(12px + var(--pac-safe-bottom, 0px));
+    padding: 6px;
+    border-radius: 16px;
+    background: rgba(9, 14, 28, 0.56);
+    border: 1px solid rgba(96, 165, 250, 0.28);
+    opacity: 0.78;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+body.arcade-only.dpad-hidden .floating-dpad {
+    display: none !important;
+}
+
+body.arcade-only .dpad-btn {
+    width: 40px;
+    height: 40px;
+    font-size: 15px;
+    border-radius: 11px;
+    background: rgba(15, 23, 42, 0.8);
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+}
+
+body.arcade-only .dpad-btn:active,
+body.arcade-only .dpad-btn.pressed {
+    background: #2563eb;
+    color: #fff;
+    border-color: #60a5fa;
+    transform: scale(0.94);
+}
+
+body.arcade-only .dpad-btn[data-dir="up"]    { grid-column: 2; grid-row: 1; }
+body.arcade-only .dpad-btn[data-dir="left"]  { grid-column: 1; grid-row: 2; }
+body.arcade-only .dpad-btn[data-dir="right"] { grid-column: 3; grid-row: 2; }
+body.arcade-only .dpad-btn[data-dir="down"]  { grid-column: 2; grid-row: 3; }
+
+@media (max-width: 740px) {
+    body.arcade-only .topbar-hud {
+        gap: 7px;
+    }
+    body.arcade-only .hud-stat {
+        gap: 3px;
+    }
+    body.arcade-only .hud-value {
+        font-size: 12px;
+    }
+    body.arcade-only .arcade-btn {
+        padding: 3.5px 5.5px;
+        font-size: 10.5px;
+    }
+    body.arcade-only .floating-dpad {
+        grid-template-columns: repeat(3, 36px);
+        grid-template-rows: repeat(3, 36px);
+        padding: 5px;
+    }
+    body.arcade-only .dpad-btn {
+        width: 36px;
+        height: 36px;
+        font-size: 14px;
+    }
+}
