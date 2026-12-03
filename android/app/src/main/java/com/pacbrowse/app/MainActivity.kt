@@ -1349,16 +1349,28 @@ class MainActivity : AppCompatActivity() {
                 val json = JSONObject(body)
                 val tag = json.optString("tag_name", "")
                 val htmlUrl = json.optString("html_url", "https://github.com/sageajnz-create/PacBrowse/releases")
+                var apkUrl = htmlUrl
+                val assetsArr = json.optJSONArray("assets")
+                if (assetsArr != null) {
+                    for (i in 0 until assetsArr.length()) {
+                        val asset = assetsArr.optJSONObject(i) ?: continue
+                        if (asset.optString("name") == "PacBrowse-android.apk") {
+                            val dl = asset.optString("browser_download_url")
+                            if (dl.isNotBlank()) apkUrl = dl
+                            break
+                        }
+                    }
+                }
                 val latest = tag.removePrefix("v")
                 val current = BuildConfig.VERSION_NAME
 
                 mainHandler.post {
-                    if (latest.isNotBlank() && latest != current) {
+                    if (latest.isNotBlank() && isNewerVersion(latest, current)) {
                         AlertDialog.Builder(this)
                             .setTitle("Update Available ($tag)")
                             .setMessage("You are running v$current. PacBrowse $tag is available on GitHub.")
                             .setPositiveButton("Download") { _, _ ->
-                                navigateCurrentTab(htmlUrl)
+                                navigateCurrentTab(apkUrl)
                             }
                             .setNegativeButton("Later", null)
                             .show()
@@ -1370,6 +1382,18 @@ class MainActivity : AppCompatActivity() {
                 mainHandler.post { toast("Update check failed: ${e.message}") }
             }
         }
+    }
+
+    private fun isNewerVersion(latest: String, current: String): Boolean {
+        val lParts = latest.split('.').map { it.takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0 }
+        val cParts = current.split('.').map { it.takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0 }
+        val maxLen = maxOf(lParts.size, cParts.size)
+        for (i in 0 until maxLen) {
+            val l = lParts.getOrElse(i) { 0 }
+            val c = cParts.getOrElse(i) { 0 }
+            if (l != c) return l > c
+        }
+        return false
     }
 
     private fun refreshInternalPages() {

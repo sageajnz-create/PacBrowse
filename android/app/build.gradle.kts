@@ -9,12 +9,28 @@ android {
     namespace = "com.pacbrowse.app"
     compileSdk = 35
 
+    val cargoToml = rootProject.file("../Cargo.toml")
+    val appVersionName = if (cargoToml.exists()) {
+        Regex("""(?m)^version\s*=\s*"([^"]+)"""")
+            .find(cargoToml.readText())
+            ?.groupValues?.getOrNull(1)
+            ?: "0.1.17"
+    } else {
+        "0.1.17"
+    }
+    val appVersionCode = appVersionName.split(".").let { parts ->
+        val major = parts.getOrNull(0)?.toIntOrNull() ?: 0
+        val minor = parts.getOrNull(1)?.toIntOrNull() ?: 1
+        val patch = parts.getOrNull(2)?.toIntOrNull() ?: 17
+        major * 10000 + minor * 100 + patch
+    }.coerceAtLeast(17)
+
     defaultConfig {
         applicationId = "com.pacbrowse.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.1.13"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
