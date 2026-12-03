@@ -1621,6 +1621,27 @@
         if (window.__pacResizeCanvas) window.__pacResizeCanvas();
     };
 
+    // --- TEMP DIAGNOSTIC BADGE (remove after debugging) ---
+    (function () {
+        function badge() {
+            let b = document.getElementById('__pac_badge');
+            if (!b) {
+                b = document.createElement('div');
+                b.id = '__pac_badge';
+                b.style.cssText = 'position:fixed;left:4px;top:4px;z-index:2147483647;background:rgba(0,0,0,.82);color:#0f0;font:11px/1.35 monospace;padding:6px 8px;border:1px solid #0f0;border-radius:6px;white-space:pre;pointer-events:none;max-width:96vw;';
+                (document.body || document.documentElement).appendChild(b);
+            }
+            const h = document.getElementById('landing-hub');
+            const cs = h ? getComputedStyle(h) : null;
+            b.textContent =
+                'body=' + document.body.className + '\n' +
+                'workMode=' + window.__pacbrowseWorkMode + ' activeGame=' + window.__PACBROWSE_ACTIVE_GAME + '\n' +
+                'landing=' + (cs ? cs.display + '/' + cs.opacity + '/' + cs.visibility : 'none');
+        }
+        setInterval(badge, 250);
+        document.addEventListener('DOMContentLoaded', badge);
+    })();
+    // --- END TEMP DIAGNOSTIC BADGE ---
     window.__applyTheme = (t) => {
         currentThemeCfg = t || currentThemeCfg || {};
         const isArcadeOnly = !!currentThemeCfg.arcade_only;
