@@ -2757,19 +2757,21 @@
 
         let activePointerId = null;
         let lastDirName = null;
+        let cachedRect = null;
 
         const clearDirClasses = () => JOY_DIR_CLASSES.forEach(cls => joy.classList.remove(cls));
 
         const resetStick = () => {
             activePointerId = null;
             lastDirName = null;
+            cachedRect = null;
             joy.classList.remove('is-active');
             clearDirClasses();
             knob.style.transform = '';
         };
 
         const updateFromPointer = (clientX, clientY) => {
-            const rect = base.getBoundingClientRect();
+            const rect = cachedRect || (cachedRect = base.getBoundingClientRect());
             const radius = rect.width * 0.5;
             if (radius <= 0) return;
 
@@ -2816,6 +2818,7 @@
             audio.preload();
             closeMixerPop();
             activePointerId = e.pointerId;
+            cachedRect = base.getBoundingClientRect();
             if (joy.setPointerCapture) {
                 try { joy.setPointerCapture(e.pointerId); } catch (_) {}
             }

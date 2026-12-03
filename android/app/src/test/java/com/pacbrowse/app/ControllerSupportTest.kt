@@ -16,6 +16,12 @@ class ControllerSupportTest {
         assertEquals(-1f, ControllerSupport.applyDeadzone(-1.0f), 0.001f)
         val mid = ControllerSupport.applyDeadzone(0.585f, 0.17f)
         assertTrue(mid > 0.45f && mid < 0.55f)
+        val (zeroX, zeroY) = ControllerSupport.applyRadialDeadzone(0.10f, 0.10f, 0.16f)
+        assertEquals(0f, zeroX, 0.001f)
+        assertEquals(0f, zeroY, 0.001f)
+        val (rx, ry) = ControllerSupport.applyRadialDeadzone(0.60f, 0.12f, 0.16f)
+        assertTrue(rx > 0f && ry > 0f)
+        assertEquals(0.2f, ry / rx, 0.001f)
     }
 
     @Test

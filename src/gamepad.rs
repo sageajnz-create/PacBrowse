@@ -47,6 +47,16 @@ pub fn apply_deadzone(raw: f32, deadzone: f32) -> f32 {
     }
 }
 
+pub fn apply_radial_deadzone(x: f32, y: f32, deadzone: f32) -> (f32, f32) {
+    let mag = x.hypot(y);
+    if mag <= deadzone || mag < 1e-6 {
+        return (0.0, 0.0);
+    }
+    let scaled = ((mag - deadzone) / (1.0 - deadzone)).clamp(0.0, 1.0);
+    let factor = scaled / mag;
+    (x * factor, y * factor)
+}
+
 pub fn start_gamepad_thread(proxy: EventLoopProxy<UserEvent>) {
     std::thread::Builder::new()
         .name("pacbrowse-gamepad".to_string())
@@ -145,10 +155,8 @@ fn run_loop(proxy: EventLoopProxy<UserEvent>) {
         }
 
         if snap.connected {
-            let lx = apply_deadzone(snap.lx, 0.18);
-            let ly = apply_deadzone(snap.ly, 0.18);
-            let rx = apply_deadzone(snap.rx, 0.18);
-            let ry = apply_deadzone(snap.ry, 0.18);
+            let (lx, ly) = apply_radial_deadzone(snap.lx, snap.ly, 0.16);
+            let (rx, ry) = apply_radial_deadzone(snap.rx, snap.ry, 0.16);
 
             rt_up.update(snap.dpad_up, now, "dpad_up", true, &proxy);
             rt_down.update(snap.dpad_down, now, "dpad_down", true, &proxy);
@@ -178,7 +186,7 @@ fn run_loop(proxy: EventLoopProxy<UserEvent>) {
                     dt_ms,
                 }));
             }
-            std::thread::sleep(Duration::from_millis(16));
+            std::thread::sleep(Duration::from_millis(8));
         } else {
             was_moving = false;
             std::thread::sleep(Duration::from_millis(400));
@@ -500,7 +508,7 @@ impl PlatformBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::apply_deadzone;
+    use super::{apply_deadzone, apply_radial_deadzone};
 
     #[test]
     fn deadzone_zeros_small_deflection_and_scales_range() {
@@ -510,5 +518,14 @@ mod tests {
         assert!((apply_deadzone(-1.0, 0.18) + 1.0).abs() < 1e-4);
         let mid = apply_deadzone(0.59, 0.18);
         assert!(mid > 0.49 && mid < 0.51);
+    }
+
+    #[test]
+    fn radial_deadzone_preserves_diagonal_angle() {
+        assert_eq!(apply_radial_deadzone(0.10, 0.10, 0.16), (0.0, 0.0));
+        // Diagonal beyond deadzone keeps both components proportional (x == y)
+        let (rx, ry) = apply_radial_deadzone(0.60, 0.12, 0.16);
+        assert!(rx > 0.0 && ry > 0.0);
+        assert!(((ry / rx) - 0.2).abs() < 1e-4);
     }
 }

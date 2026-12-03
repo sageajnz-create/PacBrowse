@@ -32,6 +32,14 @@ object ControllerSupport {
         return if (raw < 0f) -scaled else scaled
     }
 
+    fun applyRadialDeadzone(x: Float, y: Float, deadzone: Float = 0.16f): Pair<Float, Float> {
+        val mag = kotlin.math.hypot(x, y)
+        if (mag <= deadzone || mag < 1e-6f) return 0f to 0f
+        val scaled = ((mag - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
+        val f = scaled / mag
+        return (x * f) to (y * f)
+    }
+
     fun mapKeyCodeToButton(keyCode: Int, isControllerSource: Boolean): String? = when (keyCode) {
         KeyEvent.KEYCODE_BUTTON_A -> "a"
         KeyEvent.KEYCODE_BUTTON_B -> "b"

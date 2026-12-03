@@ -39,6 +39,22 @@
     let lastGameDir = null;
     let lastNativeInputAt = 0;
 
+    let stickLx = 0;
+    let stickLy = 0;
+    let stickRx = 0;
+    let stickRy = 0;
+    let stickUpdatedAt = 0;
+    let smoothVx = 0;
+    let smoothVy = 0;
+    let smoothSx = 0;
+    let smoothSy = 0;
+    let scrollRemX = 0;
+    let scrollRemY = 0;
+    let motionRafId = 0;
+    let lastMotionTs = 0;
+    let lastHitTestTs = 0;
+    let lastFocusGeom = '';
+
     function postHost(msg) {
         try {
             const payload = JSON.stringify(msg);
@@ -75,7 +91,7 @@
                     'pointer-events:none',
                     'z-index:2147483647',
                     'display:none',
-                    'transition:transform 0.08s ease, border-color 0.1s ease',
+                    'transition:border-color 0.12s ease',
                     'will-change:transform',
                 ].join(';'));
                 document.documentElement.appendChild(cursorEl);
@@ -98,7 +114,8 @@
                     'pointer-events:none',
                     'z-index:2147483646',
                     'display:none',
-                    'transition:all 0.09s ease',
+                    'will-change:transform,opacity',
+                    'transition:opacity 0.1s ease',
                 ].join(';'));
                 document.documentElement.appendChild(focusEl);
             }
@@ -112,23 +129,29 @@
         const hide = !active || isPacGameplayActive();
         cursorEl.style.display = hide ? 'none' : 'block';
         if (hide) {
+            stickLx = 0; stickLy = 0; stickRx = 0; stickRy = 0;
+            smoothVx = 0; smoothVy = 0; smoothSx = 0; smoothSy = 0;
             focusEl.style.display = 'none';
+            lastFocusGeom = '';
         } else {
-            positionCursor();
+            positionCursor(true);
         }
     }
 
-    function positionCursor() {
+    function positionCursor(runHitTest = true) {
         if (!ensureOverlayElements()) return;
         if (!active || isPacGameplayActive()) {
             cursorEl.style.display = 'none';
             focusEl.style.display = 'none';
+            lastFocusGeom = '';
             return;
         }
         cx = Math.max(4, Math.min(window.innerWidth - 4, cx));
         cy = Math.max(4, Math.min(window.innerHeight - 4, cy));
         cursorEl.style.display = 'block';
-        cursorEl.style.transform = `translate3d(${Math.round(cx)}px, ${Math.round(cy)}px, 0)`;
+        cursorEl.style.transform = `translate3d(${cx.toFixed(2)}px, ${cy.toFixed(2)}px, 0)`;
+
+        if (!runHitTest) return;
 
         const hit = findInteractiveAt(cx, cy);
         if (hit) {
@@ -144,25 +167,35 @@
                 focusedEl = null;
                 cursorEl.style.borderColor = '#38bdf8';
                 focusEl.style.display = 'none';
+                lastFocusGeom = '';
             }
         } else {
             focusedEl = null;
             cursorEl.style.borderColor = '#38bdf8';
             focusEl.style.display = 'none';
+            lastFocusGeom = '';
         }
     }
 
     function highlightElement(el) {
         if (!ensureOverlayElements() || !el || !isElementVisible(el)) {
             if (focusEl) focusEl.style.display = 'none';
+            lastFocusGeom = '';
             return;
         }
         const r = el.getBoundingClientRect();
+        const x = Math.max(0, Math.round(r.left - 3));
+        const y = Math.max(0, Math.round(r.top - 3));
+        const w = Math.round(r.width + 6);
+        const h = Math.round(r.height + 6);
+        const geom = `${x}:${y}:${w}:${h}`;
         focusEl.style.display = 'block';
-        focusEl.style.left = `${Math.max(0, Math.round(r.left - 3))}px`;
-        focusEl.style.top = `${Math.max(0, Math.round(r.top - 3))}px`;
-        focusEl.style.width = `${Math.round(r.width + 6)}px`;
-        focusEl.style.height = `${Math.round(r.height + 6)}px`;
+        if (geom !== lastFocusGeom) {
+            lastFocusGeom = geom;
+            focusEl.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+            focusEl.style.width = `${w}px`;
+            focusEl.style.height = `${h}px`;
+        }
     }
 
     function isElementVisible(el) {
@@ -495,15 +528,110 @@
         }
     }
 
-    function handleAnalog(lx, ly, rx, ry, dtMs) {
+    function motionStep(now) {
+        motionRafId = 0;
+        if (!active || isPacGameplayActive()) {
+            smoothVx = 0; smoothVy = 0; smoothSx = 0; smoothSy = 0;
+            return;
+        }
+        if (!lastMotionTs) lastMotionTs = now;
+        const dt = Math.min(48, Math.max(1, now - lastMotionTs));
+        lastMotionTs = now;
+
+        if (now - stickUpdatedAt > 200) {
+            stickLx = 0; stickLy = 0; stickRx = 0; stickRy = 0;
+        }
+
+        const lMag = Math.hypot(stickLx, stickLy);
+        let targetVx = 0, targetVy = 0;
+        if (lMag > 0.005) {
+            const curve = Math.pow(Math.min(1, lMag), 1.55);
+            const maxCursorPxPerSec = 920;
+            targetVx = (stickLx / lMag) * curve * maxCursorPxPerSec;
+            targetVy = (stickLy / lMag) * curve * maxCursorPxPerSec;
+        }
+
+        const rMag = Math.hypot(stickRx, stickRy);
+        let targetSx = 0, targetSy = 0;
+        if (rMag > 0.005) {
+            const sCurve = Math.pow(Math.min(1, rMag), 1.35);
+            targetSx = (stickRx / rMag) * sCurve * 1100;
+            targetSy = (stickRy / rMag) * sCurve * 1350;
+        }
+
+        const alpha = 1 - Math.exp(-dt * 0.032);
+        smoothVx += (targetVx - smoothVx) * alpha;
+        smoothVy += (targetVy - smoothVy) * alpha;
+        smoothSx += (targetSx - smoothSx) * alpha;
+        smoothSy += (targetSy - smoothSy) * alpha;
+
+        if (Math.abs(smoothVx) < 1.5 && targetVx === 0) smoothVx = 0;
+        if (Math.abs(smoothVy) < 1.5 && targetVy === 0) smoothVy = 0;
+        if (Math.abs(smoothSx) < 2 && targetSx === 0) smoothSx = 0;
+        if (Math.abs(smoothSy) < 2 && targetSy === 0) smoothSy = 0;
+
+        const dtSec = dt / 1000;
+        let movedCursor = false;
+        if (smoothVx !== 0 || smoothVy !== 0) {
+            cx += smoothVx * dtSec;
+            cy += smoothVy * dtSec;
+            movedCursor = true;
+            if (cy < 28 && stickLy < -0.35) scrollRemY += stickLy * 760 * dtSec;
+            else if (cy > window.innerHeight - 28 && stickLy > 0.35) scrollRemY += stickLy * 760 * dtSec;
+        }
+
+        if (smoothSx !== 0 || smoothSy !== 0) {
+            scrollRemX += smoothSx * dtSec;
+            scrollRemY += smoothSy * dtSec;
+        }
+        const sdx = scrollRemX >= 0 ? Math.floor(scrollRemX) : Math.ceil(scrollRemX);
+        const sdy = scrollRemY >= 0 ? Math.floor(scrollRemY) : Math.ceil(scrollRemY);
+        if (sdx !== 0 || sdy !== 0) {
+            scrollRemX -= sdx;
+            scrollRemY -= sdy;
+            scrollTarget(sdx, sdy);
+            movedCursor = true;
+        }
+
+        const settling = targetVx === 0 && targetVy === 0 && smoothVx === 0 && smoothVy === 0;
+        if (movedCursor) {
+            const doHit = settling || (now - lastHitTestTs >= 42);
+            if (doHit) lastHitTestTs = now;
+            positionCursor(doHit);
+        }
+
+        const keepRunning =
+            smoothVx !== 0 || smoothVy !== 0 ||
+            smoothSx !== 0 || smoothSy !== 0 ||
+            targetVx !== 0 || targetVy !== 0 ||
+            targetSx !== 0 || targetSy !== 0;
+        if (keepRunning) {
+            motionRafId = requestAnimationFrame(motionStep);
+        } else {
+            lastMotionTs = 0;
+            scrollRemX = 0;
+            scrollRemY = 0;
+            positionCursor(true);
+        }
+    }
+
+    function startMotionLoop() {
+        if (!motionRafId) {
+            lastMotionTs = performance.now();
+            motionRafId = requestAnimationFrame(motionStep);
+        }
+    }
+
+    function handleAnalog(lx, ly, rx, ry) {
         lastNativeInputAt = Date.now();
         setActive(true);
-        const step = Math.max(0.4, Math.min(2.4, (dtMs || 16) / 16.6));
 
         if (isPacGameplayActive()) {
+            stickLx = 0; stickLy = 0; stickRx = 0; stickRy = 0;
+            smoothVx = 0; smoothVy = 0; smoothSx = 0; smoothSy = 0;
             const absX = Math.abs(lx);
             const absY = Math.abs(ly);
-            if (absX > 0.4 || absY > 0.4) {
+            if (absX > 0.38 || absY > 0.38) {
                 const dir = absX >= absY ? (lx > 0 ? 'right' : 'left') : (ly > 0 ? 'down' : 'up');
                 if (dir !== lastGameDir) {
                     lastGameDir = dir;
@@ -515,21 +643,12 @@
             return;
         }
 
-        if (Math.abs(lx) > 0.01 || Math.abs(ly) > 0.01) {
-            const speed = 13.5 * step;
-            cx += lx * Math.abs(lx) * speed + lx * 3.5 * step;
-            cy += ly * Math.abs(ly) * speed + ly * 3.5 * step;
-
-            if (cy < 28 && ly < -0.35) scrollTarget(0, ly * 12 * step);
-            else if (cy > window.innerHeight - 28 && ly > 0.35) scrollTarget(0, ly * 12 * step);
-
-            positionCursor();
-        }
-
-        if (Math.abs(rx) > 0.02 || Math.abs(ry) > 0.02) {
-            scrollTarget(rx * 18 * step, ry * 22 * step);
-            positionCursor();
-        }
+        stickLx = lx || 0;
+        stickLy = ly || 0;
+        stickRx = rx || 0;
+        stickRy = ry || 0;
+        stickUpdatedAt = performance.now();
+        startMotionLoop();
     }
 
     window.addEventListener('mousemove', (e) => {

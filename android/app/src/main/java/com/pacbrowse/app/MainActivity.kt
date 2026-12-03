@@ -708,14 +708,22 @@ class MainActivity : AppCompatActivity() {
             return super.dispatchGenericMotionEvent(event)
         }
 
-        ctrlStickLx = ControllerSupport.applyDeadzone(event.getAxisValue(MotionEvent.AXIS_X))
-        ctrlStickLy = ControllerSupport.applyDeadzone(event.getAxisValue(MotionEvent.AXIS_Y))
+        val (lx, ly) = ControllerSupport.applyRadialDeadzone(
+            event.getAxisValue(MotionEvent.AXIS_X),
+            event.getAxisValue(MotionEvent.AXIS_Y)
+        )
+        ctrlStickLx = lx
+        ctrlStickLy = ly
         val rawZ = event.getAxisValue(MotionEvent.AXIS_Z)
         val rawRx = event.getAxisValue(MotionEvent.AXIS_RX)
         val rawRz = event.getAxisValue(MotionEvent.AXIS_RZ)
         val rawRy = event.getAxisValue(MotionEvent.AXIS_RY)
-        ctrlStickRx = ControllerSupport.applyDeadzone(if (kotlin.math.abs(rawZ) > 0.05f) rawZ else rawRx)
-        ctrlStickRy = ControllerSupport.applyDeadzone(if (kotlin.math.abs(rawRz) > 0.05f) rawRz else rawRy)
+        val (rx, ry) = ControllerSupport.applyRadialDeadzone(
+            if (kotlin.math.abs(rawZ) > 0.05f) rawZ else rawRx,
+            if (kotlin.math.abs(rawRz) > 0.05f) rawRz else rawRy
+        )
+        ctrlStickRx = rx
+        ctrlStickRy = ry
 
         val hatX = when {
             event.getAxisValue(MotionEvent.AXIS_HAT_X) < -0.5f -> -1
