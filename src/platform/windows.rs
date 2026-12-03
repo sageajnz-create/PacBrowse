@@ -450,6 +450,30 @@ pub fn bring_to_front(webview: &WebView) {
     }
 }
 
+pub fn is_window_focused(window: &tao::window::Window) -> bool {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GA_ROOTOWNER, GetAncestor, GetForegroundWindow, IsChild, IsIconic, IsWindowVisible,
+    };
+    let my_hwnd = HWND(window.hwnd() as *mut std::ffi::c_void);
+    if my_hwnd.0.is_null() {
+        return false;
+    }
+    unsafe {
+        if !IsWindowVisible(my_hwnd).as_bool() || IsIconic(my_hwnd).as_bool() {
+            return false;
+        }
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return false;
+        }
+        fg == my_hwnd
+            || IsChild(my_hwnd, fg).as_bool()
+            || GetAncestor(fg, GA_ROOTOWNER) == my_hwnd
+    }
+}
+
 fn profile7(webview: &WebView) -> Option<ICoreWebView2Profile7> {
     let controller = webview.controller();
     unsafe {

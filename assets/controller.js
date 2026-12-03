@@ -2,6 +2,61 @@
     if (window.__pacCtrlLoaded) return;
     window.__pacCtrlLoaded = true;
 
+    // Sites that ship their own controller support use the Web Gamepad API.
+    // Detect that from page code and hand control over to the site, instead of
+    // driving PacBrowse's virtual cursor/synthetic clicks on top of it (which
+    // otherwise double-controls the page).
+    const origGetGamepads = typeof navigator !== 'undefined'
+        && typeof navigator.getGamepads === 'function'
+        ? navigator.getGamepads.bind(navigator)
+        : null;
+    const origAddEventListener = typeof EventTarget !== 'undefined'
+        && EventTarget.prototype
+        && typeof EventTarget.prototype.addEventListener === 'function'
+        ? EventTarget.prototype.addEventListener
+        : null;
+    const GAMEPAD_EVENTS = { gamepadconnected: 1, gamepaddisconnected: 1 };
+    let nativeControllerActive = false;
+
+    function noteNativeController() {
+        if (nativeControllerActive) return;
+        nativeControllerActive = true;
+        try { setActive(false); } catch (_) {}
+        if (cursorEl) cursorEl.style.display = 'none';
+        if (focusEl) focusEl.style.display = 'none';
+        stickLx = 0; stickLy = 0; stickRx = 0; stickRy = 0;
+        smoothVx = 0; smoothVy = 0; smoothSx = 0; smoothSy = 0;
+        lastMotionTs = 0;
+    }
+
+    // This runs as an initialization script (before any page script), so page
+    // code that polls getGamepads() or listens for gamepad events is observable
+    // here. Our own fallback poller calls the saved original directly, so it
+    // cannot trigger a false positive.
+    if (origGetGamepads) {
+        const patchedGetGamepads = function () {
+            noteNativeController();
+            return origGetGamepads.apply(navigator, arguments);
+        };
+        try {
+            Object.defineProperty(navigator, 'getGamepads', {
+                configurable: true,
+                writable: true,
+                value: patchedGetGamepads,
+            });
+        } catch (_) {
+            try { navigator.getGamepads = patchedGetGamepads; } catch (_) {}
+        }
+    }
+    if (origAddEventListener) {
+        try {
+            EventTarget.prototype.addEventListener = function (type, listener, options) {
+                if (GAMEPAD_EVENTS[type]) noteNativeController();
+                return origAddEventListener.call(this, type, listener, options);
+            };
+        } catch (_) {}
+    }
+
     const INTERACTIVE_SEL = [
         'a[href]',
         'button:not([disabled])',
@@ -28,6 +83,7 @@
     ]);
 
     let active = false;
+    let hostFocused = true;
     let cx = Math.round(window.innerWidth * 0.5);
     let cy = Math.round(window.innerHeight * 0.5);
     let focusedEl = null;
@@ -121,6 +177,11 @@
             }
         }
         return true;
+    }
+
+    function setHostFocused(on) {
+        hostFocused = !!on;
+        if (!hostFocused) setActive(false);
     }
 
     function setActive(on) {
@@ -466,6 +527,7 @@
     }
 
     function handleButton(button, pressed, repeat) {
+        if (!hostFocused || nativeControllerActive) return;
         lastNativeInputAt = Date.now();
         setActive(true);
         if (!pressed) return;
@@ -623,6 +685,7 @@
     }
 
     function handleAnalog(lx, ly, rx, ry) {
+        if (!hostFocused || nativeControllerActive) return;
         lastNativeInputAt = Date.now();
         setActive(true);
 
@@ -669,11 +732,13 @@
         handleAnalog,
         applyOskValue,
         setActive,
+        setHostFocused,
         isGameplayActive: isPacGameplayActive,
+        isNativeControllerActive: () => nativeControllerActive,
     };
 
     // Fallback Web Gamepad poller (only activates if host isn't feeding native controller events)
-    if (typeof navigator !== 'undefined' && navigator.getGamepads) {
+    if (origGetGamepads) {
         const prevBtn = [];
         let webTickLast = performance.now();
         let webPollTimer = null;
@@ -685,8 +750,9 @@
         };
         const webDeadzone = (v) => Math.abs(v) < 0.2 ? 0 : (v > 0 ? (v - 0.2) / 0.8 : (v + 0.2) / 0.8);
         const stepWeb = () => {
-            if (Date.now() - lastNativeInputAt > 1200 && document.hasFocus()) {
-                const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+            if (nativeControllerActive) { webPollTimer = 0; return; }
+            if (hostFocused && Date.now() - lastNativeInputAt > 1200 && document.hasFocus()) {
+                const pads = origGetGamepads();
                 let pad = null;
                 for (let i = 0; i < pads.length; i++) {
                     if (pads[i] && pads[i].connected) { pad = pads[i]; break; }
@@ -712,8 +778,12 @@
             }
             webPollTimer = requestAnimationFrame(stepWeb);
         };
-        window.addEventListener('gamepadconnected', () => {
-            if (!webPollTimer) webPollTimer = requestAnimationFrame(stepWeb);
-        });
+        if (origAddEventListener) {
+            origAddEventListener.call(window, 'gamepadconnected', () => {
+                if (!nativeControllerActive && !webPollTimer) {
+                    webPollTimer = requestAnimationFrame(stepWeb);
+                }
+            });
+        }
     }
 })();
