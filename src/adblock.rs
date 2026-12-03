@@ -307,6 +307,47 @@ impl AdBlocker {
         serde_json::to_string(&rules).unwrap_or_else(|_| "[]".to_string())
     }
 
+    /// Early DocumentStart scriptlet for YouTube that strips ad schedules before playback starts.
+    pub fn yt_early_prune_script() -> &'static str {
+        r#"
+        (function() {
+            if (window.__pacbrowseYtPruned) return;
+            window.__pacbrowseYtPruned = true;
+            const prune = (obj) => {
+                if (!obj || typeof obj !== 'object') return obj;
+                if ('adPlacements' in obj) delete obj.adPlacements;
+                if ('playerAds' in obj) delete obj.playerAds;
+                if ('adSlots' in obj) delete obj.adSlots;
+                if ('adBreakHeartbeatParams' in obj) delete obj.adBreakHeartbeatParams;
+                if (obj.playerResponse && typeof obj.playerResponse === 'object') {
+                    prune(obj.playerResponse);
+                }
+                return obj;
+            };
+            try {
+                let _ytInit = prune(window.ytInitialPlayerResponse);
+                Object.defineProperty(window, 'ytInitialPlayerResponse', {
+                    configurable: true,
+                    get: () => _ytInit,
+                    set: (v) => { _ytInit = prune(v); }
+                });
+            } catch (_) {}
+            try {
+                const origParse = JSON.parse;
+                JSON.parse = function() {
+                    return prune(origParse.apply(this, arguments));
+                };
+            } catch (_) {}
+            try {
+                const origJson = Response.prototype.json;
+                Response.prototype.json = function() {
+                    return origJson.apply(this, arguments).then(prune);
+                };
+            } catch (_) {}
+        })();
+        "#
+    }
+
     /// Cosmetic CSS + YouTube ad-skipper injected into web pages when AdBlock is ON.
     pub fn cosmetic_css() -> &'static str {
         r#"
@@ -344,12 +385,6 @@ impl AdBlocker {
                 #player-ads,
                 .ytp-ad-overlay-container,
                 .ytp-ad-text-overlay,
-                .ytp-ad-module,
-                .ytp-ad-player-overlay,
-                .ytp-ad-player-overlay-layout,
-                .ytp-ad-skip-button-container,
-                .ytp-ad-preview-container,
-                .ytp-ad-survey-interstitial,
                 .ad-container[data-ad-slot],
                 [data-ad-region],
                 .taboola-widget,
@@ -359,15 +394,13 @@ impl AdBlocker {
                     height: 0 !important;
                     min-height: 0 !important;
                 }
-                .html5-video-player.ad-showing video,
-                .html5-video-player.ad-interrupting video {
-                    opacity: 0 !important;
-                }
             `;
             (document.head || document.documentElement).appendChild(style);
 
             if (location.hostname.includes('youtube.com')) {
                 let wasAd = false;
+                let lastAdSeekSrc = '';
+                let lastAdSeekMs = 0;
                 const hideYtFeedAds = () => {
                     document.querySelectorAll('ytd-rich-item-renderer, ytd-compact-video-renderer, ytd-video-renderer').forEach(card => {
                         if (card.dataset.pbAdChecked === '1' && card.style.display === 'none') return;
@@ -390,41 +423,40 @@ impl AdBlocker {
                     });
                 };
                 const skipYtAds = () => {
+                    hideYtFeedAds();
                     const player = document.querySelector('.html5-video-player');
                     const video = document.querySelector('video.html5-main-video');
                     const isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
                     if (isAd) {
                         wasAd = true;
-                        const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, [id^="skip-button"], button[class*="skip-button"], button[aria-label*="Skip" i]');
+                        const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, button[class*="skip-button"]');
                         if (skipBtn) skipBtn.click();
                         if (video) {
                             video.muted = true;
-                            if (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
-                                video.currentTime = video.duration;
+                            const src = video.currentSrc || video.src || '';
+                            const now = Date.now();
+                            if (video.readyState >= 2 && Number.isFinite(video.duration) && video.duration > 0.5) {
+                                if ((src && src !== lastAdSeekSrc) || (now - lastAdSeekMs > 900)) {
+                                    lastAdSeekSrc = src;
+                                    lastAdSeekMs = now;
+                                    video.currentTime = Math.max(0, video.duration - 0.05);
+                                }
                             } else {
                                 video.playbackRate = 16;
                             }
                         }
                     } else if (wasAd && video) {
                         wasAd = false;
+                        lastAdSeekSrc = '';
                         video.playbackRate = 1;
                         video.muted = false;
                     }
                 };
                 hideYtFeedAds();
-                skipYtAds();
-                setInterval(() => { hideYtFeedAds(); skipYtAds(); }, 150);
+                setInterval(skipYtAds, 250);
                 try {
-                    const obs = new MutationObserver(() => {
-                        skipYtAds();
-                        hideYtFeedAds();
-                    });
-                    obs.observe(document.documentElement, {
-                        childList: true,
-                        subtree: true,
-                        attributes: true,
-                        attributeFilter: ['class']
-                    });
+                    const obs = new MutationObserver(() => hideYtFeedAds());
+                    obs.observe(document.documentElement, { childList: true, subtree: true });
                 } catch (_) {}
             }
         })();

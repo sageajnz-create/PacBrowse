@@ -12,7 +12,8 @@ use url::Url;
 use webkit2gtk::{
     CacheModel, DownloadExt, LoadEvent, MemoryPressureSettings, NavigationAction,
     NavigationPolicyDecisionExt, PolicyDecisionExt, SettingsExt, URIRequestExt,
-    UserContentManagerExt, WebContextExt, WebViewExt, WebsiteDataManager,
+    UserContentInjectedFrames, UserContentManagerExt, UserScript, UserScriptInjectionTime,
+    WebContextExt, WebViewExt, WebsiteDataManager,
 };
 use gtk::prelude::*;
 use std::collections::hash_map::DefaultHasher;
@@ -151,9 +152,28 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
         .unwrap_or((true, Default::default(), Vec::new()));
 
     ucm.remove_all_filters();
+    ucm.remove_all_scripts();
     if !enabled {
         return;
     }
+
+    let mut block_patterns: Vec<String> = Vec::new();
+    for d in &wl {
+        let clean = d.trim().to_ascii_lowercase();
+        if !clean.is_empty() {
+            block_patterns.push(format!("*://{clean}/*"));
+            block_patterns.push(format!("*://*.{clean}/*"));
+        }
+    }
+    let block_refs: Vec<&str> = block_patterns.iter().map(|s| s.as_str()).collect();
+    let yt_script = UserScript::new(
+        AdBlocker::yt_early_prune_script(),
+        UserContentInjectedFrames::TopFrame,
+        UserScriptInjectionTime::Start,
+        &["*://youtube.com/*", "*://*.youtube.com/*"],
+        &block_refs,
+    );
+    ucm.add_script(&yt_script);
 
     let store_dir = dirs::cache_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
@@ -518,18 +538,12 @@ pub fn install_tab_hooks(
     // 5b. HTML5 Video Fullscreen -> hide browser chrome overlay so video truly fills the screen
     let proxy_fs_enter = proxy.clone();
     wk.connect_enter_fullscreen(move |_v| {
-        let _ = proxy_fs_enter.send_event(UserEvent::FullscreenChanged {
-            tab_id,
-            fullscreen: true,
-        });
+        let _ = proxy_fs_enter.send_event(UserEvent::FullscreenChanged { fullscreen: true });
         false
     });
     let proxy_fs_leave = proxy.clone();
     wk.connect_leave_fullscreen(move |_v| {
-        let _ = proxy_fs_leave.send_event(UserEvent::FullscreenChanged {
-            tab_id,
-            fullscreen: false,
-        });
+        let _ = proxy_fs_leave.send_event(UserEvent::FullscreenChanged { fullscreen: false });
         false
     });
 

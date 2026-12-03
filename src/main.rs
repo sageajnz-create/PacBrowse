@@ -1045,7 +1045,7 @@ fn main() {
                     };
                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                 }
-                UserEvent::FullscreenChanged { tab_id: _, fullscreen } => {
+                UserEvent::FullscreenChanged { fullscreen } => {
                     FULLSCREEN_ACTIVE.store(fullscreen, std::sync::atomic::Ordering::Relaxed);
                     let ch = {
                         let g = data.read().unwrap();
