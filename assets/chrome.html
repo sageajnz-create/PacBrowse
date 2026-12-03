@@ -1419,6 +1419,224 @@
     html[data-mode="light"] .dl-bar-all { background: #e2e8f0; color: #1e293b; border-color: rgba(148, 163, 184, 0.4); }
     html[data-mode="light"] .dl-act-btn { color: #475569; }
     html[data-mode="light"] .dl-act-btn:hover { background: rgba(100, 116, 139, 0.18); color: #0f172a; }
+
+    /* Controller Command Deck & Pop-Up On-Screen Keyboard */
+    .ctrl-cmd-backdrop,
+    .ctrl-osk-backdrop {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(2, 6, 16, 0.44);
+        backdrop-filter: blur(4px);
+        z-index: 98;
+        justify-content: center;
+    }
+    .ctrl-cmd-backdrop.visible {
+        display: flex;
+        align-items: center;
+        padding: 18px;
+    }
+    .ctrl-osk-backdrop.visible {
+        display: flex;
+        align-items: flex-end;
+        padding: 12px 14px 14px;
+    }
+    .ctrl-cmd-panel {
+        width: min(560px, calc(100vw - 32px));
+        background: var(--bg-surface);
+        border: 1.5px solid var(--border-subtle);
+        border-radius: 18px;
+        padding: 14px 16px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85), 0 0 28px var(--accent-glow);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .ctrl-cmd-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 800;
+        color: var(--accent);
+        letter-spacing: 0.6px;
+        text-transform: uppercase;
+    }
+    .ctrl-cmd-hints {
+        font-size: 11px;
+        font-weight: 600;
+        color: #94a3b8;
+        text-transform: none;
+        letter-spacing: 0;
+    }
+    .ctrl-cmd-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .ctrl-cmd-tile {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 10px 6px;
+        border-radius: 12px;
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        background: rgba(15, 23, 42, 0.72);
+        color: #f1f5f9;
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.08s ease;
+    }
+    .ctrl-cmd-tile .cti { font-size: 17px; line-height: 1.1; }
+    .ctrl-cmd-tile:hover,
+    .ctrl-cmd-tile.focused {
+        border-color: #ffd700;
+        background: rgba(37, 99, 235, 0.34);
+        color: #fff;
+        box-shadow: 0 0 14px rgba(255, 215, 0, 0.4);
+        transform: translateY(-1px);
+    }
+    .ctrl-osk-panel {
+        width: min(780px, calc(100vw - 24px));
+        background: var(--bg-surface);
+        border: 1.5px solid var(--border-subtle);
+        border-radius: 18px;
+        padding: 12px 14px;
+        box-shadow: 0 -10px 48px rgba(0, 0, 0, 0.85), 0 0 28px var(--accent-glow);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    .ctrl-osk-top {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+    .ctrl-osk-badge {
+        font-size: 11px;
+        font-weight: 800;
+        color: var(--accent);
+        background: rgba(255, 215, 0, 0.12);
+        border: 1px solid rgba(255, 215, 0, 0.35);
+        border-radius: 999px;
+        padding: 3px 9px;
+        white-space: nowrap;
+    }
+    .ctrl-osk-mirror {
+        flex: 1;
+        min-width: 180px;
+        background: rgba(7, 11, 20, 0.88);
+        border: 1.5px solid var(--border-subtle);
+        border-radius: 10px;
+        padding: 6px 11px;
+        color: #f8fafc;
+        font-size: 13.5px;
+        outline: none;
+        user-select: text;
+    }
+    .ctrl-osk-legend {
+        font-size: 10.5px;
+        color: #94a3b8;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+    .ctrl-osk-sugg {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        overflow-x: auto;
+        min-height: 30px;
+        padding-bottom: 2px;
+        scrollbar-width: none;
+    }
+    .ctrl-osk-sugg::-webkit-scrollbar { display: none; }
+    .ctrl-osk-sugg-btn {
+        flex-shrink: 0;
+        max-width: 240px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid rgba(96, 165, 250, 0.3);
+        background: rgba(15, 23, 42, 0.82);
+        color: #e2e8f0;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .ctrl-osk-sugg-btn.focused,
+    .ctrl-osk-sugg-btn:hover {
+        border-color: #ffd700;
+        background: rgba(37, 99, 235, 0.36);
+        color: #fff;
+        box-shadow: 0 0 10px rgba(255, 215, 0, 0.35);
+    }
+    .ctrl-osk-rows {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+    .ctrl-osk-row {
+        display: flex;
+        gap: 5px;
+    }
+    .ctrl-osk-key {
+        flex: 1;
+        min-width: 0;
+        height: 40px;
+        border-radius: 10px;
+        border: 1px solid rgba(148, 163, 184, 0.24);
+        background: rgba(15, 23, 42, 0.82);
+        color: #f8fafc;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: all 0.06s ease;
+    }
+    .ctrl-osk-key.wide { flex: 1.65; font-size: 12px; }
+    .ctrl-osk-key.space { flex: 4.2; font-size: 12px; }
+    .ctrl-osk-key.primary {
+        background: linear-gradient(135deg, #2563eb, #1d4ed8);
+        border-color: rgba(96, 165, 250, 0.65);
+        color: #fff;
+    }
+    .ctrl-osk-key.focused,
+    .ctrl-osk-key:hover {
+        border-color: #ffd700;
+        background: rgba(59, 130, 246, 0.42);
+        color: #fff;
+        box-shadow: 0 0 12px rgba(255, 215, 0, 0.45);
+        transform: scale(1.04);
+    }
+    html[data-mode="light"] .ctrl-cmd-tile,
+    html[data-mode="light"] .ctrl-osk-key,
+    html[data-mode="light"] .ctrl-osk-sugg-btn {
+        background: #f1f5f9;
+        color: #0f172a;
+        border-color: rgba(100, 116, 139, 0.35);
+    }
+    html[data-mode="light"] .ctrl-osk-mirror {
+        background: #ffffff;
+        color: #0f172a;
+    }
+    html[data-mode="light"] .ctrl-cmd-tile.focused,
+    html[data-mode="light"] .ctrl-osk-key.focused,
+    html[data-mode="light"] .ctrl-osk-sugg-btn.focused {
+        background: #dbeafe;
+        border-color: #d97706;
+        color: #0f172a;
+    }
 </style>
 </head>
 <body>
@@ -1560,6 +1778,30 @@
                 <button type="button" class="pm-prompt-btn" id="pm-prompt-cancel" style="background:#334155;color:#e2e8f0">Cancel</button>
                 <button type="button" class="pm-prompt-btn" id="pm-prompt-ok" style="background:#3b82f6;color:#fff">Save</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Controller Console Command Deck -->
+    <div class="ctrl-cmd-backdrop" id="ctrl-cmd-backdrop">
+        <div class="ctrl-cmd-panel" role="dialog" aria-label="Controller Menu">
+            <div class="ctrl-cmd-head">
+                <span>🎮 PacBrowse Controls</span>
+                <span class="ctrl-cmd-hints">[D-Pad] Move • [A] Select • [B/Start] Close</span>
+            </div>
+            <div class="ctrl-cmd-grid" id="ctrl-cmd-grid"></div>
+        </div>
+    </div>
+
+    <!-- Controller Pop-Up On-Screen Keyboard with Synced Suggestions -->
+    <div class="ctrl-osk-backdrop" id="ctrl-osk-backdrop">
+        <div class="ctrl-osk-panel" role="dialog" aria-label="Controller Keyboard">
+            <div class="ctrl-osk-top">
+                <span class="ctrl-osk-badge" id="ctrl-osk-badge">🌐 Address &amp; Search</span>
+                <input type="text" class="ctrl-osk-mirror" id="ctrl-osk-mirror" autocomplete="off" />
+                <span class="ctrl-osk-legend">[▲] Suggestions • [X] ⌫ • [Y] Space • [LT] Layer • [Start] Go • [B] Close</span>
+            </div>
+            <div class="ctrl-osk-sugg" id="ctrl-osk-sugg"></div>
+            <div class="ctrl-osk-rows" id="ctrl-osk-rows"></div>
         </div>
     </div>
 
@@ -3572,10 +3814,13 @@
         if (om && om.classList.contains('visible')) om.classList.remove('visible');
         const cm = document.getElementById('bm-ctx-menu');
         if (cm && cm.classList.contains('visible')) cm.classList.remove('visible');
+        if (window.__pacChromeCtrl) window.__pacChromeCtrl.closeOverlays(true);
         sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
     };
     window.addEventListener('blur', () => {
-        if (!document.getElementById('pm-prompt-backdrop').classList.contains('visible')) {
+        if (!document.getElementById('pm-prompt-backdrop').classList.contains('visible')
+            && !document.getElementById('ctrl-osk-backdrop').classList.contains('visible')
+            && !document.getElementById('ctrl-cmd-backdrop').classList.contains('visible')) {
             window.closeAllPopups();
         }
     });
@@ -3589,6 +3834,7 @@
         if (om && om.classList.contains('visible')) om.classList.remove('visible');
         const cm = document.getElementById('bm-ctx-menu');
         if (cm && cm.classList.contains('visible')) cm.classList.remove('visible');
+        if (window.__pacChromeCtrl) window.__pacChromeCtrl.closeOverlays(true);
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
         sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
         sendIpc({ type: 'focus_tab' });
@@ -3596,6 +3842,454 @@
     window.openFindBar = function() {
         toggleFindBar(true);
     };
+
+    (() => {
+        const cmdBackdrop = document.getElementById('ctrl-cmd-backdrop');
+        const cmdGrid = document.getElementById('ctrl-cmd-grid');
+        const oskBackdrop = document.getElementById('ctrl-osk-backdrop');
+        const oskBadge = document.getElementById('ctrl-osk-badge');
+        const oskMirror = document.getElementById('ctrl-osk-mirror');
+        const oskSuggEl = document.getElementById('ctrl-osk-sugg');
+        const oskRowsEl = document.getElementById('ctrl-osk-rows');
+
+        let cmdIdx = 0;
+        let oskOpen = false;
+        let cmdOpen = false;
+        let oskSource = 'omnibox';
+        let oskInputType = 'text';
+        let oskLayer = 'lower';
+        let oskRow = 1;
+        let oskCol = 4;
+        let oskSuggList = [];
+        let oskSuggIdx = 0;
+        let oskSuggestTimer = null;
+
+        const OSK_LAYERS = {
+            lower: [
+                ['1','2','3','4','5','6','7','8','9','0','⌫'],
+                ['q','w','e','r','t','y','u','i','o','p'],
+                ['a','s','d','f','g','h','j','k','l','-'],
+                ['⇧','!#1','z','x','c','v','b','n','m','Space','.','Go'],
+            ],
+            upper: [
+                ['1','2','3','4','5','6','7','8','9','0','⌫'],
+                ['Q','W','E','R','T','Y','U','I','O','P'],
+                ['A','S','D','F','G','H','J','K','L','_'],
+                ['⇧','!#1','Z','X','C','V','B','N','M','Space','/','Go'],
+            ],
+            sym: [
+                ['!','@','#','$','%','^','&','*','(',')','⌫'],
+                ['+','=','[',']','{','}','\\','|','~','`'],
+                [':',';','"',"'",'<','>','?','/','_','-'],
+                ['abc','⇧','.com','https://',',','.', 'Space', '@gmail.com', 'Go'],
+            ],
+        };
+
+        function cmdItems() {
+            const isWork = !!(cachedSettings && cachedSettings.work_mode);
+            const adOn = document.getElementById('adblock-label')?.textContent === 'ON';
+            return [
+                { icon: '◀', label: 'Back', run: () => sendIpc({ type: 'nav_back' }) },
+                { icon: '▶', label: 'Forward', run: () => sendIpc({ type: 'nav_forward' }) },
+                { icon: '↻', label: 'Reload', run: () => sendIpc({ type: 'nav_reload' }) },
+                { icon: '⌨️', label: 'Search / OSK', run: () => openOsk({ source: 'omnibox', value: '', placeholder: 'Search Google or enter URL...', input_type: 'url' }) },
+                { icon: '＋', label: 'New Tab', run: () => sendIpc({ type: 'new_tab', url: null }) },
+                { icon: '✕', label: 'Close Tab', run: () => sendIpc({ type: 'close_tab', id: cachedActiveTabId }) },
+                { icon: '★', label: 'Bookmark', run: () => sendIpc({ type: 'shortcut', action: 'toggle_bookmark' }) },
+                { icon: isWork ? '🕹️' : '💼', label: isWork ? 'Arcade Mode' : 'Work Mode', run: () => sendIpc({ type: 'toggle_work_mode' }) },
+                { icon: '⭐', label: 'Bookmarks', run: () => sendIpc({ type: 'navigate', url: 'pacbrowse://bookmarks' }) },
+                { icon: '🕒', label: 'History', run: () => sendIpc({ type: 'navigate', url: 'pacbrowse://history' }) },
+                { icon: '⬇', label: 'Downloads', run: () => sendIpc({ type: 'navigate', url: 'pacbrowse://downloads' }) },
+                { icon: '⚙', label: 'Settings', run: () => sendIpc({ type: 'navigate', url: 'pacbrowse://settings' }) },
+                { icon: '🛡', label: adOn ? 'AdBlock ON' : 'AdBlock OFF', run: () => sendIpc({ type: 'toggle_adblock' }) },
+                { icon: '🎨', label: 'Next Theme', run: () => {
+                    const order = ['arcade', 'cyber', 'emerald', 'crimson', 'midnight'];
+                    const cur = cachedSettings.theme_accent || 'arcade';
+                    const next = order[(order.indexOf(cur) + 1) % order.length];
+                    document.documentElement.setAttribute('data-theme', next);
+                    sendIpc({
+                        type: 'update_settings',
+                        adblock_enabled: document.getElementById('sd-adblock').checked,
+                        cosmetic_filtering: document.getElementById('sd-cosmetic').checked,
+                        block_popups: document.getElementById('sd-popups').checked,
+                        show_bookmarks_bar: cachedSettings.show_bookmarks_bar !== false,
+                        search_engine: cachedSettings.search_engine || 'google',
+                        theme_accent: next,
+                        theme_mode: cachedSettings.theme_mode || 'dark',
+                        crt_enabled: document.getElementById('sd-crt').checked,
+                        work_mode: !!cachedSettings.work_mode,
+                    });
+                }},
+                { icon: '🎮', label: 'Pac-Man', run: () => sendIpc({ type: 'navigate', url: 'pacbrowse://newtab' }) },
+                { icon: '🔍', label: 'Find in Page', run: () => toggleFindBar(true) },
+            ];
+        }
+
+        function renderCmdGrid() {
+            const items = cmdItems();
+            cmdIdx = Math.max(0, Math.min(items.length - 1, cmdIdx));
+            cmdGrid.innerHTML = '';
+            items.forEach((it, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'ctrl-cmd-tile' + (idx === cmdIdx ? ' focused' : '');
+                btn.innerHTML = `<span class="cti">${it.icon}</span><span>${it.label}</span>`;
+                btn.addEventListener('click', () => {
+                    closeOverlays(true);
+                    it.run();
+                });
+                cmdGrid.appendChild(btn);
+            });
+        }
+
+        function openCommandMenu() {
+            closeOmniDropdown();
+            closeSettingsDropdown();
+            closeDownloadsDropdown();
+            oskOpen = false;
+            oskBackdrop.classList.remove('visible');
+            cmdOpen = true;
+            cmdIdx = 0;
+            renderCmdGrid();
+            cmdBackdrop.classList.add('visible');
+            sendIpc({ type: 'omnibox_dropdown', extra_height: 3200 });
+        }
+
+        function buildOskSuggestions(remoteQueries = []) {
+            const val = oskMirror.value;
+            const trimmed = val.trim();
+            const ql = trimmed.toLowerCase();
+            const out = [];
+            const seen = new Set();
+            const push = (icon, label, value, isDirectSubmit = false) => {
+                const k = String(value).toLowerCase();
+                if (!value || seen.has(k) || out.length >= 6) return;
+                seen.add(k);
+                out.push({ icon, label, value, isDirectSubmit });
+            };
+
+            if (oskInputType === 'email' || (trimmed.includes('@') && !trimmed.includes(' '))) {
+                const base = trimmed.split('@')[0] || '';
+                if (base) {
+                    ['@gmail.com', '@outlook.com', '@yahoo.com', '@icloud.com'].forEach(dom => {
+                        push('✉️', `${base}${dom}`, `${base}${dom}`, false);
+                    });
+                }
+            } else {
+                buildOmniSuggestions(val, remoteQueries).forEach(s => {
+                    push(s.icon, s.title, s.url, oskSource === 'omnibox');
+                });
+                if (trimmed && !trimmed.includes(' ') && !trimmed.includes('.') && !trimmed.startsWith('http')) {
+                    ['.com', '.co.nz', '.org'].forEach(tld => {
+                        push('🌐', `${trimmed}${tld}`, `${trimmed}${tld}`, oskSource === 'omnibox');
+                    });
+                }
+            }
+            return out;
+        }
+
+        function renderOskSuggestions(remoteQueries = []) {
+            oskSuggList = buildOskSuggestions(remoteQueries);
+            if (oskSuggIdx >= oskSuggList.length) oskSuggIdx = Math.max(0, oskSuggList.length - 1);
+            oskSuggEl.innerHTML = '';
+            if (oskSuggList.length === 0) {
+                const empty = document.createElement('span');
+                empty.style.cssText = 'font-size:11px;color:#64748b;padding:4px 6px';
+                empty.textContent = 'Start typing for synced search, bookmark & history suggestions...';
+                oskSuggEl.appendChild(empty);
+                return;
+            }
+            oskSuggList.forEach((item, idx) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'ctrl-osk-sugg-btn' + (oskRow === -1 && idx === oskSuggIdx ? ' focused' : '');
+                b.textContent = `${item.icon} ${item.label}`;
+                b.addEventListener('click', () => applySuggestion(item));
+                oskSuggEl.appendChild(b);
+            });
+            const selBtn = oskSuggEl.querySelector('.ctrl-osk-sugg-btn.focused');
+            if (selBtn) selBtn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+        }
+
+        function fetchOskSuggestions() {
+            renderOskSuggestions([]);
+            clearTimeout(oskSuggestTimer);
+            const q = oskMirror.value.trim();
+            if (!q || oskInputType === 'password' || oskInputType === 'email' || q.startsWith('http://') || q.startsWith('https://')) {
+                return;
+            }
+            oskSuggestTimer = setTimeout(() => {
+                const old = document.getElementById('pac-osk-jsonp');
+                if (old) old.remove();
+                window.__pacOskCb = (data) => {
+                    if (oskOpen && oskMirror.value.trim() === q && Array.isArray(data) && Array.isArray(data[1])) {
+                        const list = data[1].map(x => Array.isArray(x) ? x[0] : x).filter(Boolean).slice(0, 4);
+                        renderOskSuggestions(list);
+                    }
+                };
+                const s = document.createElement('script');
+                s.id = 'pac-osk-jsonp';
+                s.src = `https://suggestqueries.google.com/complete/search?client=youtube&q=${encodeURIComponent(q)}&callback=__pacOskCb`;
+                document.head.appendChild(s);
+            }, 120);
+        }
+
+        function syncOskValue(submit = false) {
+            const val = oskMirror.value;
+            if (oskSource === 'omnibox') {
+                omnibox.value = val;
+                if (submit) {
+                    closeOverlays(true);
+                    sendIpc({ type: 'navigate', url: val.trim() });
+                    return;
+                }
+            } else {
+                sendIpc({ type: 'controller_osk_sync', value: val, submit });
+                if (submit) {
+                    closeOverlays(true);
+                    return;
+                }
+            }
+            fetchOskSuggestions();
+        }
+
+        function applySuggestion(item) {
+            if (!item) return;
+            oskMirror.value = item.value;
+            if (oskSource === 'omnibox') {
+                omnibox.value = item.value;
+                closeOverlays(true);
+                sendIpc({ type: 'navigate', url: item.value });
+            } else {
+                syncOskValue(true);
+            }
+        }
+
+        function renderOskKeys() {
+            const rows = OSK_LAYERS[oskLayer] || OSK_LAYERS.lower;
+            oskRowsEl.innerHTML = '';
+            rows.forEach((keys, rIdx) => {
+                const rowEl = document.createElement('div');
+                rowEl.className = 'ctrl-osk-row';
+                keys.forEach((k, cIdx) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    let cls = 'ctrl-osk-key';
+                    if (k === 'Space') cls += ' space';
+                    else if (['⌫', '⇧', '!#1', 'abc', '.com', 'https://', '@gmail.com'].includes(k)) cls += ' wide';
+                    if (k === 'Go') cls += ' wide primary';
+                    if (oskRow === rIdx && oskCol === cIdx) cls += ' focused';
+                    btn.className = cls;
+                    btn.textContent = k === 'Space' ? '␣ Space' : (k === 'Go' ? '↵ Go' : k);
+                    btn.addEventListener('click', () => pressOskKey(k));
+                    rowEl.appendChild(btn);
+                });
+                oskRowsEl.appendChild(rowEl);
+            });
+            renderOskSuggestions(oskSuggList.filter(x => x.icon === '🔍').map(x => x.value));
+        }
+
+        function pressOskKey(k) {
+            if (k === '⌫') {
+                oskMirror.value = oskMirror.value.slice(0, -1);
+                syncOskValue(false);
+            } else if (k === 'Space') {
+                oskMirror.value += ' ';
+                syncOskValue(false);
+            } else if (k === '⇧') {
+                oskLayer = oskLayer === 'lower' ? 'upper' : 'lower';
+                renderOskKeys();
+            } else if (k === '!#1') {
+                oskLayer = 'sym';
+                oskCol = Math.min(oskCol, (OSK_LAYERS[oskLayer][oskRow] || []).length - 1);
+                renderOskKeys();
+            } else if (k === 'abc') {
+                oskLayer = 'lower';
+                oskCol = Math.min(oskCol, (OSK_LAYERS[oskLayer][oskRow] || []).length - 1);
+                renderOskKeys();
+            } else if (k === 'Go') {
+                syncOskValue(true);
+            } else {
+                oskMirror.value += k;
+                syncOskValue(false);
+            }
+        }
+
+        function openOsk(opts = {}) {
+            closeOmniDropdown();
+            closeSettingsDropdown();
+            closeDownloadsDropdown();
+            cmdOpen = false;
+            cmdBackdrop.classList.remove('visible');
+
+            oskSource = opts.source || 'omnibox';
+            oskInputType = opts.input_type || 'text';
+            oskBadge.textContent = oskSource === 'omnibox'
+                ? '🌐 Address & Search'
+                : `📝 ${opts.placeholder || 'Text Input'}`;
+            oskMirror.type = oskInputType === 'password' ? 'password' : 'text';
+            oskMirror.value = String(opts.value ?? '');
+            oskLayer = 'lower';
+            oskRow = 1;
+            oskCol = 4;
+            oskOpen = true;
+            renderOskKeys();
+            fetchOskSuggestions();
+            oskBackdrop.classList.add('visible');
+            sendIpc({ type: 'omnibox_dropdown', extra_height: 3200 });
+            setTimeout(() => oskMirror.focus(), 20);
+        }
+
+        function closeOverlays(restoreFocus = false) {
+            const wasOpen = oskOpen || cmdOpen;
+            oskOpen = false;
+            cmdOpen = false;
+            oskBackdrop.classList.remove('visible');
+            cmdBackdrop.classList.remove('visible');
+            if (wasOpen) {
+                sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+                if (restoreFocus) sendIpc({ type: 'focus_tab' });
+            }
+        }
+
+        oskMirror.addEventListener('input', () => syncOskValue(false));
+        oskMirror.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                syncOskValue(true);
+            }
+        });
+        cmdBackdrop.addEventListener('click', (e) => {
+            if (e.target === cmdBackdrop) closeOverlays(true);
+        });
+        oskBackdrop.addEventListener('click', (e) => {
+            if (e.target === oskBackdrop) closeOverlays(true);
+        });
+
+        let analogDirState = { dir: null, since: 0, lastFire: 0 };
+        function onEvent(ev) {
+            if (!ev) return;
+            if (ev.kind === 'analog' && (cmdOpen || oskOpen)) {
+                const lx = ev.lx || 0, ly = ev.ly || 0;
+                let dir = null;
+                if (Math.abs(lx) > Math.abs(ly)) {
+                    if (lx > 0.55) dir = 'dpad_right';
+                    else if (lx < -0.55) dir = 'dpad_left';
+                } else {
+                    if (ly > 0.55) dir = 'dpad_down';
+                    else if (ly < -0.55) dir = 'dpad_up';
+                }
+                const now = performance.now();
+                if (!dir) {
+                    analogDirState.dir = null;
+                } else if (dir !== analogDirState.dir) {
+                    analogDirState.dir = dir;
+                    analogDirState.since = now;
+                    analogDirState.lastFire = now;
+                    onEvent({ kind: 'button', button: dir, pressed: true, repeat: false });
+                } else if (now - analogDirState.since >= 240 && now - analogDirState.lastFire >= 110) {
+                    analogDirState.lastFire = now;
+                    onEvent({ kind: 'button', button: dir, pressed: true, repeat: true });
+                }
+                return;
+            }
+            if (ev.kind !== 'button' || !ev.pressed) return;
+            const btn = ev.button;
+
+            if (!cmdOpen && !oskOpen && btn === 'b') {
+                closeAllPopups(true);
+                sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+                return;
+            }
+
+            if (cmdOpen) {
+                const cols = 4;
+                const total = cmdItems().length;
+                if (btn === 'dpad_left') cmdIdx = (cmdIdx + total - 1) % total;
+                else if (btn === 'dpad_right') cmdIdx = (cmdIdx + 1) % total;
+                else if (btn === 'dpad_up') cmdIdx = Math.max(0, cmdIdx - cols);
+                else if (btn === 'dpad_down') cmdIdx = Math.min(total - 1, cmdIdx + cols);
+                else if (btn === 'a') {
+                    const chosen = cmdItems()[cmdIdx];
+                    closeOverlays(true);
+                    if (chosen) chosen.run();
+                    return;
+                } else if (btn === 'b' || btn === 'start' || btn === 'y') {
+                    closeOverlays(true);
+                    return;
+                }
+                renderCmdGrid();
+                return;
+            }
+
+            if (oskOpen) {
+                const rows = OSK_LAYERS[oskLayer] || OSK_LAYERS.lower;
+                if (btn === 'dpad_left') {
+                    if (oskRow === -1) {
+                        if (oskSuggList.length > 0) oskSuggIdx = (oskSuggIdx + oskSuggList.length - 1) % oskSuggList.length;
+                    } else {
+                        const len = rows[oskRow].length;
+                        oskCol = (oskCol + len - 1) % len;
+                    }
+                } else if (btn === 'dpad_right') {
+                    if (oskRow === -1) {
+                        if (oskSuggList.length > 0) oskSuggIdx = (oskSuggIdx + 1) % oskSuggList.length;
+                    } else {
+                        const len = rows[oskRow].length;
+                        oskCol = (oskCol + 1) % len;
+                    }
+                } else if (btn === 'dpad_up') {
+                    if (oskRow > 0) {
+                        oskRow--;
+                        oskCol = Math.min(oskCol, rows[oskRow].length - 1);
+                    } else if (oskRow === 0 && oskSuggList.length > 0) {
+                        oskRow = -1;
+                        oskSuggIdx = Math.min(oskSuggIdx, oskSuggList.length - 1);
+                    }
+                } else if (btn === 'dpad_down') {
+                    if (oskRow === -1) {
+                        oskRow = 0;
+                        oskCol = Math.min(oskCol, rows[0].length - 1);
+                    } else if (oskRow < rows.length - 1) {
+                        oskRow++;
+                        oskCol = Math.min(oskCol, rows[oskRow].length - 1);
+                    }
+                } else if (btn === 'a') {
+                    if (oskRow === -1 && oskSuggList[oskSuggIdx]) {
+                        applySuggestion(oskSuggList[oskSuggIdx]);
+                    } else if (rows[oskRow] && rows[oskRow][oskCol]) {
+                        pressOskKey(rows[oskRow][oskCol]);
+                    }
+                    return;
+                } else if (btn === 'x') {
+                    pressOskKey('⌫');
+                    return;
+                } else if (btn === 'y') {
+                    pressOskKey('Space');
+                    return;
+                } else if (btn === 'lt') {
+                    oskLayer = oskLayer === 'lower' ? 'upper' : (oskLayer === 'upper' ? 'sym' : 'lower');
+                    if (oskRow >= 0) oskCol = Math.min(oskCol, (OSK_LAYERS[oskLayer][oskRow] || []).length - 1);
+                } else if (btn === 'start' || btn === 'rt') {
+                    syncOskValue(true);
+                    return;
+                } else if (btn === 'b') {
+                    closeOverlays(true);
+                    return;
+                }
+                renderOskKeys();
+                return;
+            }
+        }
+
+        window.__pacChromeCtrl = {
+            onEvent,
+            openOsk,
+            openCommandMenu,
+            closeOverlays,
+            isOverlayOpen: () => oskOpen || cmdOpen,
+        };
+    })();
 
     sendIpc({ type: 'chrome_ready' });
 </script>

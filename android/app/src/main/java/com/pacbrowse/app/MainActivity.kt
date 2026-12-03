@@ -18,10 +18,13 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -134,6 +137,52 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bgExecutor = Executors.newSingleThreadExecutor()
 
+    private val controllerScript: String by lazy {
+        assets.open("controller.js").bufferedReader().use { it.readText() }
+    }
+    private var controllerOsk: ControllerOskOverlay? = null
+    private var controllerCmd: ControllerCommandOverlay? = null
+    private var ctrlStickLx = 0f
+    private var ctrlStickLy = 0f
+    private var ctrlStickRx = 0f
+    private var ctrlStickRy = 0f
+    private var ctrlHatX = 0
+    private var ctrlHatY = 0
+    private var ctrlLtDown = false
+    private var ctrlRtDown = false
+    private var ctrlAnalogTickerRunning = false
+    private var ctrlHatHoldBtn: String? = null
+    private var ctrlHatHoldSince = 0L
+    private var ctrlHatLastFire = 0L
+
+    private val analogTickRunnable = object : Runnable {
+        override fun run() {
+            val activeHatBtn = when {
+                ctrlHatY < 0 -> "dpad_up"
+                ctrlHatY > 0 -> "dpad_down"
+                ctrlHatX < 0 -> "dpad_left"
+                ctrlHatX > 0 -> "dpad_right"
+                else -> null
+            }
+            val anyStick = ctrlStickLx != 0f || ctrlStickLy != 0f || ctrlStickRx != 0f || ctrlStickRy != 0f
+            if (!anyStick && activeHatBtn == null) {
+                ctrlAnalogTickerRunning = false
+                return
+            }
+            if (anyStick) {
+                dispatchControllerAnalog(ctrlStickLx, ctrlStickLy, ctrlStickRx, ctrlStickRy, 16)
+            }
+            if (activeHatBtn != null && activeHatBtn == ctrlHatHoldBtn) {
+                val now = SystemClock.uptimeMillis()
+                if (now - ctrlHatHoldSince >= 260L && now - ctrlHatLastFire >= 95L) {
+                    ctrlHatLastFire = now
+                    dispatchControllerButton(activeHatBtn, pressed = true, repeat = true)
+                }
+            }
+            mainHandler.postDelayed(this, 16L)
+        }
+    }
+
     private val installPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -224,6 +273,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         bindViews()
+        setupControllerOverlays()
         setupWindowInsets()
         setupListeners()
         setupBackNavigation()
@@ -290,6 +340,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        mainHandler.removeCallbacks(analogTickRunnable)
+        ctrlAnalogTickerRunning = false
+        ctrlStickLx = 0f
+        ctrlStickLy = 0f
+        ctrlStickRx = 0f
+        ctrlStickRy = 0f
         if (!data.settings.workMode) {
             arcadeWebView?.evaluateJavascript(
                 "window.__pauseForBrowse && window.__pauseForBrowse();",
@@ -438,6 +494,14 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (controllerOsk?.isShowing == true) {
+                    controllerOsk?.dismiss()
+                    return
+                }
+                if (controllerCmd?.isShowing == true) {
+                    controllerCmd?.dismiss()
+                    return
+                }
                 if (!data.settings.workMode) {
                     setWorkMode(true, showToast = false)
                     return
@@ -457,6 +521,261 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    private fun setupControllerOverlays() {
+        val host = findViewById<FrameLayout>(android.R.id.content) ?: return
+        controllerOsk = ControllerOskOverlay(
+            context = this,
+            hostContainer = host,
+            mainHandler = mainHandler,
+            bgExecutor = bgExecutor,
+            dataProvider = { data },
+            themeProvider = { resolveControllerThemeColors() },
+            onSync = { source, value, submit -> handleControllerOskSync(source, value, submit) },
+            onClose = {}
+        )
+        controllerCmd = ControllerCommandOverlay(
+            context = this,
+            hostContainer = host,
+            themeProvider = { resolveControllerThemeColors() },
+            itemsProvider = { buildControllerCommandItems() },
+            onClose = {}
+        )
+    }
+
+    private fun resolveControllerThemeColors(): ControllerThemeColors {
+        val p = resolveThemePalette()
+        return ControllerThemeColors(
+            isLight = p.isLight,
+            surfaceBg = p.surfaceBg,
+            pillBg = p.pillBg,
+            btnBg = p.btnBg,
+            border = p.border,
+            text = p.text,
+            muted = p.muted,
+            accent = p.accent
+        )
+    }
+
+    private fun buildControllerCommandItems(): List<ControllerCommandOverlay.CmdItem> = listOf(
+        ControllerCommandOverlay.CmdItem("🔍", "Search / URL") {
+            val existing = currentTab()?.url?.takeUnless { it.startsWith("pacbrowse://newtab") }.orEmpty()
+            openControllerOsk("omnibox", existing, "Search Google or enter URL...", "url")
+        },
+        ControllerCommandOverlay.CmdItem("🏠", "Home") {
+            if (!data.settings.workMode) setWorkMode(true, showToast = false)
+            navigateCurrentTab("pacbrowse://newtab")
+        },
+        ControllerCommandOverlay.CmdItem("➕", "New Tab") {
+            if (!data.settings.workMode) setWorkMode(true, showToast = false)
+            createTab("pacbrowse://newtab", select = true)
+        },
+        ControllerCommandOverlay.CmdItem("📑", "Tabs") {
+            if (!data.settings.workMode) setWorkMode(true, showToast = false)
+            openTabsSheet()
+        },
+        ControllerCommandOverlay.CmdItem("⬅", "Back") {
+            currentTab()?.webView?.takeIf { it.canGoBack() }?.goBack()
+        },
+        ControllerCommandOverlay.CmdItem("⟳", "Reload") {
+            currentTab()?.webView?.reload()
+        },
+        ControllerCommandOverlay.CmdItem(
+            if (data.settings.workMode) "🕹️" else "💼",
+            if (data.settings.workMode) "Arcade" else "Work Mode"
+        ) { toggleWorkArcadeMode() },
+        ControllerCommandOverlay.CmdItem("⭐", "Bookmarks") {
+            if (!data.settings.workMode) setWorkMode(true, showToast = false)
+            navigateCurrentTab("pacbrowse://bookmarks")
+        },
+        ControllerCommandOverlay.CmdItem("🕒", "History") {
+            if (!data.settings.workMode) setWorkMode(true, showToast = false)
+            navigateCurrentTab("pacbrowse://history")
+        },
+        ControllerCommandOverlay.CmdItem("⚙", "Settings") {
+            if (!data.settings.workMode) setWorkMode(true, showToast = false)
+            navigateCurrentTab("pacbrowse://settings")
+        },
+        ControllerCommandOverlay.CmdItem("🎨", "Theme") { btnThemeCycle.performClick() },
+        ControllerCommandOverlay.CmdItem("⋮", "Menu") { btnMenu.performClick() }
+    )
+
+    private fun openControllerOsk(source: String, initialValue: String, placeholder: String, inputType: String) {
+        controllerCmd?.dismiss()
+        controllerOsk?.show(source, initialValue, placeholder, inputType)
+    }
+
+    private fun handleControllerOskSync(source: String, value: String, submit: Boolean) {
+        if (source == "omnibox") {
+            if (!data.settings.workMode && submit) {
+                setWorkMode(true, showToast = false)
+            }
+            omniboxInput.setText(value)
+            omniboxInput.setSelection(value.length.coerceAtMost(omniboxInput.text?.length ?: 0))
+            if (submit) {
+                val resolved = BrowserData.resolveOmniboxInput(value, data.settings.searchEngine)
+                navigateCurrentTab(resolved)
+                hideKeyboard(omniboxInput)
+                omniboxInput.clearFocus()
+            }
+            return
+        }
+        val targetView = if (!data.settings.workMode) arcadeWebView else currentTab()?.webView
+        val valJson = JSONObject.quote(value)
+        targetView?.evaluateJavascript(
+            "window.__pacCtrl && window.__pacCtrl.applyOskValue($valJson, $submit);",
+            null
+        )
+    }
+
+    private fun activeControllerWebView(): WebView? =
+        if (!data.settings.workMode) arcadeWebView else currentTab()?.webView
+
+    private fun dispatchControllerButton(button: String, pressed: Boolean, repeat: Boolean) {
+        if (controllerOsk?.isShowing == true) {
+            controllerOsk?.handleButton(button, pressed)
+            return
+        }
+        if (controllerCmd?.isShowing == true) {
+            controllerCmd?.handleButton(button, pressed)
+            return
+        }
+        val btnJson = JSONObject.quote(button)
+        activeControllerWebView()?.evaluateJavascript(
+            "window.__pacCtrl && window.__pacCtrl.handleButton($btnJson, $pressed, $repeat);",
+            null
+        )
+    }
+
+    private fun dispatchControllerAnalog(lx: Float, ly: Float, rx: Float, ry: Float, dtMs: Int) {
+        if (controllerOsk?.isShowing == true) {
+            controllerOsk?.handleAnalog(lx, ly)
+            return
+        }
+        if (controllerCmd?.isShowing == true) {
+            controllerCmd?.handleAnalog(lx, ly)
+            return
+        }
+        activeControllerWebView()?.evaluateJavascript(
+            "window.__pacCtrl && window.__pacCtrl.handleAnalog($lx, $ly, $rx, $ry, $dtMs);",
+            null
+        )
+    }
+
+    private fun ensureAnalogTickerRunning() {
+        val hasHat = ctrlHatX != 0 || ctrlHatY != 0
+        val hasStick = ctrlStickLx != 0f || ctrlStickLy != 0f || ctrlStickRx != 0f || ctrlStickRy != 0f
+        if ((hasStick || hasHat) && !ctrlAnalogTickerRunning) {
+            ctrlAnalogTickerRunning = true
+            mainHandler.postDelayed(analogTickRunnable, 16L)
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK &&
+            (controllerOsk?.isShowing == true || controllerCmd?.isShowing == true)
+        ) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                if (controllerOsk?.isShowing == true) controllerOsk?.dismiss()
+                else controllerCmd?.dismiss()
+            }
+            return true
+        }
+        val isCtrlSource = event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+            event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
+            event.isFromSource(InputDevice.SOURCE_DPAD)
+        val btn = ControllerSupport.mapKeyCodeToButton(event.keyCode, isCtrlSource)
+        if (btn != null && isCtrlSource) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    dispatchControllerButton(btn, pressed = true, repeat = event.repeatCount > 0)
+                    return true
+                }
+                KeyEvent.ACTION_UP -> {
+                    dispatchControllerButton(btn, pressed = false, repeat = false)
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val isCtrl = event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
+            event.isFromSource(InputDevice.SOURCE_GAMEPAD)
+        if (!isCtrl || event.action != MotionEvent.ACTION_MOVE) {
+            return super.dispatchGenericMotionEvent(event)
+        }
+
+        ctrlStickLx = ControllerSupport.applyDeadzone(event.getAxisValue(MotionEvent.AXIS_X))
+        ctrlStickLy = ControllerSupport.applyDeadzone(event.getAxisValue(MotionEvent.AXIS_Y))
+        val rawZ = event.getAxisValue(MotionEvent.AXIS_Z)
+        val rawRx = event.getAxisValue(MotionEvent.AXIS_RX)
+        val rawRz = event.getAxisValue(MotionEvent.AXIS_RZ)
+        val rawRy = event.getAxisValue(MotionEvent.AXIS_RY)
+        ctrlStickRx = ControllerSupport.applyDeadzone(if (kotlin.math.abs(rawZ) > 0.05f) rawZ else rawRx)
+        ctrlStickRy = ControllerSupport.applyDeadzone(if (kotlin.math.abs(rawRz) > 0.05f) rawRz else rawRy)
+
+        val hatX = when {
+            event.getAxisValue(MotionEvent.AXIS_HAT_X) < -0.5f -> -1
+            event.getAxisValue(MotionEvent.AXIS_HAT_X) > 0.5f -> 1
+            else -> 0
+        }
+        val hatY = when {
+            event.getAxisValue(MotionEvent.AXIS_HAT_Y) < -0.5f -> -1
+            event.getAxisValue(MotionEvent.AXIS_HAT_Y) > 0.5f -> 1
+            else -> 0
+        }
+        if (hatX != ctrlHatX) {
+            if (ctrlHatX < 0) dispatchControllerButton("dpad_left", pressed = false, repeat = false)
+            else if (ctrlHatX > 0) dispatchControllerButton("dpad_right", pressed = false, repeat = false)
+            ctrlHatX = hatX
+            val btn = if (hatX < 0) "dpad_left" else if (hatX > 0) "dpad_right" else null
+            if (btn != null) {
+                ctrlHatHoldBtn = btn
+                ctrlHatHoldSince = SystemClock.uptimeMillis()
+                ctrlHatLastFire = ctrlHatHoldSince
+                dispatchControllerButton(btn, pressed = true, repeat = false)
+            } else if (ctrlHatY == 0) {
+                ctrlHatHoldBtn = null
+            }
+        }
+        if (hatY != ctrlHatY) {
+            if (ctrlHatY < 0) dispatchControllerButton("dpad_up", pressed = false, repeat = false)
+            else if (ctrlHatY > 0) dispatchControllerButton("dpad_down", pressed = false, repeat = false)
+            ctrlHatY = hatY
+            val btn = if (hatY < 0) "dpad_up" else if (hatY > 0) "dpad_down" else null
+            if (btn != null) {
+                ctrlHatHoldBtn = btn
+                ctrlHatHoldSince = SystemClock.uptimeMillis()
+                ctrlHatLastFire = ctrlHatHoldSince
+                dispatchControllerButton(btn, pressed = true, repeat = false)
+            } else if (ctrlHatX == 0) {
+                ctrlHatHoldBtn = null
+            }
+        }
+
+        val lt = maxOf(
+            event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
+            event.getAxisValue(MotionEvent.AXIS_BRAKE)
+        ) > 0.45f
+        val rt = maxOf(
+            event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
+            event.getAxisValue(MotionEvent.AXIS_GAS)
+        ) > 0.45f
+        if (lt != ctrlLtDown) {
+            ctrlLtDown = lt
+            dispatchControllerButton("lt", pressed = lt, repeat = false)
+        }
+        if (rt != ctrlRtDown) {
+            ctrlRtDown = rt
+            dispatchControllerButton("rt", pressed = rt, repeat = false)
+        }
+
+        dispatchControllerAnalog(ctrlStickLx, ctrlStickLy, ctrlStickRx, ctrlStickRy, 16)
+        ensureAnalogTickerRunning()
+        return true
     }
 
     private fun currentTab(): TabEntry? = tabs.getOrNull(activeTabIndex)
@@ -612,6 +931,7 @@ class MainActivity : AppCompatActivity() {
                         view?.evaluateJavascript(AdBlocker.cosmeticScript(), null)
                     }
                 }
+                view?.evaluateJavascript(controllerScript, null)
                 if (currentTab()?.id == tabId) {
                     updateOmnibox(displayUrl)
                     updateBookmarkStar(displayUrl)
@@ -1212,6 +1532,7 @@ class MainActivity : AppCompatActivity() {
                     "window.__onProfileUpdated && window.__onProfileUpdated(${data.toPacJson()});",
                     null
                 )
+                view?.evaluateJavascript(controllerScript, null)
             }
 
             override fun onRenderProcessGone(
@@ -2067,6 +2388,23 @@ class MainActivity : AppCompatActivity() {
             "nav_back" -> currentTab()?.webView?.takeIf { it.canGoBack() }?.goBack()
             "nav_forward" -> currentTab()?.webView?.takeIf { it.canGoForward() }?.goForward()
             "nav_reload" -> currentTab()?.webView?.reload()
+            "prev_tab" -> if (tabs.size > 1) {
+                switchToTab((activeTabIndex + tabs.size - 1) % tabs.size)
+            }
+            "next_tab" -> if (tabs.size > 1) {
+                switchToTab((activeTabIndex + 1) % tabs.size)
+            }
+            "controller_open_osk" -> {
+                val src = obj.optString("source", "omnibox")
+                val rawVal = obj.optString("value", "")
+                val initVal = if (src == "omnibox" && rawVal.startsWith("pacbrowse://newtab")) "" else rawVal
+                val ph = obj.optString("placeholder", "")
+                val inputType = obj.optString("input_type", "text")
+                openControllerOsk(src, initVal, ph, inputType)
+            }
+            "controller_command_menu" -> {
+                controllerCmd?.show()
+            }
             "toggle_bookmark" -> {
                 val tab = currentTab() ?: return
                 data.toggleBookmark(tab.title, tab.url)

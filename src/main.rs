@@ -4,6 +4,7 @@ mod adblock;
 mod browser_import;
 mod events;
 mod extensions;
+mod gamepad;
 mod platform;
 mod state;
 mod window_ipc;
@@ -29,6 +30,7 @@ const OFFLINE_HTML: &str = include_str!("../assets/offline.html");
 const INTERNAL_HTML: &str = include_str!("../assets/internal.html");
 const PACMAN_CSS: &str = include_str!("../assets/pacman.css");
 const PACMAN_JS: &str = include_str!("../assets/pacman.js");
+const CONTROLLER_JS: &str = include_str!("../assets/controller.js");
 const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
 const ARCADE_BG_JPG: &[u8] = include_bytes!("../assets/arcade-bg.jpg");
@@ -320,6 +322,49 @@ enum IpcMsg {
     InstallExtensionArchive,
     ToggleExtension { id: String, enabled: bool },
     RemoveExtension { id: String },
+    ControllerOpenOsk {
+        source: Option<String>,
+        value: Option<String>,
+        placeholder: Option<String>,
+        input_type: Option<String>,
+    },
+    ControllerOskSync {
+        value: String,
+        #[serde(default)]
+        submit: bool,
+    },
+    ControllerCommandMenu,
+    PrevTab,
+    NextTab,
+}
+
+fn switch_relative_tab(
+    window: &Window,
+    chrome: &WebView,
+    tabs: &[Tab],
+    active_tab_id: &mut u64,
+    active_tab_atomic: &std::sync::atomic::AtomicU64,
+    split_groups: &[SplitGroup],
+    data: &BrowserData,
+    find_bar_open: bool,
+    dl_bar_open: bool,
+    forward: bool,
+) {
+    if tabs.len() > 1
+        && let Some(pos) = tabs.iter().position(|t| t.id == *active_tab_id)
+    {
+        let next_pos = if forward {
+            (pos + 1) % tabs.len()
+        } else {
+            (pos + tabs.len() - 1) % tabs.len()
+        };
+        *active_tab_id = tabs[next_pos].id;
+        active_tab_atomic.store(*active_tab_id, std::sync::atomic::Ordering::Relaxed);
+        let ch = chrome_height(data, find_bar_open, dl_bar_open);
+        layout_views(window, chrome, tabs, *active_tab_id, split_groups, ch, 0);
+        sync_chrome_ui(chrome, tabs, *active_tab_id, split_groups, data);
+        let _ = tabs[next_pos].webview.focus();
+    }
 }
 
 fn extract_pacbrowse_page<'a>(host: &'a str, path: &'a str) -> &'a str {
@@ -587,7 +632,8 @@ fn build_tab_webview(
         .with_bounds(bounds)
         .with_url(&initial_webview_url)
         .with_initialization_script(SHORTCUT_INIT_SCRIPT)
-        .with_initialization_script(WEBSTORE_INSTALL_SCRIPT);
+        .with_initialization_script(WEBSTORE_INSTALL_SCRIPT)
+        .with_initialization_script(CONTROLLER_JS);
     #[cfg(target_os = "windows")]
     {
         use wry::WebViewBuilderExtWindows;
@@ -1000,6 +1046,7 @@ fn main() {
     std::thread::spawn(cleanup_update_residuals);
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    gamepad::start_gamepad_thread(proxy.clone());
 
     let window = WindowBuilder::new()
         .with_title("PacBrowse")
@@ -1199,6 +1246,35 @@ fn main() {
                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
             }
             Event::UserEvent(ue) => match ue {
+                UserEvent::Gamepad(ev) => {
+                    let ev_json = serde_json::to_string(&ev).unwrap_or_default();
+                    let dispatch_to_chrome = dropdown_extra > 0
+                        || matches!(ev, gamepad::GamepadEvent::ConnectionChanged { .. });
+                    if dispatch_to_chrome && !ev_json.is_empty() {
+                        let js = format!("window.__pacChromeCtrl && window.__pacChromeCtrl.onEvent({ev_json});");
+                        let _ = chrome_webview.evaluate_script(&js);
+                    }
+                    if dropdown_extra == 0
+                        && let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
+                    {
+                        match ev {
+                            gamepad::GamepadEvent::Button { button, pressed, repeat } => {
+                                let btn_json = serde_json::to_string(&button).unwrap_or_else(|_| "\"\"".to_string());
+                                let js = format!(
+                                    "window.__pacCtrl && window.__pacCtrl.handleButton({btn_json}, {pressed}, {repeat});"
+                                );
+                                let _ = t.webview.evaluate_script(&js);
+                            }
+                            gamepad::GamepadEvent::Analog { lx, ly, rx, ry, dt_ms } => {
+                                let js = format!(
+                                    "window.__pacCtrl && window.__pacCtrl.handleAnalog({lx}, {ly}, {rx}, {ry}, {dt_ms});"
+                                );
+                                let _ = t.webview.evaluate_script(&js);
+                            }
+                            gamepad::GamepadEvent::ConnectionChanged { .. } => {}
+                        }
+                    }
+                }
                 UserEvent::Relayout => {
                     let ch = {
                         let g = data.read().unwrap();
@@ -2503,6 +2579,71 @@ fn main() {
                                 });
                             }
                         }
+                        IpcMsg::ControllerOpenOsk {
+                            source,
+                            value,
+                            placeholder,
+                            input_type,
+                        } => {
+                            dropdown_extra = 3200;
+                            let g = data.read().unwrap();
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                            let _ = chrome_webview.focus();
+                            let payload = serde_json::json!({
+                                "source": source.unwrap_or_else(|| "omnibox".to_string()),
+                                "value": value.unwrap_or_default(),
+                                "placeholder": placeholder.unwrap_or_default(),
+                                "input_type": input_type.unwrap_or_else(|| "text".to_string()),
+                            });
+                            let _ = chrome_webview.evaluate_script(&format!(
+                                "window.__pacChromeCtrl && window.__pacChromeCtrl.openOsk({payload});"
+                            ));
+                        }
+                        IpcMsg::ControllerOskSync { value, submit } => {
+                            if submit {
+                                dropdown_extra = 0;
+                                let g = data.read().unwrap();
+                                let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
+                            }
+                            if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
+                                let val_json = serde_json::to_string(&value).unwrap_or_else(|_| "\"\"".to_string());
+                                let _ = t.webview.evaluate_script(&format!(
+                                    "window.__pacCtrl && window.__pacCtrl.applyOskValue({val_json}, {submit});"
+                                ));
+                                if submit {
+                                    let _ = t.webview.focus();
+                                }
+                            }
+                        }
+                        IpcMsg::ControllerCommandMenu => {
+                            dropdown_extra = 3200;
+                            let g = data.read().unwrap();
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                            let _ = chrome_webview.focus();
+                            let _ = chrome_webview.evaluate_script(
+                                "window.__pacChromeCtrl && window.__pacChromeCtrl.openCommandMenu();"
+                            );
+                        }
+                        IpcMsg::PrevTab | IpcMsg::NextTab => {
+                            let forward = matches!(msg, IpcMsg::NextTab);
+                            dropdown_extra = 0;
+                            let g = data.read().unwrap();
+                            switch_relative_tab(
+                                &window,
+                                &chrome_webview,
+                                &tabs,
+                                &mut active_tab_id,
+                                &active_tab_atomic,
+                                &split_groups,
+                                &g,
+                                find_bar_open,
+                                dl_bar_open,
+                                forward,
+                            );
+                        }
                         IpcMsg::ChromeReady => {
                             let g = data.read().unwrap();
                             let ch = chrome_height(&g, find_bar_open, dl_bar_open);
@@ -2585,22 +2726,19 @@ fn main() {
                                 }
                             }
                             "prev_tab" | "next_tab" => {
-                                if tabs.len() > 1
-                                    && let Some(pos) = tabs.iter().position(|t| t.id == active_tab_id)
-                                {
-                                    let next_pos = if action == "prev_tab" {
-                                        (pos + tabs.len() - 1) % tabs.len()
-                                    } else {
-                                        (pos + 1) % tabs.len()
-                                    };
-                                    active_tab_id = tabs[next_pos].id;
-                                    active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
-                                    let g = data.read().unwrap();
-                                    let ch = chrome_height(&g, find_bar_open, dl_bar_open);
-                                    layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
-                                    sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
-                                    let _ = tabs[next_pos].webview.focus();
-                                }
+                                let g = data.read().unwrap();
+                                switch_relative_tab(
+                                    &window,
+                                    &chrome_webview,
+                                    &tabs,
+                                    &mut active_tab_id,
+                                    &active_tab_atomic,
+                                    &split_groups,
+                                    &g,
+                                    find_bar_open,
+                                    dl_bar_open,
+                                    action == "next_tab",
+                                );
                             }
                             "zoom_in" | "zoom_out" | "zoom_reset" => {
                                 if let Some(t) = tabs.iter_mut().find(|t| t.id == active_tab_id) {

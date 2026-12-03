@@ -1,4 +1,5 @@
 use crate::extensions::ExtensionManifestInfo;
+use crate::gamepad::GamepadEvent;
 use crate::platform::BrowserExtensionInfo;
 use std::path::PathBuf;
 
@@ -43,4 +44,5 @@ pub enum UserEvent {
         unpacked_dir: PathBuf,
         info: ExtensionManifestInfo,
     },
+    Gamepad(GamepadEvent),
 }
