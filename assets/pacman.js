@@ -750,7 +750,7 @@
         overlayBtn.textContent = btnText;
         if (pauseSearchForm) pauseSearchForm.classList.toggle('visible', isPaused && !arcadeOnly);
         if (btnExit) {
-            btnExit.textContent = arcadeOnly ? '🌐 Browse Mode' : 'Exit Game';
+            btnExit.textContent = arcadeOnly ? '💼 Work Mode' : 'Exit Game';
             btnExit.classList.toggle('visible', isPaused);
         }
         if (btnOverlayCustomize) {
