@@ -529,23 +529,28 @@
             </div>
 
             ${!/Android/i.test(navigator.userAgent || '') ? `
-            <div class="card">
+            <div class="card" id="extensions-card">
                 <div class="card-title">Chrome Extensions (PC)</div>
                 ${EXTENSIONS_SUPPORTED ? `
                 <div class="row">
                     <div>
-                        <div class="row-label">Native WebView2 Extensions</div>
-                        <div class="row-desc">Load unpacked Chrome / Edge extension folders (containing <code>manifest.json</code>).</div>
+                        <div class="row-label">Install from Chrome Web Store, Archive, or Folder</div>
+                        <div class="row-desc">Paste a Chrome Web Store URL / ID, pick a <code>.crx</code> / <code>.zip</code> file, or load an unpacked folder (or click <strong>🧩 Add to PacBrowse</strong> directly on Chrome Web Store pages).</div>
                     </div>
-                    <div style="display:flex;gap:8px">
-                        <button class="btn" id="ext-add-btn">🧩 Load Unpacked</button>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                        <button class="btn" id="ext-archive-btn">📦 Install .crx / .zip</button>
+                        <button class="btn" id="ext-add-btn" style="background:#0284c7">📁 Load Unpacked</button>
                         <button class="btn" id="ext-refresh-btn" style="background:#334155">↻ Refresh</button>
                     </div>
+                </div>
+                <div class="toolbar-row" style="margin-top:8px">
+                    <input type="text" id="ext-store-input" placeholder="Paste Chrome Web Store URL or 32-char extension ID..." style="flex:1">
+                    <button class="btn" id="ext-store-btn">🧩 Install from Web Store</button>
                 </div>
                 <div id="ext-status" style="font-size:12.5px;color:#6ee7b7;margin-bottom:8px"></div>
                 <div id="ext-list"></div>
                 ` : `
-                <div class="row-desc">Native Chrome extensions are supported on <strong>Windows (Edge WebView2)</strong>. On Linux (WebKit2GTK 4.1), the WebKit engine does not include a Chrome WebExtension runtime; built-in Ghost-Shield AdBlock handles ad and tracker blocking natively.</div>
+                <div class="row-desc">Chrome extensions are not available on this platform.</div>
                 `}
             </div>
             ` : ''}
@@ -711,16 +716,23 @@
             if (!extList) return;
             extList.innerHTML = '';
             if (!Array.isArray(currentExtensions) || currentExtensions.length === 0) {
-                extList.innerHTML = '<div class="row-desc">No extensions installed yet. Click "Load Unpacked" to add an unpacked Chrome/Edge extension folder.</div>';
+                extList.innerHTML = '<div class="row-desc">No extensions installed yet. Visit the Chrome Web Store, paste a Store URL/ID above, or load a .crx / .zip / unpacked folder.</div>';
                 return;
             }
             currentExtensions.forEach(ext => {
                 const div = document.createElement('div');
                 div.className = 'list-item';
+                const modeLabel = ext.mode === 'native'
+                    ? '<span class="stat-badge" style="margin-left:6px">Native WebView2</span>'
+                    : (ext.mode === 'content_scripts'
+                        ? '<span class="stat-badge" style="margin-left:6px;background:rgba(56,189,248,0.16);color:#7dd3fc">Content Scripts</span>'
+                        : '<span class="stat-badge" style="margin-left:6px;background:rgba(244,63,94,0.18);color:#fda4af">Unsupported Chrome APIs</span>');
+                const ver = ext.version ? `v${esc(ext.version)} • ` : '';
+                const note = ext.note ? ` • ${esc(ext.note)}` : '';
                 div.innerHTML = `
                     <div style="min-width:0;flex:1">
-                        <div style="font-weight:600">${esc(ext.name || ext.id)}</div>
-                        <div class="list-meta">${esc(ext.id)}</div>
+                        <div style="font-weight:600">${esc(ext.name || ext.id)}${modeLabel}</div>
+                        <div class="list-meta">${ver}${esc(ext.id)}${note}</div>
                     </div>
                     <div style="display:flex;align-items:center;gap:10px">
                         <label class="switch"><input type="checkbox" ${ext.enabled ? 'checked' : ''}><span class="slider"></span></label>
@@ -747,10 +759,36 @@
         if (EXTENSIONS_SUPPORTED) {
             renderExtensions();
             const addBtn = document.getElementById('ext-add-btn');
+            const arcBtn = document.getElementById('ext-archive-btn');
             const refBtn = document.getElementById('ext-refresh-btn');
+            const storeBtn = document.getElementById('ext-store-btn');
+            const storeInp = document.getElementById('ext-store-input');
             if (addBtn) addBtn.addEventListener('click', () => sendIpc({ type: 'add_extension' }));
+            if (arcBtn) arcBtn.addEventListener('click', () => sendIpc({ type: 'install_extension_archive' }));
             if (refBtn) refBtn.addEventListener('click', () => sendIpc({ type: 'get_extensions' }));
+            if (storeBtn && storeInp) {
+                const submitStore = () => {
+                    const val = storeInp.value.trim();
+                    if (!val) return;
+                    const st = document.getElementById('ext-status');
+                    if (st) {
+                        st.style.color = '#7dd3fc';
+                        st.textContent = 'Downloading & unpacking Chrome extension...';
+                    }
+                    sendIpc({ type: 'install_webstore_extension', input: val });
+                };
+                storeBtn.addEventListener('click', submitStore);
+                storeInp.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') submitStore();
+                });
+            }
             sendIpc({ type: 'get_extensions' });
+            if (location.hash === '#extensions') {
+                setTimeout(() => {
+                    const card = document.getElementById('extensions-card');
+                    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }, 80);
+            }
         }
 
         const wlList = document.getElementById('wl-list');

@@ -1,4 +1,6 @@
+use crate::extensions::ExtensionManifestInfo;
 use crate::platform::BrowserExtensionInfo;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
 pub enum UserEvent {
@@ -36,4 +38,9 @@ pub enum UserEvent {
     OtherWindows(Vec<crate::window_ipc::WindowInfo>),
     ExtensionsUpdated(Vec<BrowserExtensionInfo>),
     ExtensionStatus { ok: bool, message: String },
+    ExtensionUnpacked {
+        id: String,
+        unpacked_dir: PathBuf,
+        info: ExtensionManifestInfo,
+    },
 }

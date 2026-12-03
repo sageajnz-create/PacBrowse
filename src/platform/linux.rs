@@ -1,8 +1,13 @@
 use crate::adblock::AdBlocker;
 use crate::events::UserEvent;
-use crate::platform::SharedBlockerState;
+use crate::extensions::{
+    ExtensionManifestInfo, copy_dir_recursive, load_locales_json, parse_manifest,
+};
+use crate::platform::{BrowserExtensionInfo, SharedBlockerState, extensions_dir_path};
 use gio::glib::translate::ToGlibPtr;
+use serde::{Deserialize, Serialize};
 use std::ffi::CString;
+use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, RwLock,
     atomic::{AtomicBool, Ordering},
@@ -13,7 +18,7 @@ use webkit2gtk::{
     CacheModel, DownloadExt, LoadEvent, MemoryPressureSettings, NavigationAction,
     NavigationPolicyDecisionExt, PolicyDecisionExt, SettingsExt, URIRequestExt,
     UserContentInjectedFrames, UserContentManagerExt, UserScript, UserScriptInjectionTime,
-    WebContextExt, WebViewExt, WebsiteDataManager,
+    UserStyleLevel, UserStyleSheet, WebContextExt, WebViewExt, WebsiteDataManager,
 };
 use gtk::prelude::*;
 use std::collections::hash_map::DefaultHasher;
@@ -28,6 +33,10 @@ thread_local! {
     static ACTIVE_DOWNLOADS: std::cell::RefCell<std::collections::HashMap<String, webkit2gtk::Download>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
     static YT_PRUNE_SCRIPTS: std::cell::RefCell<std::collections::HashMap<usize, UserScript>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+    static EXT_SCRIPTS: std::cell::RefCell<std::collections::HashMap<usize, Vec<UserScript>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+    static EXT_STYLES: std::cell::RefCell<std::collections::HashMap<usize, Vec<UserStyleSheet>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
@@ -266,6 +275,7 @@ pub fn install_tab_hooks(
 
     // 1. Network-level WebKit Content Blocker
     apply_content_blocker(&wk, &shared);
+    apply_linux_extensions(&wk);
 
     // 2. Subresource counter for AdBlock badge
     let shared_req = shared.clone();
@@ -943,4 +953,487 @@ pub fn set_chrome_overlay_visible(chrome: &WebView, visible: bool) {
             parent.hide();
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct LinuxExtensionRecord {
+    id: String,
+    name: String,
+    version: String,
+    path: String,
+    enabled: bool,
+    has_content_scripts: bool,
+    has_background: bool,
+    has_side_panel: bool,
+    has_action: bool,
+}
+
+fn linux_extensions_state_file() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("PacBrowse")
+        .join("extensions_linux.json")
+}
+
+fn load_linux_records() -> Vec<LinuxExtensionRecord> {
+    let path = linux_extensions_state_file();
+    std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_linux_records(records: &[LinuxExtensionRecord]) {
+    let path = linux_extensions_state_file();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(records) {
+        let _ = std::fs::write(&path, json);
+    }
+}
+
+fn to_browser_ext_info(rec: &LinuxExtensionRecord) -> BrowserExtensionInfo {
+    let (mode, note) = if rec.has_content_scripts {
+        if rec.has_background || rec.has_side_panel || rec.has_action {
+            (
+                "content_scripts".to_string(),
+                "Content scripts active on matching pages; Chrome background/sidePanel APIs require Windows or Chromium.".to_string(),
+            )
+        } else {
+            (
+                "content_scripts".to_string(),
+                "Content scripts & styles active on matching pages.".to_string(),
+            )
+        }
+    } else {
+        (
+            "unsupported_apis".to_string(),
+            "Uses Chrome background/sidePanel/action APIs not supported by WebKit2GTK 4.1 on Linux.".to_string(),
+        )
+    };
+    BrowserExtensionInfo {
+        id: rec.id.clone(),
+        name: rec.name.clone(),
+        enabled: rec.enabled,
+        version: rec.version.clone(),
+        mode,
+        note,
+    }
+}
+
+fn all_browser_ext_infos(records: &[LinuxExtensionRecord]) -> Vec<BrowserExtensionInfo> {
+    records.iter().map(to_browser_ext_info).collect()
+}
+
+fn record_from_manifest(
+    id: String,
+    unpacked_dir: &Path,
+    info: &ExtensionManifestInfo,
+    enabled: bool,
+) -> LinuxExtensionRecord {
+    LinuxExtensionRecord {
+        id,
+        name: info.name.clone(),
+        version: info.version.clone(),
+        path: unpacked_dir.to_string_lossy().to_string(),
+        enabled,
+        has_content_scripts: !info.content_scripts.is_empty(),
+        has_background: info.has_background,
+        has_side_panel: info.has_side_panel,
+        has_action: info.has_action,
+    }
+}
+
+fn expand_match_pattern(pat: &str) -> Vec<String> {
+    let p = pat.trim();
+    if p == "<all_urls>" {
+        return vec!["http://*/*".to_string(), "https://*/*".to_string()];
+    }
+    if let Some(rest) = p.strip_prefix("*://") {
+        return vec![format!("http://{rest}"), format!("https://{rest}")];
+    }
+    if p.starts_with("http://") || p.starts_with("https://") {
+        return vec![p.to_string()];
+    }
+    Vec::new()
+}
+
+fn safe_ext_file(ext_dir: &Path, rel: &str) -> Option<String> {
+    let clean_rel = rel.trim_start_matches('/');
+    if clean_rel.contains("..") {
+        return None;
+    }
+    let full = ext_dir.join(clean_rel);
+    if !full.is_file() {
+        return None;
+    }
+    std::fs::read_to_string(&full).ok()
+}
+
+fn build_linux_ext_shim(ext_id: &str, ext_name: &str, ext_ver: &str, locales_json: &str) -> String {
+    let id_json = serde_json::to_string(ext_id).unwrap_or_else(|_| "\"ext\"".to_string());
+    let name_json = serde_json::to_string(ext_name).unwrap_or_else(|_| "\"Extension\"".to_string());
+    let ver_json = serde_json::to_string(ext_ver).unwrap_or_else(|_| "\"1.0\"".to_string());
+    format!(
+        r#"const __pbMsgs = {locales_json};
+const __pbPrefix = "__pb_ext_" + {id_json} + "_";
+const __pbStorageArea = {{
+    get: function(keys, cb) {{
+        const out = {{}};
+        try {{
+            if (keys == null) {{
+                for (let i = 0; i < localStorage.length; i++) {{
+                    const k = localStorage.key(i);
+                    if (k && k.startsWith(__pbPrefix)) {{
+                        out[k.slice(__pbPrefix.length)] = JSON.parse(localStorage.getItem(k));
+                    }}
+                }}
+            }} else if (typeof keys === "string") {{
+                const raw = localStorage.getItem(__pbPrefix + keys);
+                if (raw !== null) out[keys] = JSON.parse(raw);
+            }} else if (Array.isArray(keys)) {{
+                keys.forEach(k => {{
+                    const raw = localStorage.getItem(__pbPrefix + k);
+                    if (raw !== null) out[k] = JSON.parse(raw);
+                }});
+            }} else if (typeof keys === "object") {{
+                Object.keys(keys).forEach(k => {{
+                    const raw = localStorage.getItem(__pbPrefix + k);
+                    out[k] = raw !== null ? JSON.parse(raw) : keys[k];
+                }});
+            }}
+        }} catch (_) {{}}
+        if (typeof cb === "function") cb(out);
+        return Promise.resolve(out);
+    }},
+    set: function(items, cb) {{
+        try {{
+            if (items && typeof items === "object") {{
+                Object.keys(items).forEach(k => {{
+                    localStorage.setItem(__pbPrefix + k, JSON.stringify(items[k]));
+                }});
+            }}
+        }} catch (_) {{}}
+        if (typeof cb === "function") cb();
+        return Promise.resolve();
+    }},
+    remove: function(keys, cb) {{
+        try {{
+            (Array.isArray(keys) ? keys : [keys]).forEach(k => localStorage.removeItem(__pbPrefix + k));
+        }} catch (_) {{}}
+        if (typeof cb === "function") cb();
+        return Promise.resolve();
+    }},
+    clear: function(cb) {{
+        if (typeof cb === "function") cb();
+        return Promise.resolve();
+    }}
+}};
+const __pbNoopEvent = {{ addListener: function() {{}}, removeListener: function() {{}}, hasListener: function() {{ return false; }} }};
+const chrome = Object.assign({{}}, window.chrome || {{}}, {{
+    runtime: {{
+        id: {id_json},
+        getManifest: function() {{ return {{ name: {name_json}, version: {ver_json} }}; }},
+        getURL: function(p) {{ return String(p || ""); }},
+        sendMessage: function() {{ return Promise.resolve(undefined); }},
+        onMessage: __pbNoopEvent,
+        lastError: null
+    }},
+    i18n: {{
+        getMessage: function(k) {{
+            const e = __pbMsgs && (__pbMsgs[k] || __pbMsgs[Object.keys(__pbMsgs || {{}}).find(x => x.toLowerCase() === String(k).toLowerCase())]);
+            return (e && e.message) ? e.message : "";
+        }},
+        getUILanguage: function() {{ return navigator.language || "en"; }}
+    }},
+    storage: {{
+        local: __pbStorageArea,
+        sync: __pbStorageArea,
+        session: __pbStorageArea,
+        onChanged: __pbNoopEvent
+    }}
+}});"#
+    )
+}
+
+fn apply_linux_extensions(wk: &webkit2gtk::WebView) {
+    let Some(ucm) = wk.user_content_manager() else {
+        return;
+    };
+    let ucm_ptr: *mut webkit2gtk_sys::WebKitUserContentManager = ucm.to_glib_none().0;
+    let ucm_key = ucm_ptr as usize;
+
+    EXT_SCRIPTS.with(|map| {
+        if let Some(prev) = map.borrow_mut().remove(&ucm_key) {
+            for s in prev {
+                ucm.remove_script(&s);
+            }
+        }
+    });
+    EXT_STYLES.with(|map| {
+        if let Some(prev) = map.borrow_mut().remove(&ucm_key) {
+            for st in prev {
+                ucm.remove_style_sheet(&st);
+            }
+        }
+    });
+
+    let records = load_linux_records();
+    let mut new_scripts = Vec::new();
+    let mut new_styles = Vec::new();
+
+    for rec in records {
+        if !rec.enabled || !rec.has_content_scripts {
+            continue;
+        }
+        let ext_dir = PathBuf::from(&rec.path);
+        let Ok(manifest) = parse_manifest(&ext_dir, &rec.id) else {
+            continue;
+        };
+        let locales_json = load_locales_json(&ext_dir);
+        let shim = build_linux_ext_shim(&rec.id, &manifest.name, &manifest.version, &locales_json);
+
+        for rule in manifest.content_scripts {
+            let mut allow_list: Vec<String> = rule
+                .matches
+                .iter()
+                .flat_map(|m| expand_match_pattern(m))
+                .collect();
+            allow_list.sort();
+            allow_list.dedup();
+            if allow_list.is_empty() {
+                continue;
+            }
+            let mut block_list: Vec<String> = rule
+                .exclude_matches
+                .iter()
+                .flat_map(|m| expand_match_pattern(m))
+                .collect();
+            block_list.push("pacbrowse://*".to_string());
+            block_list.push("pacbrowse-chrome://*".to_string());
+            block_list.push("http://pacbrowse.*/*".to_string());
+            block_list.push("https://pacbrowse.*/*".to_string());
+
+            let allow_refs: Vec<&str> = allow_list.iter().map(|s| s.as_str()).collect();
+            let block_refs: Vec<&str> = block_list.iter().map(|s| s.as_str()).collect();
+            let frames = if rule.all_frames {
+                UserContentInjectedFrames::AllFrames
+            } else {
+                UserContentInjectedFrames::TopFrame
+            };
+            let inj_time = if rule.run_at == "document_start" {
+                UserScriptInjectionTime::Start
+            } else {
+                UserScriptInjectionTime::End
+            };
+
+            for css_rel in &rule.css {
+                if let Some(css_src) = safe_ext_file(&ext_dir, css_rel) {
+                    let sheet = UserStyleSheet::new(
+                        &css_src,
+                        frames,
+                        UserStyleLevel::User,
+                        &allow_refs,
+                        &block_refs,
+                    );
+                    ucm.add_style_sheet(&sheet);
+                    new_styles.push(sheet);
+                }
+            }
+
+            if !rule.js.is_empty() {
+                let mut combined_js = String::from("(function(){\n");
+                combined_js.push_str(&shim);
+                combined_js.push('\n');
+                let mut has_any = false;
+                for js_rel in &rule.js {
+                    if let Some(js_src) = safe_ext_file(&ext_dir, js_rel) {
+                        combined_js.push_str(&js_src);
+                        combined_js.push('\n');
+                        has_any = true;
+                    }
+                }
+                combined_js.push_str("})();");
+                if has_any {
+                    let script = UserScript::new(
+                        &combined_js,
+                        frames,
+                        inj_time,
+                        &allow_refs,
+                        &block_refs,
+                    );
+                    ucm.add_script(&script);
+                    new_scripts.push(script);
+                }
+            }
+        }
+    }
+
+    EXT_SCRIPTS.with(|map| {
+        map.borrow_mut().insert(ucm_key, new_scripts);
+    });
+    EXT_STYLES.with(|map| {
+        map.borrow_mut().insert(ucm_key, new_styles);
+    });
+}
+
+pub fn refresh_extensions(webview: &WebView) {
+    let wk = webview.webview();
+    apply_linux_extensions(&wk);
+}
+
+pub fn sync_extensions_folder(_webview: &WebView, dir: &Path, proxy: EventLoopProxy<UserEvent>) {
+    let _ = std::fs::create_dir_all(dir);
+    let mut records = load_linux_records();
+    let mut changed = false;
+
+    // Prune deleted directories and re-parse existing ones
+    let before = records.len();
+    records.retain(|r| Path::new(&r.path).join("manifest.json").exists());
+    if records.len() != before {
+        changed = true;
+    }
+
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() || !path.join("manifest.json").exists() {
+                continue;
+            }
+            let path_str = path.to_string_lossy().to_string();
+            if records.iter().any(|r| r.path == path_str) {
+                continue;
+            }
+            let fallback_id = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("extension")
+                .to_string();
+            if let Ok(info) = parse_manifest(&path, &fallback_id) {
+                records.push(record_from_manifest(fallback_id, &path, &info, true));
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        save_linux_records(&records);
+    }
+    let _ = proxy.send_event(UserEvent::ExtensionsUpdated(all_browser_ext_infos(&records)));
+}
+
+pub fn list_extensions(_webview: &WebView, proxy: EventLoopProxy<UserEvent>) {
+    let records = load_linux_records();
+    let _ = proxy.send_event(UserEvent::ExtensionsUpdated(all_browser_ext_infos(&records)));
+}
+
+pub fn add_extension(
+    webview: &WebView,
+    folder: &Path,
+    extensions_dir: &Path,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    if !folder.join("manifest.json").exists() {
+        let _ = proxy.send_event(UserEvent::ExtensionStatus {
+            ok: false,
+            message: "Selected folder must contain a Chrome extension manifest.json.".to_string(),
+        });
+        return;
+    }
+    let folder_name = folder
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("extension")
+        .to_string();
+    let target_dir = if folder.starts_with(extensions_dir) {
+        folder.to_path_buf()
+    } else {
+        let _ = std::fs::create_dir_all(extensions_dir);
+        let dest = extensions_dir.join(&folder_name);
+        if dest.exists() {
+            let _ = std::fs::remove_dir_all(&dest);
+        }
+        if let Err(e) = copy_dir_recursive(folder, &dest) {
+            let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                ok: false,
+                message: format!("Could not copy extension folder: {e}"),
+            });
+            return;
+        }
+        dest
+    };
+    match parse_manifest(&target_dir, &folder_name) {
+        Ok(info) => register_unpacked_extension(webview, &folder_name, &target_dir, &info, proxy),
+        Err(e) => {
+            let _ = proxy.send_event(UserEvent::ExtensionStatus { ok: false, message: e });
+        }
+    }
+}
+
+pub fn register_unpacked_extension(
+    _webview: &WebView,
+    id: &str,
+    unpacked_dir: &Path,
+    info: &ExtensionManifestInfo,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    let mut records = load_linux_records();
+    let rec = record_from_manifest(id.to_string(), unpacked_dir, info, true);
+    if let Some(existing) = records.iter_mut().find(|r| r.id == id) {
+        *existing = rec.clone();
+    } else {
+        records.push(rec.clone());
+    }
+    save_linux_records(&records);
+
+    let msg = if !info.content_scripts.is_empty() {
+        if info.has_background || info.has_side_panel || info.has_action {
+            format!(
+                "Installed '{}' (content scripts active; Chrome sidePanel/background APIs require Windows/Chromium).",
+                info.name
+            )
+        } else {
+            format!("Installed '{}' (content scripts active).", info.name)
+        }
+    } else {
+        format!(
+            "Unpacked '{}', but it relies on Chrome background/sidePanel/action APIs not supported by WebKit2GTK 4.1 on Linux.",
+            info.name
+        )
+    };
+
+    let _ = proxy.send_event(UserEvent::ExtensionStatus {
+        ok: !info.content_scripts.is_empty(),
+        message: msg,
+    });
+    let _ = proxy.send_event(UserEvent::ExtensionsUpdated(all_browser_ext_infos(&records)));
+}
+
+pub fn set_extension_enabled(
+    _webview: &WebView,
+    id: &str,
+    enabled: bool,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    let mut records = load_linux_records();
+    if let Some(rec) = records.iter_mut().find(|r| r.id == id) {
+        rec.enabled = enabled;
+        save_linux_records(&records);
+    }
+    let _ = proxy.send_event(UserEvent::ExtensionsUpdated(all_browser_ext_infos(&records)));
+}
+
+pub fn remove_extension(_webview: &WebView, id: &str, proxy: EventLoopProxy<UserEvent>) {
+    let mut records = load_linux_records();
+    let ext_root = extensions_dir_path();
+    if let Some(pos) = records.iter().position(|r| r.id == id) {
+        let removed = records.remove(pos);
+        let p = PathBuf::from(&removed.path);
+        if p.starts_with(&ext_root) {
+            let _ = std::fs::remove_dir_all(&p);
+        }
+        save_linux_records(&records);
+    }
+    let _ = proxy.send_event(UserEvent::ExtensionsUpdated(all_browser_ext_infos(&records)));
 }

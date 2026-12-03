@@ -3,6 +3,7 @@
 mod adblock;
 mod browser_import;
 mod events;
+mod extensions;
 mod platform;
 mod state;
 mod window_ipc;
@@ -69,6 +70,114 @@ const SHORTCUT_INIT_SCRIPT: &str = r#"
             window.ipc.postMessage(JSON.stringify({ type: 'shortcut', action: action }));
         }
     }, true);
+})();
+"#;
+
+const WEBSTORE_INSTALL_SCRIPT: &str = r#"
+(function() {
+    if (window.__pacbrowseWebstore) return;
+    const host = location.hostname || '';
+    const isCws = host === 'chromewebstore.google.com' || (host === 'chrome.google.com' && location.pathname.startsWith('/webstore'));
+    if (!isCws) return;
+    window.__pacbrowseWebstore = true;
+
+    let lastExtId = null;
+    let installing = false;
+
+    function currentExtId() {
+        const parts = (location.pathname || '').split('/').filter(Boolean);
+        for (let i = parts.length - 1; i >= 0; i--) {
+            if (/^[a-p]{32}$/i.test(parts[i])) return parts[i].toLowerCase();
+        }
+        return null;
+    }
+
+    function ensureBanner() {
+        const extId = currentExtId();
+        let bar = document.getElementById('pb-cws-bar');
+        if (!extId) {
+            if (bar) bar.remove();
+            lastExtId = null;
+            return;
+        }
+        if (lastExtId !== extId) {
+            lastExtId = extId;
+            installing = false;
+            if (bar) bar.remove();
+            bar = null;
+        }
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'pb-cws-bar';
+            bar.style.cssText = 'position:fixed;bottom:18px;right:18px;z-index:2147483647;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:14px;background:rgba(11,17,32,0.95);backdrop-filter:blur(12px);border:1.5px solid rgba(56,189,248,0.55);box-shadow:0 16px 40px rgba(0,0,0,0.55);font-family:Segoe UI,system-ui,sans-serif;color:#f1f5f9;font-size:13px;';
+            const btn = document.createElement('button');
+            btn.id = 'pb-cws-install-btn';
+            btn.type = 'button';
+            btn.textContent = '🧩 Add to PacBrowse';
+            btn.style.cssText = 'background:linear-gradient(135deg,#38bdf8,#2563eb);color:#fff;border:none;border-radius:9px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;';
+            const msg = document.createElement('span');
+            msg.id = 'pb-cws-status';
+            msg.style.cssText = 'max-width:280px;font-size:12px;color:#94a3b8;line-height:1.3;';
+            msg.textContent = 'Install directly via PacBrowse';
+            btn.addEventListener('click', () => {
+                if (installing) return;
+                installing = true;
+                btn.disabled = true;
+                btn.textContent = '⏳ Installing...';
+                msg.style.color = '#7dd3fc';
+                msg.textContent = 'Downloading & unpacking .crx...';
+                window.ipc.postMessage(JSON.stringify({ type: 'install_webstore_extension', input: extId }));
+            });
+            bar.appendChild(btn);
+            bar.appendChild(msg);
+            (document.body || document.documentElement).appendChild(bar);
+        }
+
+        // Also place a matching inline button beside disabled "Add to Chrome" button if present
+        const buttons = document.querySelectorAll('button');
+        for (const b of buttons) {
+            if (b.id === 'pb-cws-install-btn' || b.dataset.pbCwsAttached) continue;
+            const txt = (b.textContent || '').trim().toLowerCase();
+            if (txt === 'add to chrome' || txt === 'add to brave' || txt === 'get') {
+                b.dataset.pbCwsAttached = '1';
+                const inlineBtn = document.createElement('button');
+                inlineBtn.type = 'button';
+                inlineBtn.textContent = '🧩 Add to PacBrowse';
+                inlineBtn.style.cssText = 'margin-left:10px;background:linear-gradient(135deg,#38bdf8,#2563eb);color:#fff;border:none;border-radius:999px;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 6px 20px rgba(37,99,235,0.35);';
+                inlineBtn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const barBtn = document.getElementById('pb-cws-install-btn');
+                    if (barBtn) barBtn.click();
+                });
+                if (b.parentElement) b.parentElement.appendChild(inlineBtn);
+                break;
+            }
+        }
+    }
+
+    window.__onPacWebstoreInstallStatus = function(ok, message) {
+        installing = false;
+        const btn = document.getElementById('pb-cws-install-btn');
+        const msg = document.getElementById('pb-cws-status');
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = ok ? '✓ Installed in PacBrowse' : '🧩 Retry Install';
+        }
+        if (msg) {
+            msg.style.color = ok ? '#6ee7b7' : '#fda4af';
+            msg.textContent = message || (ok ? 'Installed!' : 'Install failed');
+        }
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', ensureBanner);
+    } else {
+        ensureBanner();
+    }
+    const obs = new MutationObserver(() => ensureBanner());
+    obs.observe(document.documentElement, { childList: true, subtree: true });
+    setInterval(ensureBanner, 900);
 })();
 "#;
 
@@ -206,6 +315,8 @@ enum IpcMsg {
     Shortcut { action: String },
     GetExtensions,
     AddExtension,
+    InstallWebstoreExtension { input: String },
+    InstallExtensionArchive,
     ToggleExtension { id: String, enabled: bool },
     RemoveExtension { id: String },
 }
@@ -253,8 +364,10 @@ fn arcade_bg_data_uri() -> &'static str {
 fn to_webview_url(url: &str) -> String {
     #[cfg(target_os = "windows")]
     if let Some(rest) = url.strip_prefix("pacbrowse://") {
-        let trimmed = rest.trim_matches('/');
-        return format!("http://pacbrowse.{trimmed}/");
+        let split_at = rest.find(['?', '#']).unwrap_or(rest.len());
+        let page = rest[..split_at].trim_matches('/');
+        let suffix = &rest[split_at..];
+        return format!("http://pacbrowse.{page}/{suffix}");
     }
     url.to_string()
 }
@@ -472,7 +585,8 @@ fn build_tab_webview(
         .with_background_color((7, 11, 20, 255))
         .with_bounds(bounds)
         .with_url(&initial_webview_url)
-        .with_initialization_script(SHORTCUT_INIT_SCRIPT);
+        .with_initialization_script(SHORTCUT_INIT_SCRIPT)
+        .with_initialization_script(WEBSTORE_INSTALL_SCRIPT);
     #[cfg(target_os = "windows")]
     {
         use wry::WebViewBuilderExtWindows;
@@ -1333,6 +1447,9 @@ fn main() {
                     if let Ok(mut guard) = cached_extensions.write() {
                         *guard = list.clone();
                     }
+                    for t in &tabs {
+                        platform::refresh_extensions(&t.webview);
+                    }
                     let list_json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
                     let js = format!("window.__onExtensionsUpdated && window.__onExtensionsUpdated({list_json});");
                     for t in &tabs {
@@ -1343,12 +1460,28 @@ fn main() {
                 }
                 UserEvent::ExtensionStatus { ok, message } => {
                     let msg_json = serde_json::to_string(&message).unwrap_or_else(|_| "\"\"".to_string());
-                    let js = format!("window.__onExtensionStatus && window.__onExtensionStatus({ok}, {msg_json});");
+                    let settings_js = format!("window.__onExtensionStatus && window.__onExtensionStatus({ok}, {msg_json});");
+                    let cws_js = format!("window.__onPacWebstoreInstallStatus && window.__onPacWebstoreInstallStatus({ok}, {msg_json});");
                     for t in &tabs {
                         if t.url.starts_with("pacbrowse://settings") {
-                            let _ = t.webview.evaluate_script(&js);
+                            let _ = t.webview.evaluate_script(&settings_js);
+                        } else if t.url.contains("chromewebstore.google.com") || t.url.contains("chrome.google.com/webstore") {
+                            let _ = t.webview.evaluate_script(&cws_js);
                         }
                     }
+                }
+                UserEvent::ExtensionUnpacked {
+                    id,
+                    unpacked_dir,
+                    info,
+                } => {
+                    platform::register_unpacked_extension(
+                        &chrome_webview,
+                        &id,
+                        &unpacked_dir,
+                        &info,
+                        proxy.clone(),
+                    );
                 }
                 UserEvent::ResizeSplit { ratio } => {
                     let clamped = ratio.clamp(0.2, 0.8);
@@ -1801,6 +1934,61 @@ fn main() {
                                     &extensions_dir,
                                     proxy.clone(),
                                 );
+                            }
+                        }
+                        IpcMsg::InstallWebstoreExtension { input } => {
+                            if let Some(ext_id) = extensions::parse_webstore_extension_id(&input) {
+                                let dir = extensions_dir.clone();
+                                let proxy_ext = proxy.clone();
+                                std::thread::spawn(move || {
+                                    match extensions::download_and_unpack_webstore_extension(&ext_id, &dir) {
+                                        Ok((unpacked_dir, info)) => {
+                                            let _ = proxy_ext.send_event(UserEvent::ExtensionUnpacked {
+                                                id: ext_id,
+                                                unpacked_dir,
+                                                info,
+                                            });
+                                        }
+                                        Err(err) => {
+                                            let _ = proxy_ext.send_event(UserEvent::ExtensionStatus {
+                                                ok: false,
+                                                message: err,
+                                            });
+                                        }
+                                    }
+                                });
+                            } else {
+                                let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                                    ok: false,
+                                    message: "Enter a valid Chrome Web Store extension URL or 32-character extension ID.".to_string(),
+                                });
+                            }
+                        }
+                        IpcMsg::InstallExtensionArchive => {
+                            let picked = rfd::FileDialog::new()
+                                .set_title("Select Chrome Extension (.crx or .zip)")
+                                .add_filter("Chrome Extension", &["crx", "zip"])
+                                .pick_file();
+                            if let Some(archive_path) = picked {
+                                let dir = extensions_dir.clone();
+                                let proxy_ext = proxy.clone();
+                                std::thread::spawn(move || {
+                                    match extensions::install_archive_file(&archive_path, &dir) {
+                                        Ok((id, unpacked_dir, info)) => {
+                                            let _ = proxy_ext.send_event(UserEvent::ExtensionUnpacked {
+                                                id,
+                                                unpacked_dir,
+                                                info,
+                                            });
+                                        }
+                                        Err(err) => {
+                                            let _ = proxy_ext.send_event(UserEvent::ExtensionStatus {
+                                                ok: false,
+                                                message: err,
+                                            });
+                                        }
+                                    }
+                                });
                             }
                         }
                         IpcMsg::ToggleExtension { id, enabled } => {

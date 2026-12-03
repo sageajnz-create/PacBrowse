@@ -23,6 +23,7 @@ url = "2"
 chrono = { version = "0.4", features = ["serde"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = "0.15"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 base64 = "0.22"
 aes = "0.8"

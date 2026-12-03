@@ -479,6 +479,9 @@ fn read_extension_info(ext: &ICoreWebView2BrowserExtension) -> Option<BrowserExt
             id,
             name,
             enabled: enabled_bool.as_bool(),
+            version: String::new(),
+            mode: "native".to_string(),
+            note: "Native WebView2 Chrome/Edge runtime".to_string(),
         })
     }
 }
@@ -511,21 +514,6 @@ fn list_extensions_from_profile(
         ));
         let _ = profile.GetBrowserExtensions(&handler);
     }
-}
-
-fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let ty = entry.file_type()?;
-        let dest_path = dst.join(entry.file_name());
-        if ty.is_dir() {
-            copy_dir_recursive(&entry.path(), &dest_path)?;
-        } else {
-            std::fs::copy(entry.path(), dest_path)?;
-        }
-    }
-    Ok(())
 }
 
 pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopProxy<UserEvent>) {
@@ -645,7 +633,7 @@ pub fn add_extension(
         if dest.exists() {
             let _ = std::fs::remove_dir_all(&dest);
         }
-        match copy_dir_recursive(folder, &dest) {
+        match crate::extensions::copy_dir_recursive(folder, &dest) {
             Ok(()) => dest,
             Err(e) => {
                 let _ = proxy.send_event(UserEvent::ExtensionStatus {
@@ -692,6 +680,17 @@ pub fn add_extension(
             });
         }
     }
+}
+
+pub fn register_unpacked_extension(
+    webview: &WebView,
+    _id: &str,
+    unpacked_dir: &Path,
+    _info: &crate::extensions::ExtensionManifestInfo,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    let ext_root = unpacked_dir.parent().unwrap_or(unpacked_dir);
+    add_extension(webview, unpacked_dir, ext_root, proxy);
 }
 
 pub fn set_extension_enabled(

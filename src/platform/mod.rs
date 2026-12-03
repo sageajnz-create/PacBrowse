@@ -16,6 +16,12 @@ pub struct BrowserExtensionInfo {
     pub id: String,
     pub name: String,
     pub enabled: bool,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub note: String,
 }
 
 #[derive(Debug, Clone)]
@@ -209,14 +215,24 @@ pub fn show_in_folder(path: &str) {
 }
 
 pub fn extensions_supported() -> bool {
-    cfg!(target_os = "windows")
+    cfg!(any(target_os = "windows", target_os = "linux"))
+}
+
+pub fn extensions_dir_path() -> std::path::PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("PacBrowse")
+        .join("extensions")
 }
 
 pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopProxy<UserEvent>) {
     #[cfg(target_os = "windows")]
     windows::sync_extensions_folder(webview, dir, proxy);
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    linux::sync_extensions_folder(webview, dir, proxy);
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (webview, dir, proxy);
     }
@@ -226,7 +242,10 @@ pub fn list_extensions(webview: &WebView, proxy: EventLoopProxy<UserEvent>) {
     #[cfg(target_os = "windows")]
     windows::list_extensions(webview, proxy);
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    linux::list_extensions(webview, proxy);
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = webview;
         let _ = proxy.send_event(UserEvent::ExtensionsUpdated(Vec::new()));
@@ -242,13 +261,35 @@ pub fn add_extension(
     #[cfg(target_os = "windows")]
     windows::add_extension(webview, folder, extensions_dir, proxy);
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    linux::add_extension(webview, folder, extensions_dir, proxy);
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (webview, folder, extensions_dir);
         let _ = proxy.send_event(UserEvent::ExtensionStatus {
             ok: false,
-            message: "Native Chrome extensions are only supported on Windows (Edge WebView2).".to_string(),
+            message: "Extensions are only supported on Windows and Linux.".to_string(),
         });
+    }
+}
+
+pub fn register_unpacked_extension(
+    webview: &WebView,
+    id: &str,
+    unpacked_dir: &Path,
+    info: &crate::extensions::ExtensionManifestInfo,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    #[cfg(target_os = "windows")]
+    windows::register_unpacked_extension(webview, id, unpacked_dir, info, proxy);
+
+    #[cfg(target_os = "linux")]
+    linux::register_unpacked_extension(webview, id, unpacked_dir, info, proxy);
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (webview, id, unpacked_dir, info, proxy);
     }
 }
 
@@ -261,7 +302,10 @@ pub fn set_extension_enabled(
     #[cfg(target_os = "windows")]
     windows::set_extension_enabled(webview, id, enabled, proxy);
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    linux::set_extension_enabled(webview, id, enabled, proxy);
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (webview, id, enabled, proxy);
     }
@@ -271,8 +315,21 @@ pub fn remove_extension(webview: &WebView, id: &str, proxy: EventLoopProxy<UserE
     #[cfg(target_os = "windows")]
     windows::remove_extension(webview, id, proxy);
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    linux::remove_extension(webview, id, proxy);
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (webview, id, proxy);
+    }
+}
+
+pub fn refresh_extensions(webview: &WebView) {
+    #[cfg(target_os = "linux")]
+    linux::refresh_extensions(webview);
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = webview;
     }
 }
