@@ -1093,6 +1093,12 @@
 
             <div class="quick-links" id="quick-links"></div>
 
+            <div class="restore-session-bar" id="restore-session-bar" style="display:none">
+                <span class="restore-session-text">Previous session available</span>
+                <button type="button" class="restore-session-btn" id="restore-session-btn">Restore</button>
+                <button type="button" class="restore-session-dismiss" id="restore-session-dismiss" aria-label="Dismiss restore prompt">&times;</button>
+            </div>
+
             <div class="work-clock-row" id="work-clock-row">
                 <span class="work-clock-time" id="work-clock-time">--:--</span>
                 <span id="work-clock-meta"><span class="work-clock-full">Work Mode &bull; Touch background to ripple</span><span class="work-clock-short">Work Mode</span></span>
@@ -1264,6 +1270,30 @@
     let initInvadersStats = /*INVADERS_STATS_JSON*/{};
     const LB_ENDPOINT = /*LEADERBOARD_ENDPOINT_JSON*/"";
     const initTheme = /*THEME_JSON*/{};
+    const initRestoreSession = /*RESTORE_SESSION_JSON*/[];
+    (() => {
+        const bar = document.getElementById('restore-session-bar');
+        const btn = document.getElementById('restore-session-btn');
+        const dismiss = document.getElementById('restore-session-dismiss');
+        if (!bar || !btn || !dismiss) return;
+        const hasSession = Array.isArray(initRestoreSession) && initRestoreSession.length > 0;
+        const shown = sessionStorage.getItem('pacbrowse_restore_prompt_shown') === '1';
+        if (hasSession && !shown) {
+            bar.style.display = 'inline-flex';
+            bar.classList.add('show');
+            sessionStorage.setItem('pacbrowse_restore_prompt_shown', '1');
+        }
+        btn.addEventListener('click', () => {
+            bar.style.display = 'none';
+            sessionStorage.setItem('pacbrowse_restore_prompt_shown', '1');
+            try { window.ipc.postMessage(JSON.stringify({ type: 'restore_session' })); } catch (_) {}
+        });
+        dismiss.addEventListener('click', () => {
+            bar.style.display = 'none';
+            sessionStorage.setItem('pacbrowse_restore_prompt_shown', '1');
+            try { window.ipc.postMessage(JSON.stringify({ type: 'dismiss_restore_session' })); } catch (_) {}
+        });
+    })();
     window.__PACBROWSE_LB_ENDPOINT = LB_ENDPOINT;
     window.__PACBROWSE_PLAYER = initPacStats;
     window.__PACBROWSE_INVADERS_HIGH = initInvadersStats.high_score || 0;

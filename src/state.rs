@@ -181,6 +181,11 @@ pub struct BrowserData {
     pub invaders: GameStats,
     pub total_ads_blocked: u64,
     pub saved_credentials: Vec<SavedCredential>,
+    /// URLs from the last desktop session, offered for restore on next launch.
+    pub last_session: Vec<String>,
+    /// Runtime-only: previous session captured at startup for the restore prompt.
+    #[serde(skip)]
+    pub pending_restore_session: Vec<String>,
 }
 
 impl BrowserData {

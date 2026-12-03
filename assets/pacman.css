@@ -760,3 +760,47 @@ body.arcade-only.arcade-game-invaders .arcade-fire-btn.is-active .arcade-fire-ba
 body.arcade-only.arcade-game-invaders .arcade-fire-btn.is-active .arcade-fire-label { color: #ffd700; }
 
 body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }
+
+/* Subtle "Restore previous session" prompt */
+.restore-session-bar {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 7px 10px 7px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border, rgba(255,255,255,0.12));
+    background: rgba(0,0,0,0.22);
+    color: var(--muted, rgba(255,255,255,0.65));
+    font-size: 12px;
+    line-height: 1;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    animation: restoreBarIn .18s ease-out;
+}
+@keyframes restoreBarIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+.restore-session-bar.show { display: inline-flex; }
+.restore-session-text { white-space: nowrap; }
+.restore-session-btn {
+    border: 1px solid rgba(var(--glow-rgb, 255,215,0), 0.45);
+    background: rgba(var(--glow-rgb, 255,215,0), 0.12);
+    color: var(--accent, #ffd700);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+}
+.restore-session-btn:hover { background: rgba(var(--glow-rgb, 255,215,0), 0.2); }
+.restore-session-dismiss {
+    border: none;
+    background: transparent;
+    color: var(--muted, rgba(255,255,255,0.55));
+    font-size: 16px;
+    line-height: 1;
+    padding: 0 2px;
+    cursor: pointer;
+    font-family: inherit;
+}
+.restore-session-dismiss:hover { color: var(--text, #fff); }

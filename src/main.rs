@@ -265,6 +265,8 @@ enum IpcMsg {
         tab_id: Option<u64>,
         target_pid: u32,
     },
+    RestoreSession,
+    DismissRestoreSession,
     ToggleBookmark,
     ToggleAdblock,
     FindBarToggled { open: bool },
@@ -393,6 +395,20 @@ enum IpcMsg {
     PrevTab,
     NextTab,
     LoadSfx { name: String },
+}
+
+fn collect_session_urls(tabs: &[Tab]) -> Vec<String> {
+    tabs.iter()
+        .map(|t| t.url.clone())
+        .filter(|u| !u.is_empty())
+        .collect()
+}
+
+fn save_last_session(data: &Arc<RwLock<BrowserData>>, tabs: &[Tab]) {
+    let urls = collect_session_urls(tabs);
+    let mut g = data.write().unwrap();
+    g.last_session = urls;
+    g.save();
 }
 
 fn set_tab_controller_focused(tab: &Tab, focused: bool) {
@@ -646,12 +662,24 @@ fn render_custom_page(
                 "work_mode": data.settings.work_mode,
             })
             .to_string();
+            let restore_json = {
+                let urls: Vec<&String> = data.pending_restore_session.iter()
+                    .filter(|u| !u.is_empty() && *u != "about:blank")
+                    .collect();
+                let dominated_by_single_newtab = urls.len() == 1 && urls[0] == "pacbrowse://newtab";
+                if urls.is_empty() || dominated_by_single_newtab {
+                    "[]".to_string()
+                } else {
+                    serde_json::to_string(&urls).unwrap_or_else(|_| "[]".to_string())
+                }
+            };
             prebaked_newtab_base()
                 .replace("/*HIGH_SCORE*/0", &data.pacman.high_score.to_string())
                 .replace("/*PACMAN_STATS_JSON*/{}", &pac_json)
                 .replace("/*INVADERS_STATS_JSON*/{}", &invaders_json)
                 .replace("/*LEADERBOARD_ENDPOINT_JSON*/\"\"", &endpoint_json)
                 .replace("/*THEME_JSON*/{}", &theme_json)
+                .replace("/*RESTORE_SESSION_JSON*/[]", &restore_json)
                 .replace("/*BOOKMARKS_JSON*/[]", &bms_json)
                 .replace("/*HISTORY_JSON*/[]", &hist_json)
                 .replace("/*ADBLOCK_JSON*/{ enabled: true, totalBlocked: 0 }", &ab_json)
@@ -746,7 +774,17 @@ fn build_tab_webview(
                 .and_then(|m| m.get(&cur_id).or_else(|| m.get(&tab_id)).cloned())
                 .unwrap_or_else(|| "https://www.google.com".to_string());
             let exts = ext_proto.read().map(|g| g.clone()).unwrap_or_default();
-            render_custom_page(page, &guard, &retry, &exts)
+            let is_newtab_like = !matches!(page, "offline" | "settings" | "bookmarks" | "history" | "downloads");
+            let had_pending = is_newtab_like && !guard.pending_restore_session.is_empty();
+            let resp = render_custom_page(page, &guard, &retry, &exts);
+            drop(guard);
+            if had_pending {
+                if let Ok(mut g) = data_proto.write() {
+                    g.pending_restore_session.clear();
+                    g.save();
+                }
+            }
+            resp
         });
     }
     let builder = builder
@@ -1345,7 +1383,11 @@ fn main() {
         .build(&event_loop)
         .expect("Failed to create window");
 
-    let initial_data = BrowserData::load();
+    let mut initial_data = BrowserData::load();
+    // Cold-launch restore: capture previous session for a one-time prompt, then
+    // clear the persisted field so it isn't re-offered until the next exit/crash.
+    initial_data.pending_restore_session = std::mem::take(&mut initial_data.last_session);
+    initial_data.save();
     let shared_blocker = Arc::new(RwLock::new(SharedBlockerState {
         adblock_enabled: initial_data.settings.adblock_enabled,
         block_popups: initial_data.settings.block_popups,
@@ -1502,6 +1544,7 @@ fn main() {
         layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, init_ch, 0);
         sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
     }
+    save_last_session(&data, &tabs);
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -1511,6 +1554,7 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                save_last_session(&data, &tabs);
                 window_ipc::cleanup_self();
                 window.set_visible(false);
                 *control_flow = ControlFlow::Exit;
@@ -1664,6 +1708,7 @@ fn main() {
                         g.add_history(title_for_hist, url);
                         sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                     }
+                    save_last_session(&data, &tabs);
                 }
                 UserEvent::AdBlocked { tab_id } => {
                     let mut active_count = None;
@@ -1743,6 +1788,7 @@ fn main() {
                     if is_newtab {
                         let _ = chrome_webview.evaluate_script("window.focusOmnibox && window.focusOmnibox()");
                     }
+                    save_last_session(&data, &tabs);
                 }
                 UserEvent::DownloadStarted {
                     id,
@@ -1969,6 +2015,7 @@ fn main() {
                                 closed_urls.push(removed.url);
                                 split_groups.retain(|sg| sg.left_id != id && sg.right_id != id);
                                 if tabs.is_empty() {
+                                    save_last_session(&data, &tabs);
                                     window_ipc::cleanup_self();
                                     window.set_visible(false);
                                     *control_flow = ControlFlow::Exit;
@@ -1987,6 +2034,7 @@ fn main() {
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                     let _ = t.webview.focus();
                                 }
+                                save_last_session(&data, &tabs);
                             }
                         }
                         IpcMsg::DetachTab { id } => {
@@ -2150,6 +2198,35 @@ fn main() {
                                     return;
                                 }
                             }
+                        }
+                        IpcMsg::RestoreSession => {
+                            let urls: Vec<String> = {
+                                let mut g = data.write().unwrap();
+                                let u = g.pending_restore_session.clone();
+                                g.pending_restore_session.clear();
+                                g.last_session.clear();
+                                g.save();
+                                u
+                            };
+                            if !urls.is_empty() {
+                                let single_newtab = tabs.len() == 1
+                                    && tabs[0].url == "pacbrowse://newtab";
+                                for (i, url) in urls.into_iter().enumerate() {
+                                    if i == 0 && single_newtab {
+                                        if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
+                                            let _ = t.webview.load_url(&to_webview_url(&url));
+                                        }
+                                    } else {
+                                        let _ = proxy.send_event(UserEvent::OpenNewTab { url });
+                                    }
+                                }
+                            }
+                        }
+                        IpcMsg::DismissRestoreSession => {
+                            let mut g = data.write().unwrap();
+                            g.pending_restore_session.clear();
+                            g.last_session.clear();
+                            g.save();
                         }
                         IpcMsg::ToggleBookmark => {
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
