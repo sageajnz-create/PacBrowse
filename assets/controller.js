@@ -330,22 +330,49 @@
         return !overlayOpen && !modalOpen && !mixerOpen;
     }
 
-    function sendPacArrow(dir) {
-        const keyMap = {
+    function isPacPausedOverlayOpen() {
+        if (!document.body.classList.contains('game-active')) return false;
+        const overlay = document.getElementById('pacman-overlay');
+        const modal = document.getElementById('pac-modal-backdrop');
+        const mixer = document.querySelector('.pac-mixer-pop.visible');
+        const overlayOpen = Boolean(overlay && !overlay.classList.contains('hidden'));
+        const modalOpen = Boolean(modal && modal.classList.contains('open'));
+        const mixerOpen = Boolean(mixer);
+        return overlayOpen && !modalOpen && !mixerOpen;
+    }
+
+    function getActiveArcadeGame() {
+        return window.__PACBROWSE_ACTIVE_GAME === 'invaders' ? 'invaders' : 'pacman';
+    }
+
+    function toggleArcadePause() {
+        const game = getActiveArcadeGame();
+        if (game === 'invaders' && window.__pacbrowseInvadersApi && typeof window.__pacbrowseInvadersApi.togglePause === 'function') {
+            window.__pacbrowseInvadersApi.togglePause();
+        } else if (game === 'pacman' && window.__pacbrowsePacApi && typeof window.__pacbrowsePacApi.togglePause === 'function') {
+            window.__pacbrowsePacApi.togglePause();
+        } else {
+            document.getElementById('pac-btn-pause')?.click();
+        }
+        setTimeout(() => positionCursor(true), 0);
+    }
+
+    function sendGameKey(key, pressed = true) {
+        if (!key) return;
+        const type = pressed ? 'keydown' : 'keyup';
+        const code = key === ' ' ? 'Space' : key;
+        try {
+            window.dispatchEvent(new KeyboardEvent(type, { key, code, bubbles: true, cancelable: true }));
+        } catch (_) {}
+    }
+
+    function dirToArrowKey(dir) {
+        return ({
             up: 'ArrowUp',
             down: 'ArrowDown',
             left: 'ArrowLeft',
             right: 'ArrowRight',
-        };
-        const key = keyMap[dir];
-        if (!key) return;
-        const target = document.getElementById('pacman-stage') || window;
-        try {
-            window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-            if (target !== window) {
-                target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-            }
-        } catch (_) {}
+        })[dir] || '';
     }
 
     function spatialMove(dir) {
@@ -461,9 +488,7 @@
         } catch (_) {}
         el.click();
 
-        if (modal && modal.classList.contains('open')) {
-            setTimeout(positionCursor, 20);
-        }
+        setTimeout(() => positionCursor(true), 0);
     }
 
     function dismissLocalModalsOrGoBack() {
@@ -530,20 +555,23 @@
         if (!hostFocused || nativeControllerActive) return;
         lastNativeInputAt = Date.now();
         setActive(true);
-        if (!pressed) return;
 
         if (isPacGameplayActive()) {
+            const game = getActiveArcadeGame();
             if (button === 'dpad_up' || button === 'dpad_down' || button === 'dpad_left' || button === 'dpad_right') {
-                sendPacArrow(button.replace('dpad_', ''));
+                const arrow = dirToArrowKey(button.replace('dpad_', ''));
+                sendGameKey(arrow, !!pressed);
                 return;
             }
-            if (repeat) return;
-            if (button === 'a' || button === 'start') {
-                document.getElementById('pac-btn-pause')?.click();
+            if (game === 'invaders' && button === 'a') {
+                if (!repeat || !pressed) {
+                    sendGameKey(' ', !!pressed);
+                }
                 return;
             }
-            if (button === 'b') {
-                document.getElementById('pac-btn-pause')?.click();
+            if (!pressed || repeat) return;
+            if (button === 'a' || button === 'start' || button === 'b') {
+                toggleArcadePause();
                 return;
             }
             if (button === 'y') {
@@ -563,6 +591,8 @@
             return;
         }
 
+        if (!pressed) return;
+
         if (button === 'dpad_up' || button === 'dpad_down' || button === 'dpad_left' || button === 'dpad_right') {
             spatialMove(button.replace('dpad_', ''));
             return;
@@ -572,10 +602,20 @@
         if (button === 'a') {
             activateCurrentElement();
         } else if (button === 'b') {
-            dismissLocalModalsOrGoBack();
+            if (isPacPausedOverlayOpen()) {
+                toggleArcadePause();
+            } else {
+                dismissLocalModalsOrGoBack();
+            }
         } else if (button === 'x') {
             postHost({ type: 'controller_open_osk', source: 'omnibox', value: '', placeholder: 'Search Google or enter URL...', input_type: 'url' });
-        } else if (button === 'y' || button === 'start') {
+        } else if (button === 'start') {
+            if (isPacPausedOverlayOpen()) {
+                toggleArcadePause();
+            } else {
+                postHost({ type: 'controller_command_menu' });
+            }
+        } else if (button === 'y') {
             postHost({ type: 'controller_command_menu' });
         } else if (button === 'lb') {
             postHost({ type: 'prev_tab' });
@@ -697,10 +737,12 @@
             if (absX > 0.38 || absY > 0.38) {
                 const dir = absX >= absY ? (lx > 0 ? 'right' : 'left') : (ly > 0 ? 'down' : 'up');
                 if (dir !== lastGameDir) {
+                    if (lastGameDir) sendGameKey(dirToArrowKey(lastGameDir), false);
                     lastGameDir = dir;
-                    sendPacArrow(dir);
+                    sendGameKey(dirToArrowKey(dir), true);
                 }
-            } else {
+            } else if (lastGameDir) {
+                sendGameKey(dirToArrowKey(lastGameDir), false);
                 lastGameDir = null;
             }
             return;
