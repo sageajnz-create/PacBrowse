@@ -1588,14 +1588,16 @@
                 workLastFrame = 0;
                 workRafId = requestAnimationFrame(drawWorkFrame);
             }
-            // Re-assert after the first paint so a late host __applyTheme call
-            // can't re-hide the landing box on launch.
-            requestAnimationFrame(() => {
+            // Re-assert for a short window after first paint so a late host
+            // __applyTheme(arcade) on launch can't keep .landing-hub hidden.
+            const reassert = (n) => {
                 if (window.__pacbrowseWorkMode && !document.body.classList.contains('arcade-only')) {
                     document.body.classList.remove('game-active');
                     document.body.classList.add('work-mode');
+                    if (n > 0) requestAnimationFrame(() => reassert(n - 1));
                 }
-            });
+            };
+            requestAnimationFrame(() => reassert(20));
         } else if (workRafId !== null) {
             cancelAnimationFrame(workRafId);
             workRafId = null;
