@@ -268,6 +268,8 @@ enum IpcMsg {
     FindBarToggled { open: bool },
     OpenSettingsPopup,
     CloseSettingsPopup,
+    OpenDownloadsPopup,
+    CloseDownloadsPopup,
     ResizeSettingsPopup { width: f64, height: f64 },
     OmniboxDropdown {
         extra_height: u32,
@@ -796,6 +798,61 @@ thread_local! {
     static SETTINGS_POPUP: std::cell::RefCell<Option<(gtk::Window, WebView)>> = const { std::cell::RefCell::new(None) };
 }
 
+#[cfg(target_os = "linux")]
+thread_local! {
+    static DOWNLOADS_POPUP: std::cell::RefCell<Option<(gtk::Window, WebView)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Downloads dropdown rendered in its own opaque popup window.
+#[cfg(target_os = "linux")]
+fn open_downloads_popup(window: &Window, web_context: &mut WebContext, proxy: &EventLoopProxy<UserEvent>) {
+    use gtk::prelude::*;
+    use wry::WebViewBuilderExtUnix;
+
+    DOWNLOADS_POPUP.with(|p| {
+        if let Some((w, _)) = p.borrow_mut().take() { w.close(); }
+    });
+
+    let popup = gtk::Window::new(gtk::WindowType::Popup);
+    popup.set_title("Downloads");
+    popup.set_decorated(false);
+    popup.set_resizable(false);
+    popup.set_size_request(380, 200);
+    popup.set_app_paintable(true);
+    if let Some(screen) = gdk::Screen::default() {
+        if let Some(visual) = screen.rgba_visual() { popup.set_visual(Some(&visual)); }
+    }
+    let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    popup.add(&container);
+
+    let (ww, _wh) = platform::window_logical_size(window);
+    popup.move_((ww as i32 - 380 - 10).max(0), 88);
+
+    let proxy_popup = proxy.clone();
+    let builder = WebViewBuilder::new_with_web_context(web_context)
+        .with_bounds(Rect {
+            position: LogicalPosition::new(0.0, 0.0).into(),
+            size: LogicalSize::new(380.0, 200.0).into(),
+        })
+        .with_transparent(true)
+        .with_url("pacbrowse-chrome://index.html?popup=downloads")
+        .with_initialization_script(SHORTCUT_INIT_SCRIPT)
+        .with_ipc_handler(move |req| {
+            let _ = proxy_popup.send_event(UserEvent::ChromeIpc(req.body().to_string()));
+        });
+
+    match builder.build_gtk(&container.upcast::<gtk::Container>()) {
+        Ok(wv) => { popup.show_all(); DOWNLOADS_POPUP.with(|p| *p.borrow_mut() = Some((popup, wv))); }
+        Err(e) => { eprintln!("failed to open downloads popup: {e}"); popup.close(); }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn close_downloads_popup() {
+    use gtk::prelude::*;
+    DOWNLOADS_POPUP.with(|p| { if let Some((w, _)) = p.borrow_mut().take() { w.close(); } });
+}
+
 /// Settings dropdown rendered in its own opaque popup window instead of a
 /// transparent chrome webview expanded over the page, which flashed on repaint.
 #[cfg(target_os = "linux")]
@@ -1009,6 +1066,28 @@ fn sync_chrome_ui(
 
     let js = format!("window.renderChrome && window.renderChrome({});", payload);
     let _ = chrome.evaluate_script(&js);
+    // Also sync any open popups (settings/downloads) built from the same chrome.html.
+    sync_popups(&js);
+}
+
+fn sync_popups(js: &str) {
+    #[cfg(target_os = "linux")]
+    {
+        SETTINGS_POPUP.with(|p| {
+            if let Some((_, wv)) = p.borrow().as_ref() {
+                let _ = wv.evaluate_script(js);
+            }
+        });
+        DOWNLOADS_POPUP.with(|p| {
+            if let Some((_, wv)) = p.borrow().as_ref() {
+                let _ = wv.evaluate_script(js);
+            }
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = js;
+    }
 }
 
 fn sync_downloads_ui(chrome: &WebView, data: &BrowserData, dl_bar_open: bool) {
@@ -1018,6 +1097,13 @@ fn sync_downloads_ui(chrome: &WebView, data: &BrowserData, dl_bar_open: bool) {
     });
     let js = format!("window.__onDownloadsUpdated && window.__onDownloadsUpdated({});", payload);
     let _ = chrome.evaluate_script(&js);
+    // keep an open downloads popup in sync
+    #[cfg(target_os = "linux")]
+    DOWNLOADS_POPUP.with(|p| {
+        if let Some((_, wv)) = p.borrow().as_ref() {
+            let _ = wv.evaluate_script(&js);
+        }
+    });
 }
 
 fn refresh_other_windows_async(proxy: &EventLoopProxy<UserEvent>) {
@@ -2077,6 +2163,14 @@ fn main() {
                         IpcMsg::CloseSettingsPopup => {
                             #[cfg(target_os = "linux")]
                             close_settings_popup();
+                        }
+                        IpcMsg::OpenDownloadsPopup => {
+                            #[cfg(target_os = "linux")]
+                            open_downloads_popup(&window, &mut web_context, &proxy);
+                        }
+                        IpcMsg::CloseDownloadsPopup => {
+                            #[cfg(target_os = "linux")]
+                            close_downloads_popup();
                         }
                         IpcMsg::ResizeSettingsPopup { width, height } => {
                             #[cfg(target_os = "linux")]

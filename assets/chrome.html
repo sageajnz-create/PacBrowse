@@ -1136,6 +1136,13 @@
     }
 
     /* Chrome-style Downloads Dropdown */
+    html.popup-downloads { background: transparent; }
+    html.popup-downloads body { margin: 0; background: transparent; }
+    html.popup-downloads body > *:not(#downloads-dropdown) { display: none !important; }
+    html.popup-downloads #downloads-dropdown {
+        display: flex !important; top: 6px; right: 4px; left: auto; width: 348px; max-height: none; z-index: 1;
+    }
+
     .downloads-dropdown {
         display: none;
         position: fixed;
@@ -1982,7 +1989,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
                 <span class="pm-label" id="pm-update-label">Check for updates</span>
             </div>
-            <div class="pm-right" id="pm-version-label">v0.1.17</div>
+            <div class="pm-right" id="pm-version-label">v0.1.33</div>
         </div>
 
         <div class="pm-item" id="pm-exit">
@@ -1999,10 +2006,13 @@
         window.ipc.postMessage(JSON.stringify(msg));
     }
 
-    const POPUP_SETTINGS = (() => {
-        try { return new URLSearchParams(location.search).get('popup') === 'settings'; }
-        catch (e) { return false; }
+    const POPUP_MODE = (() => {
+        try { return new URLSearchParams(location.search).get('popup'); }
+        catch (e) { return null; }
     })();
+    const POPUP_SETTINGS = POPUP_MODE === 'settings';
+    const POPUP_DOWNLOADS = POPUP_MODE === 'downloads';
+    const POPUP_ANY = POPUP_SETTINGS || POPUP_DOWNLOADS;
     if (POPUP_SETTINGS) {
         document.documentElement.classList.add('popup-settings');
         document.addEventListener('DOMContentLoaded', () => {
@@ -2019,7 +2029,7 @@
     }
 
     function sendDropdown(extraHeight, el) {
-        if (POPUP_SETTINGS) return; // opaque popup doesn't expand the chrome overlay
+        if (POPUP_ANY) return; // opaque popup doesn't expand the chrome overlay
         const h = Math.max(0, Math.round(extraHeight || 0));
         if (h <= 0) {
             sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
@@ -2357,6 +2367,7 @@
     }
 
     function positionDownloadsDropdown() {
+        if (POPUP_DOWNLOADS) return;
         const rect = downloadsBtn.getBoundingClientRect();
         const rightPx = Math.max(8, Math.round(window.innerWidth - rect.right));
         downloadsDrop.style.top = Math.round(rect.bottom + 8) + 'px';
@@ -2364,10 +2375,18 @@
     }
 
     function closeDownloadsDropdown() {
+        if (POPUP_DOWNLOADS) { sendIpc({ type: 'close_downloads_popup' }); return; }
         if (downloadsDrop.classList.contains('visible')) {
             downloadsDrop.classList.remove('visible');
             sendDropdown(0);
         }
+    }
+
+    if (POPUP_DOWNLOADS) {
+        document.documentElement.classList.add('popup-downloads');
+        document.addEventListener('DOMContentLoaded', () => {
+            if (downloadsDrop) { downloadsDrop.classList.add('visible'); document.body.appendChild(downloadsDrop); renderDownloadsUI(); }
+        });
     }
 
     downloadsBtn.addEventListener('click', (e) => {
@@ -2378,17 +2397,10 @@
         if (om) om.classList.remove('visible');
         const cm = document.getElementById('bm-ctx-menu');
         if (cm) cm.classList.remove('visible');
-        const open = downloadsDrop.classList.toggle('visible');
-        if (open) {
-            dlUnseenCompleted = false;
-            downloadsBtn.classList.remove('dl-done-dot');
-            renderDownloadsUI();
-            positionDownloadsDropdown();
-            const h = Math.max(200, Math.min(480, downloadsDrop.offsetHeight + 36));
-            sendDropdown(h, downloadsDrop);
-        } else {
-            sendDropdown(0);
-        }
+        if (POPUP_DOWNLOADS) return; // already inside the popup
+        if (POPUP_SETTINGS) return;
+        // opaque separate popup instead of transparent overlay expansion
+        sendIpc({ type: 'open_downloads_popup' });
     });
     downloadsDrop.addEventListener('click', (e) => e.stopPropagation());
     document.getElementById('dl-drop-all').addEventListener('click', () => {
@@ -2946,7 +2958,7 @@
         return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="overflow:visible;display:block"><path d="M12 12 L20.5 7.5 A9 9 0 1 0 20.5 16.5 Z" fill="${col}"/>${acc}</svg>`;
     }
 
-    let currentAppVersion = '0.1.13';
+    let currentAppVersion = '0.1.33';
     let currentPlatform = 'linux';
     let pendingUpdate = null;
     let updateCheckStarted = false;
