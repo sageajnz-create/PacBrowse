@@ -1453,7 +1453,17 @@
     }
 
     function syncWorkMode(on) {
-        if (document.body.classList.contains('arcade-only')) on = false;
+        // Work mode is authoritative for the non-arcade landing page: strip any
+        // arcade/game state so body.game-active / body.arcade-only can't keep
+        // .landing-hub hidden on first launch (ordering of __applyTheme calls
+        // from the host is not guaranteed).
+        if (on) {
+            document.body.classList.remove('arcade-only');
+            document.body.classList.remove('game-active');
+            document.body.classList.remove('arcade-game-invaders');
+        } else if (document.body.classList.contains('arcade-only')) {
+            on = false;
+        }
         window.__pacbrowseWorkMode = !!on;
         document.body.classList.toggle('work-mode', !!on);
         if (window.__setPacWorkMode) window.__setPacWorkMode(!!on);
@@ -1464,6 +1474,16 @@
                 workLastFrame = 0;
                 workRafId = requestAnimationFrame(drawWorkFrame);
             }
+            // Re-assert for a short window after first paint so a late host
+            // __applyTheme(arcade) on launch can't keep .landing-hub hidden.
+            const reassert = (n) => {
+                if (window.__pacbrowseWorkMode && !document.body.classList.contains('arcade-only')) {
+                    document.body.classList.remove('game-active');
+                    document.body.classList.add('work-mode');
+                    if (n > 0) requestAnimationFrame(() => reassert(n - 1));
+                }
+            };
+            requestAnimationFrame(() => reassert(20));
         } else if (workRafId !== null) {
             cancelAnimationFrame(workRafId);
             workRafId = null;
@@ -1491,9 +1511,9 @@
         currentThemeCfg = t || currentThemeCfg || {};
         const isArcadeOnly = !!currentThemeCfg.arcade_only;
         document.body.classList.toggle('arcade-only', isArcadeOnly);
-        if (isArcadeOnly) {
-            document.body.classList.add('game-active');
-        }
+        // Symmetric add/remove so a later arcade_only:false clears it and the
+        // work-mode landing box (body.game-active hides .landing-hub) reappears.
+        document.body.classList.toggle('game-active', isArcadeOnly);
         const theme = normalizeThemeAccent(currentThemeCfg.theme_accent || 'arcade');
         const mode = currentThemeCfg.theme_mode || 'dark';
         const crtOn = currentThemeCfg.crt_enabled !== false;
