@@ -1567,12 +1567,19 @@
     }
 
     function syncWorkMode(on) {
-        if (document.body.classList.contains('arcade-only')) on = false;
+        // Work mode is authoritative for the non-arcade landing page: strip any
+        // arcade/game state so body.game-active / body.arcade-only can't keep
+        // .landing-hub hidden on first launch (ordering of __applyTheme calls
+        // from the host is not guaranteed).
+        if (on) {
+            document.body.classList.remove('arcade-only');
+            document.body.classList.remove('game-active');
+            document.body.classList.remove('arcade-game-invaders');
+        } else if (document.body.classList.contains('arcade-only')) {
+            on = false;
+        }
         window.__pacbrowseWorkMode = !!on;
         document.body.classList.toggle('work-mode', !!on);
-        // Work mode must always show the landing box; clear any game state left
-        // over from arcade mode so body.game-active can't keep it hidden.
-        if (on) document.body.classList.remove('game-active');
         if (window.__setPacWorkMode) window.__setPacWorkMode(!!on);
         if (on && !document.hidden) {
             resizeWorkCanvas();
@@ -1581,6 +1588,14 @@
                 workLastFrame = 0;
                 workRafId = requestAnimationFrame(drawWorkFrame);
             }
+            // Re-assert after the first paint so a late host __applyTheme call
+            // can't re-hide the landing box on launch.
+            requestAnimationFrame(() => {
+                if (window.__pacbrowseWorkMode && !document.body.classList.contains('arcade-only')) {
+                    document.body.classList.remove('game-active');
+                    document.body.classList.add('work-mode');
+                }
+            });
         } else if (workRafId !== null) {
             cancelAnimationFrame(workRafId);
             workRafId = null;
