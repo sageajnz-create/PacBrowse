@@ -230,13 +230,23 @@
     body.work-mode #launch-pacman-btn,
     body.work-mode #scoreboard-card,
     body.work-mode .active-topbar,
-    body.work-mode .floating-dpad {
+    body.work-mode .floating-dpad,
+    body.work-mode .arcade-joystick {
         display: none !important;
     }
     body.arcade-only #landing-hub,
     body.arcade-only #work-bg-canvas,
     body.arcade-only .pause-search-form {
         display: none !important;
+    }
+    body.arcade-only {
+        --pac-safe-x: max(var(--pac-safe-left, 0px), var(--pac-safe-right, 0px));
+        --pac-joy-size: clamp(82px, 25vh, 110px);
+        --pac-joy-gap: 10px;
+        --pac-joy-lane: calc(var(--pac-joy-size) + (var(--pac-joy-gap) * 2));
+    }
+    body.arcade-only.dpad-hidden {
+        --pac-joy-lane: 0px;
     }
     body.arcade-only .active-topbar {
         height: calc(40px + var(--pac-safe-top, 0px));
@@ -246,8 +256,8 @@
         gap: 8px;
     }
     body.arcade-only .stage-container {
-        padding-left: var(--pac-safe-left, 0px);
-        padding-right: var(--pac-safe-right, 0px);
+        padding-left: calc(var(--pac-safe-x, 0px) + var(--pac-joy-lane, 0px));
+        padding-right: calc(var(--pac-safe-x, 0px) + var(--pac-joy-lane, 0px));
         padding-bottom: var(--pac-safe-bottom, 0px);
     }
     .pac-dpad-toggle,
@@ -811,7 +821,7 @@
             </div>
             <button class="arcade-btn active" id="pac-btn-crt" type="button">📺 CRT</button>
             <button class="arcade-btn" id="pac-btn-turbo" type="button">⚡ Turbo</button>
-            <button class="arcade-btn active pac-dpad-toggle" id="pac-btn-dpad" type="button" title="Toggle On-Screen D-Pad">🎮 Pad</button>
+            <button class="arcade-btn active pac-dpad-toggle" id="pac-btn-dpad" type="button" title="Toggle On-Screen Joysticks">🕹️ Stick</button>
         </div>
     </div>
 
@@ -889,12 +899,36 @@
         </div>
     </div>
 
-    <!-- Floating Mini D-Pad during active play -->
+    <!-- Floating Mini D-Pad during active desktop play -->
     <div class="floating-dpad" aria-label="Directional controls">
         <button class="dpad-btn" data-dir="left" type="button" title="Left">◀</button>
         <button class="dpad-btn" data-dir="up" type="button" title="Up">▲</button>
         <button class="dpad-btn" data-dir="down" type="button" title="Down">▼</button>
         <button class="dpad-btn" data-dir="right" type="button" title="Right">▶</button>
+    </div>
+
+    <!-- Dual Virtual Joysticks for Android Arcade Mode (both sides for left/right thumb choice) -->
+    <div class="arcade-joystick arcade-joystick-left" data-joystick="left" aria-label="Left Arcade Joystick">
+        <div class="joy-base">
+            <div class="joy-dirs" aria-hidden="true">
+                <span class="joy-dir joy-up">▲</span>
+                <span class="joy-dir joy-right">▶</span>
+                <span class="joy-dir joy-down">▼</span>
+                <span class="joy-dir joy-left">◀</span>
+            </div>
+            <div class="joy-knob"></div>
+        </div>
+    </div>
+    <div class="arcade-joystick arcade-joystick-right" data-joystick="right" aria-label="Right Arcade Joystick">
+        <div class="joy-base">
+            <div class="joy-dirs" aria-hidden="true">
+                <span class="joy-dir joy-up">▲</span>
+                <span class="joy-dir joy-right">▶</span>
+                <span class="joy-dir joy-down">▼</span>
+                <span class="joy-dir joy-left">◀</span>
+            </div>
+            <div class="joy-knob"></div>
+        </div>
     </div>
 
     <!-- Customize Your Pac Modal -->

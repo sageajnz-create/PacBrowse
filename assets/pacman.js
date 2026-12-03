@@ -2418,7 +2418,7 @@
         });
         let swipeStart = null;
         let swipeFired = false;
-        const SWIPE_EXCLUDE = '.center-card, #dpad, .floating-dpad, .hud, .active-topbar, .modal, .pac-modal-backdrop, .mixer-pop, .pac-mixer-pop, .pacman-overlay, .arcade-btn, button, input, a';
+        const SWIPE_EXCLUDE = '.center-card, #dpad, .floating-dpad, .arcade-joystick, .hud, .active-topbar, .modal, .pac-modal-backdrop, .mixer-pop, .pac-mixer-pop, .pacman-overlay, .arcade-btn, button, input, a';
         stageWrap.addEventListener('touchstart', (e) => {
             audio.preload();
             if (e.touches.length !== 1) return;
@@ -2532,6 +2532,7 @@
         const syncDpadPref = (visible) => {
             document.body.classList.toggle('dpad-hidden', !visible);
             btnDpadToggle.classList.toggle('active', visible);
+            requestAnimationFrame(resizeCanvas);
         };
         let dpadVisible = true;
         try {
@@ -2581,6 +2582,98 @@
             }
             triggerDir(e);
         });
+    });
+
+    const JOY_DIR_CLASSES = ['dir-up', 'dir-down', 'dir-left', 'dir-right'];
+    document.querySelectorAll('.arcade-joystick').forEach(joy => {
+        const base = joy.querySelector('.joy-base');
+        const knob = joy.querySelector('.joy-knob');
+        if (!base || !knob) return;
+
+        let activePointerId = null;
+        let lastDirName = null;
+
+        const clearDirClasses = () => JOY_DIR_CLASSES.forEach(cls => joy.classList.remove(cls));
+
+        const resetStick = () => {
+            activePointerId = null;
+            lastDirName = null;
+            joy.classList.remove('is-active');
+            clearDirClasses();
+            knob.style.transform = '';
+        };
+
+        const updateFromPointer = (clientX, clientY) => {
+            const rect = base.getBoundingClientRect();
+            const radius = rect.width * 0.5;
+            if (radius <= 0) return;
+
+            const dx = clientX - (rect.left + radius);
+            const dy = clientY - (rect.top + radius);
+            const dist = Math.hypot(dx, dy);
+            const maxTravel = radius * 0.54;
+            const scale = dist > maxTravel && dist > 0 ? maxTravel / dist : 1;
+            knob.style.transform = `translate3d(${(dx * scale).toFixed(1)}px, ${(dy * scale).toFixed(1)}px, 0)`;
+
+            const deadzone = Math.max(9, radius * 0.18);
+            if (dist < deadzone) {
+                if (lastDirName !== null) {
+                    lastDirName = null;
+                    clearDirClasses();
+                }
+                return;
+            }
+
+            let dirName;
+            let dirObj;
+            if (Math.abs(dx) >= Math.abs(dy)) {
+                dirName = dx > 0 ? 'right' : 'left';
+                dirObj = dx > 0 ? DIRS.RIGHT : DIRS.LEFT;
+            } else {
+                dirName = dy > 0 ? 'down' : 'up';
+                dirObj = dy > 0 ? DIRS.DOWN : DIRS.UP;
+            }
+
+            if (dirName !== lastDirName) {
+                lastDirName = dirName;
+                clearDirClasses();
+                joy.classList.add(`dir-${dirName}`);
+                setDir(dirObj);
+            } else if (state === 'idle' || state === 'attract' || pacman.nextDir === DIRS.NONE) {
+                setDir(dirObj);
+            }
+        };
+
+        joy.addEventListener('pointerdown', (e) => {
+            if (activePointerId !== null) return;
+            e.preventDefault();
+            e.stopPropagation();
+            audio.preload();
+            closeMixerPop();
+            activePointerId = e.pointerId;
+            if (joy.setPointerCapture) {
+                try { joy.setPointerCapture(e.pointerId); } catch (_) {}
+            }
+            joy.classList.add('is-active');
+            updateFromPointer(e.clientX, e.clientY);
+            if (stageWrap) stageWrap.focus();
+        });
+
+        joy.addEventListener('pointermove', (e) => {
+            if (e.pointerId !== activePointerId) return;
+            e.preventDefault();
+            e.stopPropagation();
+            updateFromPointer(e.clientX, e.clientY);
+        });
+
+        const endPointer = (e) => {
+            if (e.pointerId !== activePointerId) return;
+            e.stopPropagation();
+            resetStick();
+        };
+        joy.addEventListener('pointerup', endPointer);
+        joy.addEventListener('pointercancel', endPointer);
+        joy.addEventListener('lostpointercapture', endPointer);
     });
 
     resetMaze();
