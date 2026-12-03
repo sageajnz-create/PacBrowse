@@ -18,8 +18,18 @@
     const GAMEPAD_EVENTS = { gamepadconnected: 1, gamepaddisconnected: 1 };
     let nativeControllerActive = false;
 
+    function isPacBrowseInternal() {
+        // PacBrowse's own arcade pages (Pac-Man + Space Invaders) implement
+        // controller support ON TOP of us; they must not trigger the handoff.
+        if (window.__pacbrowsePacApi || window.__pacbrowseInvadersApi) return true;
+        if (document.getElementById('pacman-canvas') || document.getElementById('invaders-canvas')) return true;
+        if (document.body && document.body.classList && document.body.classList.contains('arcade-only')) return true;
+        return false;
+    }
+
     function noteNativeController() {
         if (nativeControllerActive) return;
+        if (isPacBrowseInternal()) return;
         nativeControllerActive = true;
         try { setActive(false); } catch (_) {}
         if (cursorEl) cursorEl.style.display = 'none';
