@@ -2372,6 +2372,7 @@
             }
         } else {
             resizeCanvas();
+            audio.preload();
             if (pacRafId === null) {
                 lastTime = 0;
                 pacRafId = requestAnimationFrame(loop);

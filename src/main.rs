@@ -631,6 +631,7 @@ fn build_tab_webview(
     let mut builder = WebViewBuilder::new_with_web_context(web_context)
         .with_background_color((7, 11, 20, 255))
         .with_bounds(bounds)
+        .with_autoplay(true)
         .with_url(&initial_webview_url)
         .with_initialization_script(SHORTCUT_INIT_SCRIPT)
         .with_initialization_script(WEBSTORE_INSTALL_SCRIPT)
@@ -2655,7 +2656,10 @@ fn main() {
                                     "window.__onPacSfxData && window.__onPacSfxData({name_json}, {b64_json});"
                                 );
                                 for t in &tabs {
-                                    if t.url.starts_with("pacbrowse://newtab") || t.url.starts_with("pacbrowse://offline") {
+                                    if t.url.starts_with("pacbrowse://newtab")
+                                        || t.url.starts_with("pacbrowse://offline")
+                                        || t.url.starts_with("pacbrowse://arcade")
+                                    {
                                         let _ = t.webview.evaluate_script(&js);
                                     }
                                 }
