@@ -166,8 +166,16 @@ body.game-active .pacman-canvas-frame {
 .overlay-actions {
     display: flex;
     align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
     gap: 10px;
     margin-top: 4px;
+}
+body.arcade-only .overlay-btn,
+body.arcade-only .overlay-btn-secondary {
+    padding: 8px 16px;
+    font-size: 12.5px;
+    margin-top: 0;
 }
 .overlay-btn-secondary {
     display: none;

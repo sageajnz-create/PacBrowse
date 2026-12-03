@@ -735,11 +735,26 @@
         }
     }
 
-    let pauseMenuIdx = 0; // 0 = Resume, 1 = Exit Game
+    let pauseMenuIdx = 0;
+
+    function getVisiblePauseButtons() {
+        const list = [];
+        if (overlayBtn) list.push(overlayBtn);
+        if (btnOverlayCustomize && btnOverlayCustomize.classList.contains('visible')) {
+            list.push(btnOverlayCustomize);
+        }
+        if (btnExit && btnExit.classList.contains('visible')) {
+            list.push(btnExit);
+        }
+        return list;
+    }
 
     function updatePauseMenuSelection() {
-        if (overlayBtn) overlayBtn.classList.toggle('kbd-selected', state === 'paused' && pauseMenuIdx === 0);
-        if (btnExit) btnExit.classList.toggle('kbd-selected', state === 'paused' && pauseMenuIdx === 1);
+        const btns = getVisiblePauseButtons();
+        if (pauseMenuIdx >= btns.length) pauseMenuIdx = 0;
+        btns.forEach((btn, idx) => {
+            btn.classList.toggle('kbd-selected', state === 'paused' && idx === pauseMenuIdx);
+        });
     }
 
     function showOverlay(title, sub, btnText, isPaused = false) {
@@ -754,12 +769,13 @@
             btnExit.classList.toggle('visible', isPaused);
         }
         if (btnOverlayCustomize) {
-            btnOverlayCustomize.classList.toggle('visible', arcadeOnly && !isPaused);
+            btnOverlayCustomize.classList.toggle('visible', arcadeOnly);
         }
         const overlayTagWrap = document.getElementById('pac-overlay-tag');
         if (overlayTagWrap) {
-            overlayTagWrap.classList.toggle('visible', arcadeOnly && !isPaused);
+            overlayTagWrap.classList.toggle('visible', arcadeOnly);
         }
+        document.body.classList.add('overlay-open');
         pauseMenuIdx = 0;
         updatePauseMenuSelection();
         overlay.classList.remove('hidden');
@@ -775,6 +791,7 @@
     }
 
     function hideOverlay() {
+        document.body.classList.remove('overlay-open');
         if (overlay) overlay.classList.add('hidden');
     }
 
@@ -2250,16 +2267,22 @@
             }
             if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowDown') {
                 e.preventDefault();
-                if (btnExit && btnExit.classList.contains('visible')) {
-                    pauseMenuIdx = pauseMenuIdx === 0 ? 1 : 0;
+                const btns = getVisiblePauseButtons();
+                if (btns.length > 1) {
+                    const delta = e.key === 'ArrowLeft' ? -1 : 1;
+                    pauseMenuIdx = (pauseMenuIdx + delta + btns.length) % btns.length;
                     updatePauseMenuSelection();
                 }
                 return;
             }
             if (e.key === 'Enter') {
                 e.preventDefault();
-                if (pauseMenuIdx === 1 && btnExit && btnExit.classList.contains('visible')) {
+                const btns = getVisiblePauseButtons();
+                const activeBtn = btns[pauseMenuIdx] || overlayBtn;
+                if (activeBtn === btnExit) {
                     exitToLanding();
+                } else if (activeBtn === btnOverlayCustomize && window.__openPacModal) {
+                    window.__openPacModal();
                 } else {
                     togglePause();
                 }
@@ -2412,9 +2435,10 @@
 
     if (stageWrap) {
         stageWrap.addEventListener('mouseenter', () => audio.preload(), { once: true });
-        stageWrap.addEventListener('click', () => {
+        stageWrap.addEventListener('click', (e) => {
             closeMixerPop();
             stageWrap.focus();
+            if (isArcadeOnly() && e.target && e.target.closest && e.target.closest('.pacman-overlay')) return;
             if (isArcadeOnly() && state === 'gameover') return;
             if (state === 'idle' || state === 'attract' || state === 'gameover') {
                 startNewGame();

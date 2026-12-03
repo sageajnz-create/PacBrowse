@@ -260,6 +260,114 @@
         padding-right: calc(var(--pac-safe-x, 0px) + var(--pac-joy-lane, 0px));
         padding-bottom: var(--pac-safe-bottom, 0px);
     }
+    body.arcade-only.overlay-open .arcade-joystick {
+        display: none !important;
+    }
+    .pac-ov-shell {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        width: 100%;
+    }
+    .pac-ov-main {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+    }
+    .pac-ov-lb-card {
+        display: none;
+    }
+    body.arcade-only .pacman-overlay {
+        position: fixed;
+        top: calc(40px + var(--pac-safe-top, 0px));
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 25;
+        overflow-y: auto;
+        padding: 12px calc(16px + var(--pac-safe-x, 0px)) calc(14px + var(--pac-safe-bottom, 0px));
+        background: rgba(4, 6, 13, 0.84);
+    }
+    body.arcade-only .pac-ov-shell {
+        flex-direction: row;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        width: min(760px, 100%);
+        max-height: 100%;
+    }
+    body.arcade-only .pac-ov-main {
+        flex: 0 1 320px;
+        min-width: 230px;
+    }
+    body.arcade-only .pac-ov-lb-card {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        flex: 1 1 300px;
+        max-width: 370px;
+        min-width: 235px;
+        background: rgba(11, 16, 32, 0.9);
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        padding: 10px 12px;
+        text-align: left;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+    .pac-ov-lb-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    .pac-ov-lb-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        font-weight: 800;
+        letter-spacing: 0.8px;
+        text-transform: uppercase;
+        color: #ffd700;
+    }
+    .pac-ov-lb-sum {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 10.5px;
+        color: #94a3b8;
+        font-family: 'Cascadia Mono', 'Consolas', monospace;
+    }
+    .pac-ov-lb-sum strong { color: #e2e8f0; }
+    .pac-ov-lb-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+    .pac-ov-lb-list .lb-row {
+        padding: 4px 8px;
+        font-size: 11px;
+    }
+    .pac-ov-lb-list .lb-rank {
+        width: 19px;
+        height: 19px;
+        font-size: 10px;
+    }
+    @media (max-width: 600px) {
+        body.arcade-only .pac-ov-shell {
+            flex-direction: column;
+            gap: 12px;
+        }
+        body.arcade-only .pac-ov-lb-card {
+            width: 100%;
+            max-width: 360px;
+        }
+    }
     .pac-dpad-toggle,
     .overlay-btn-customize,
     .pac-overlay-tag {
@@ -968,18 +1076,29 @@
             <div class="pacman-canvas-frame" id="pacman-frame">
                 <canvas id="pacman-canvas"></canvas>
                 <div class="pacman-overlay hidden" id="pacman-overlay">
-                    <div class="overlay-title" id="pacman-overlay-title">PAC-MAN</div>
-                    <div class="overlay-sub" id="pacman-overlay-sub">Click here or press any Arrow Key to start!</div>
-                    <form class="pause-search-form" id="pause-search-form">
-                        <input id="pause-search-input" type="text" placeholder="Search Google or open URL in new tab..." autocomplete="off" />
-                        <button class="pause-search-btn" type="submit">Open Tab</button>
-                    </form>
-                    <div class="overlay-actions">
-                        <button class="overlay-btn" id="pacman-start-btn" type="button">Click to Play</button>
-                        <button class="overlay-btn-secondary overlay-btn-customize" id="pac-overlay-customize" type="button">🎨 Customize</button>
-                        <button class="overlay-btn-secondary" id="pac-btn-exit" type="button">Exit Game</button>
+                    <div class="pac-ov-shell">
+                        <div class="pac-ov-main">
+                            <div class="overlay-title" id="pacman-overlay-title">PAC-MAN</div>
+                            <div class="overlay-sub" id="pacman-overlay-sub">Click here or press any Arrow Key to start!</div>
+                            <form class="pause-search-form" id="pause-search-form">
+                                <input id="pause-search-input" type="text" placeholder="Search Google or open URL in new tab..." autocomplete="off" />
+                                <button class="pause-search-btn" type="submit">Open Tab</button>
+                            </form>
+                            <div class="overlay-actions">
+                                <button class="overlay-btn" id="pacman-start-btn" type="button">Click to Play</button>
+                                <button class="overlay-btn-secondary overlay-btn-customize" id="pac-overlay-customize" type="button">🎨 Customize</button>
+                                <button class="overlay-btn-secondary" id="pac-btn-exit" type="button">Exit Game</button>
+                            </div>
+                            <div class="pac-overlay-tag" id="pac-overlay-tag"></div>
+                        </div>
+                        <div class="pac-ov-lb-card" id="pac-ov-lb-card">
+                            <div class="pac-ov-lb-head">
+                                <div class="pac-ov-lb-title">🏆 Leaderboard <span class="lb-meta" id="pac-ov-lb-scope" style="font-weight:600;text-transform:none;letter-spacing:0"></span></div>
+                                <div class="pac-ov-lb-sum" id="pac-ov-lb-sum"></div>
+                            </div>
+                            <div class="pac-ov-lb-list" id="pac-ov-lb-list"></div>
+                        </div>
                     </div>
-                    <div class="pac-overlay-tag" id="pac-overlay-tag"></div>
                 </div>
             </div>
         </div>
@@ -1494,20 +1613,20 @@
         const hi = initPacStats.high_score || 0;
         const lvl = initPacStats.best_level || 1;
         const games = initPacStats.games_played || 0;
-        sumEl.innerHTML = `<span>Best: <strong>${hi}</strong></span><span>Lvl: <strong>${lvl}</strong></span><span>Runs: <strong>${games}</strong></span>`;
+        const html = `<span>Best: <strong>${hi}</strong></span><span>Lvl: <strong>${lvl}</strong></span><span>Runs: <strong>${games}</strong></span>`;
+        if (sumEl) sumEl.innerHTML = html;
+        const ovSum = document.getElementById('pac-ov-lb-sum');
+        if (ovSum) ovSum.innerHTML = html;
     }
 
-    function renderLeaderboardRows(entries, { isLocal = false, offline = false } = {}) {
-        if (scopeLabel) {
-            scopeLabel.textContent = offline ? '• Offline (Local)' : (isLocal ? '• Local' : '• Global');
-        }
+    function renderLbTarget(container, scopeEl, entries, scopeText, emptyMsg, isLocal) {
+        if (scopeEl) scopeEl.textContent = scopeText;
+        if (!container) return;
         if (!Array.isArray(entries) || entries.length === 0) {
-            listEl.innerHTML = isLocal
-                ? '<div class="lb-empty">No runs recorded yet — play a round to claim #1!</div>'
-                : '<div class="lb-empty">No global scores yet — play a round to be #1!</div>';
+            container.innerHTML = `<div class="lb-empty">${emptyMsg}</div>`;
             return;
         }
-        listEl.innerHTML = '';
+        container.innerHTML = '';
         const myName = initPacStats.username || '';
         entries.slice(0, 5).forEach((entry, idx) => {
             const row = document.createElement('div');
@@ -1529,8 +1648,19 @@
             row.querySelector('.lb-score').textContent = String(entry.score ?? 0);
             row.querySelector('.lb-name').textContent = playerName;
             row.querySelector('.lb-meta').textContent = `Lvl ${entry.level || 1}${when}`;
-            listEl.appendChild(row);
+            container.appendChild(row);
         });
+    }
+
+    function renderLeaderboardRows(entries, { isLocal = false, offline = false } = {}) {
+        const scopeText = offline ? '• Offline (Local)' : (isLocal ? '• Local' : '• Global');
+        const emptyMsg = isLocal
+            ? 'No runs recorded yet — play a round to claim #1!'
+            : 'No global scores yet — play a round to be #1!';
+        const ovListEl = document.getElementById('pac-ov-lb-list');
+        const ovScopeEl = document.getElementById('pac-ov-lb-scope');
+        renderLbTarget(listEl, scopeLabel, entries, scopeText, emptyMsg, isLocal);
+        renderLbTarget(ovListEl, ovScopeEl, entries, scopeText, emptyMsg, isLocal);
     }
 
     function refreshVisibleBoard() {
@@ -1614,12 +1744,13 @@
     };
 
     window.__onProfileUpdated = (updatedStats) => {
-        const hadUsername = Boolean(initPacStats && initPacStats.username);
+        const prevUsername = (initPacStats && initPacStats.username) || '';
         initPacStats = updatedStats;
         window.__PACBROWSE_PLAYER = updatedStats;
         renderClaimArea();
         refreshVisibleBoard();
-        if (LB_ENDPOINT && ((!hadUsername && initPacStats.username) || !cachedGlobalEntries)) {
+        const nextUsername = (initPacStats && initPacStats.username) || '';
+        if (LB_ENDPOINT && ((nextUsername && nextUsername !== prevUsername) || !cachedGlobalEntries)) {
             renderScoreboard();
         }
     };
