@@ -2169,6 +2169,8 @@
         clearTimeout(subCloseTimer);
         clearTimeout(subSwitchTimer);
         switchSubmenuTo(null);
+        const sdEng = document.getElementById('sd-engine-custom');
+        if (sdEng) sdEng.classList.remove('open');
         if (settingsDrop.classList.contains('visible')) {
             settingsDrop.classList.remove('visible');
             sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });

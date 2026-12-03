@@ -755,6 +755,7 @@ pub fn setup_overlay_containers(
     tab_scroll.set_shadow_type(gtk::ShadowType::None);
     tab_scroll.add(&tab_viewport);
     let chrome_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    chrome_box.set_valign(gtk::Align::Start);
     CHROME_WIDGET_PTR.with(|c| c.set(chrome_box.as_ptr() as usize));
 
     overlay.add(&tab_scroll);
@@ -889,8 +890,24 @@ pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {
     let h = height.round().max(1.0) as i32;
     CHROME_OVERLAY_SIZE.with(|c| c.set((w, h)));
     wk.set_size_request(-1, h);
+    let shape_w = wk
+        .parent()
+        .and_then(|p| p.parent())
+        .map(|ov| ov.allocated_width())
+        .filter(|aw| *aw > 1)
+        .unwrap_or(w);
+    let rect = gtk::cairo::RectangleInt::new(0, 0, shape_w, h);
+    let region = gtk::cairo::Region::create_rectangle(&rect);
+    wk.input_shape_combine_region(Some(&region));
+    if let Some(gw) = wk.window() {
+        gw.input_shape_combine_region(&region, 0, 0);
+    }
     if let Some(parent) = wk.parent() {
         parent.set_size_request(-1, h);
+        parent.input_shape_combine_region(Some(&region));
+        if let Some(gw) = parent.window() {
+            gw.input_shape_combine_region(&region, 0, 0);
+        }
         parent.queue_resize();
         if let Some(overlay) = parent.parent() {
             overlay.queue_resize();

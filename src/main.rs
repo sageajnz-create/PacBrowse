@@ -531,6 +531,7 @@ fn chrome_height(data: &BrowserData, find_open: bool, dl_bar_open: bool) -> u32 
 }
 
 static FULLSCREEN_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static CHROME_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn layout_views(
     window: &Window,
@@ -551,12 +552,17 @@ fn layout_views(
     };
     let content_h = (win_h - ch).max(100.0);
 
+    let prev_hidden = CHROME_HIDDEN.swap(is_fs, std::sync::atomic::Ordering::Relaxed);
     if is_fs {
-        let _ = chrome.set_visible(false);
-        platform::set_chrome_overlay_visible(chrome, false);
+        if !prev_hidden {
+            let _ = chrome.set_visible(false);
+            platform::set_chrome_overlay_visible(chrome, false);
+        }
     } else {
-        let _ = chrome.set_visible(true);
-        platform::set_chrome_overlay_visible(chrome, true);
+        if prev_hidden {
+            let _ = chrome.set_visible(true);
+            platform::set_chrome_overlay_visible(chrome, true);
+        }
         let _ = chrome.set_bounds(Rect {
             position: LogicalPosition::new(0.0, 0.0).into(),
             size: LogicalSize::new(win_w, chrome_total_h).into(),
@@ -1047,6 +1053,9 @@ fn main() {
                 }
                 UserEvent::FullscreenChanged { fullscreen } => {
                     FULLSCREEN_ACTIVE.store(fullscreen, std::sync::atomic::Ordering::Relaxed);
+                    if fullscreen {
+                        dropdown_extra = 0;
+                    }
                     let ch = {
                         let g = data.read().unwrap();
                         chrome_height(&g, find_bar_open, dl_bar_open)
@@ -1344,7 +1353,7 @@ fn main() {
                             if tabs.iter().any(|t| t.id == id) {
                                 active_tab_id = id;
                                 active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
-                    active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
+                                dropdown_extra = 0;
                                 let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
@@ -1369,6 +1378,7 @@ fn main() {
                                     active_tab_id = tabs[next_idx].id;
                                     active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
                                 }
+                                dropdown_extra = 0;
                                 let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
