@@ -336,6 +336,7 @@ enum IpcMsg {
     ControllerCommandMenu,
     PrevTab,
     NextTab,
+    LoadSfx { name: String },
 }
 
 fn switch_relative_tab(
@@ -2643,6 +2644,22 @@ fn main() {
                                 dl_bar_open,
                                 forward,
                             );
+                        }
+                        IpcMsg::LoadSfx { name } => {
+                            let valid = !name.is_empty()
+                                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+                            if valid && let Some(wav) = lookup_sfx_wav(&format!("/sfx/{name}.wav")) {
+                                let name_json = serde_json::to_string(&name).unwrap_or_else(|_| "\"\"".to_string());
+                                let b64_json = serde_json::to_string(&to_base64(wav)).unwrap_or_else(|_| "\"\"".to_string());
+                                let js = format!(
+                                    "window.__onPacSfxData && window.__onPacSfxData({name_json}, {b64_json});"
+                                );
+                                for t in &tabs {
+                                    if t.url.starts_with("pacbrowse://newtab") || t.url.starts_with("pacbrowse://offline") {
+                                        let _ = t.webview.evaluate_script(&js);
+                                    }
+                                }
+                            }
                         }
                         IpcMsg::ChromeReady => {
                             let g = data.read().unwrap();

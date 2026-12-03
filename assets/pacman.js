@@ -223,6 +223,135 @@
         }
     }
 
+    const sfxIpcWaiters = Object.create(null);
+    window.__onPacSfxData = (name, b64) => {
+        const waiters = sfxIpcWaiters[name];
+        if (!waiters) return;
+        delete sfxIpcWaiters[name];
+        let ab = null;
+        if (typeof b64 === 'string' && b64.length > 0) {
+            try {
+                const bin = atob(b64);
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                ab = bytes.buffer;
+            } catch (_) {
+                ab = null;
+            }
+        }
+        waiters.forEach(fn => fn(ab));
+    };
+
+    function fetchSfxBytesViaIpc(name) {
+        if (!window.ipc || typeof window.ipc.postMessage !== 'function') {
+            return Promise.reject(new Error('no_ipc'));
+        }
+        return new Promise((resolve, reject) => {
+            if (!sfxIpcWaiters[name]) {
+                sfxIpcWaiters[name] = [];
+                try {
+                    window.ipc.postMessage(JSON.stringify({ type: 'load_sfx', name }));
+                } catch (err) {
+                    delete sfxIpcWaiters[name];
+                    reject(err);
+                    return;
+                }
+            }
+            const timer = setTimeout(() => {
+                const arr = sfxIpcWaiters[name];
+                if (arr) {
+                    const idx = arr.indexOf(done);
+                    if (idx >= 0) arr.splice(idx, 1);
+                    if (arr.length === 0) delete sfxIpcWaiters[name];
+                }
+                reject(new Error('ipc_sfx_timeout'));
+            }, 4000);
+            function done(ab) {
+                clearTimeout(timer);
+                if (ab) resolve(ab);
+                else reject(new Error('empty_sfx'));
+            }
+            sfxIpcWaiters[name].push(done);
+        });
+    }
+
+    function fetchSfxBytesViaXhr(name) {
+        return new Promise((resolve, reject) => {
+            try {
+                const xhr = new XMLHttpRequest();
+                xhr.open('GET', `/sfx/${name}.wav`, true);
+                xhr.responseType = 'arraybuffer';
+                xhr.onload = () => {
+                    if (xhr.status >= 200 && xhr.status < 300 && xhr.response) resolve(xhr.response);
+                    else reject(new Error('XHR ' + xhr.status));
+                };
+                xhr.onerror = () => reject(new Error('XHR error'));
+                xhr.send();
+            } catch (e) {
+                reject(e);
+            }
+        });
+    }
+
+    function decodeWavPcmFallback(ctx, arrayBuffer) {
+        if (!ctx || !arrayBuffer || arrayBuffer.byteLength < 44) return null;
+        const dv = new DataView(arrayBuffer);
+        if (dv.getUint32(0, false) !== 0x52494646 || dv.getUint32(8, false) !== 0x57415645) {
+            return null;
+        }
+        let channels = 1, sampleRate = 22050, bitsPerSample = 16;
+        let dataOffset = -1, dataSize = 0;
+        let pos = 12;
+        while (pos + 8 <= dv.byteLength) {
+            const id = dv.getUint32(pos, false);
+            const sz = dv.getUint32(pos + 4, true);
+            const body = pos + 8;
+            if (id === 0x666d7420 && body + 16 <= dv.byteLength) {
+                channels = Math.max(1, dv.getUint16(body + 2, true));
+                sampleRate = Math.max(8000, dv.getUint32(body + 4, true));
+                bitsPerSample = dv.getUint16(body + 14, true);
+            } else if (id === 0x64617461) {
+                dataOffset = body;
+                dataSize = Math.min(sz, dv.byteLength - body);
+                break;
+            }
+            pos = body + sz + (sz & 1);
+        }
+        if (dataOffset < 0 || dataSize <= 0) return null;
+        const bytesPerSample = Math.max(1, Math.floor(bitsPerSample / 8));
+        const totalFrames = Math.floor(dataSize / (bytesPerSample * channels));
+        if (totalFrames <= 0) return null;
+        const audioBuf = ctx.createBuffer(channels, totalFrames, sampleRate);
+        for (let ch = 0; ch < channels; ch++) {
+            const out = audioBuf.getChannelData(ch);
+            for (let i = 0; i < totalFrames; i++) {
+                const off = dataOffset + (i * channels + ch) * bytesPerSample;
+                if (bitsPerSample === 16) {
+                    out[i] = dv.getInt16(off, true) / 32768;
+                } else if (bitsPerSample === 8) {
+                    out[i] = (dv.getUint8(off) - 128) / 128;
+                } else {
+                    out[i] = 0;
+                }
+            }
+        }
+        return audioBuf;
+    }
+
+    function loadSfxArrayBuffer(name) {
+        const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+        if (!isHttp && window.ipc && typeof window.ipc.postMessage === 'function') {
+            return fetchSfxBytesViaIpc(name).catch(() => fetchSfxBytesViaXhr(name));
+        }
+        return fetch(`/sfx/${name}.wav`)
+            .then(r => {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.arrayBuffer();
+            })
+            .catch(() => fetchSfxBytesViaXhr(name))
+            .catch(() => fetchSfxBytesViaIpc(name));
+    }
+
     class ArcadeAudio {
         constructor() {
             this.ctx = null;
@@ -289,13 +418,10 @@
             if (this.loading[name]) return this.loading[name];
             const ctx = this.ensure(true);
             if (!ctx) return Promise.resolve(null);
-            const p = fetch(`/sfx/${name}.wav`)
-                .then(r => {
-                    if (!r.ok) throw new Error('HTTP ' + r.status);
-                    return r.arrayBuffer();
-                })
-                .then(ab => ctx.decodeAudioData(ab))
+            const p = loadSfxArrayBuffer(name)
+                .then(ab => ctx.decodeAudioData(ab.slice(0)).catch(() => decodeWavPcmFallback(ctx, ab)))
                 .then(decoded => {
+                    if (!decoded) throw new Error('decode_failed');
                     this.buffers[name] = decoded;
                     delete this.loading[name];
                     return decoded;
