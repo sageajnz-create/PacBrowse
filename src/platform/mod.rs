@@ -127,13 +127,19 @@ pub fn window_logical_size(window: &tao::window::Window) -> (f64, f64) {
     }
 }
 
-pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {
+pub fn sync_chrome_overlay_size(
+    chrome: &WebView,
+    width: f64,
+    height: f64,
+    chrome_h: u32,
+    dropdown_rect: Option<(f64, f64, f64, f64)>,
+) {
     #[cfg(target_os = "linux")]
-    linux::sync_chrome_overlay_size(chrome, width, height);
+    linux::sync_chrome_overlay_size(chrome, width, height, chrome_h, dropdown_rect);
 
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (chrome, width, height);
+        let _ = (chrome, width, height, chrome_h, dropdown_rect);
     }
 }
 

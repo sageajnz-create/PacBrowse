@@ -1,0 +1,2342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>New Tab — PacBrowse</title>
+<style>
+    :root {
+        --accent: #ffd700;
+        --accent-2: #60a5fa;
+        --border-subtle: rgba(96, 165, 250, 0.28);
+        --hub-bg: rgba(8, 12, 26, 0.72);
+        --topbar-bg: rgba(8, 12, 24, 0.9);
+        --bg-overlay-top: rgba(5, 8, 20, 0.48);
+        --bg-overlay-bot: rgba(5, 7, 14, 0.86);
+        --bg-base: #05070e;
+    }
+    html[data-theme="cyber"] {
+        --accent: #f472b6;
+        --accent-2: #22d3ee;
+        --border-subtle: rgba(244, 114, 182, 0.36);
+        --hub-bg: rgba(16, 9, 38, 0.78);
+        --topbar-bg: rgba(12, 7, 30, 0.92);
+        --bg-overlay-top: rgba(28, 10, 62, 0.62);
+        --bg-overlay-bot: rgba(10, 4, 24, 0.92);
+        --bg-base: #0a0418;
+    }
+    html[data-theme="emerald"] {
+        --accent: #34d399;
+        --accent-2: #a3e635;
+        --border-subtle: rgba(52, 211, 153, 0.34);
+        --hub-bg: rgba(7, 23, 16, 0.78);
+        --topbar-bg: rgba(5, 17, 12, 0.92);
+        --bg-overlay-top: rgba(6, 38, 24, 0.62);
+        --bg-overlay-bot: rgba(3, 14, 9, 0.92);
+        --bg-base: #030e09;
+    }
+    html[data-theme="crimson"] {
+        --accent: #fb7185;
+        --accent-2: #fbbf24;
+        --border-subtle: rgba(251, 113, 133, 0.36);
+        --hub-bg: rgba(27, 9, 16, 0.78);
+        --topbar-bg: rgba(18, 6, 11, 0.92);
+        --bg-overlay-top: rgba(48, 10, 22, 0.64);
+        --bg-overlay-bot: rgba(16, 4, 8, 0.92);
+        --bg-base: #100408;
+    }
+    html[data-theme="midnight"] {
+        --accent: #38bdf8;
+        --accent-2: #cbd5e1;
+        --border-subtle: rgba(56, 189, 248, 0.34);
+        --hub-bg: rgba(17, 17, 21, 0.8);
+        --topbar-bg: rgba(12, 12, 16, 0.92);
+        --bg-overlay-top: rgba(18, 20, 28, 0.62);
+        --bg-overlay-bot: rgba(8, 9, 12, 0.92);
+        --bg-base: #08090c;
+    }
+    html[data-mode="light"] {
+        --accent: #d97706;
+        --accent-2: #2563eb;
+        --border-subtle: rgba(217, 119, 6, 0.34);
+        --hub-bg: rgba(255, 251, 235, 0.86);
+        --topbar-bg: rgba(254, 249, 195, 0.92);
+        --bg-overlay-top: rgba(254, 243, 199, 0.72);
+        --bg-overlay-bot: rgba(255, 251, 235, 0.88);
+        --bg-base: #fef3c7;
+    }
+    html[data-mode="light"][data-theme="cyber"] {
+        --accent: #db2777;
+        --accent-2: #0891b2;
+        --border-subtle: rgba(219, 39, 119, 0.34);
+        --hub-bg: rgba(253, 244, 255, 0.86);
+        --topbar-bg: rgba(243, 232, 255, 0.92);
+        --bg-overlay-top: rgba(243, 232, 255, 0.72);
+        --bg-overlay-bot: rgba(253, 242, 248, 0.88);
+        --bg-base: #f3e8ff;
+    }
+    html[data-mode="light"][data-theme="emerald"] {
+        --accent: #059669;
+        --accent-2: #65a30d;
+        --border-subtle: rgba(5, 150, 105, 0.34);
+        --hub-bg: rgba(240, 253, 244, 0.86);
+        --topbar-bg: rgba(209, 250, 229, 0.92);
+        --bg-overlay-top: rgba(209, 250, 229, 0.72);
+        --bg-overlay-bot: rgba(236, 253, 245, 0.88);
+        --bg-base: #d1fae5;
+    }
+    html[data-mode="light"][data-theme="crimson"] {
+        --accent: #e11d48;
+        --accent-2: #d97706;
+        --border-subtle: rgba(225, 29, 72, 0.34);
+        --hub-bg: rgba(255, 245, 245, 0.86);
+        --topbar-bg: rgba(255, 228, 230, 0.92);
+        --bg-overlay-top: rgba(255, 228, 230, 0.72);
+        --bg-overlay-bot: rgba(255, 241, 242, 0.88);
+        --bg-base: #ffe4e6;
+    }
+    html[data-mode="light"][data-theme="midnight"] {
+        --accent: #0284c7;
+        --accent-2: #475569;
+        --border-subtle: rgba(2, 132, 199, 0.34);
+        --hub-bg: rgba(248, 250, 252, 0.86);
+        --topbar-bg: rgba(224, 242, 254, 0.92);
+        --bg-overlay-top: rgba(224, 242, 254, 0.72);
+        --bg-overlay-bot: rgba(240, 249, 255, 0.88);
+        --bg-base: #e0f2fe;
+    }
+    html[data-mode="light"] body { color: #0f172a; }
+    html[data-mode="light"] .search-box { background: #ffffff; }
+    html[data-mode="light"] .search-input { color: #0f172a; }
+    html[data-mode="light"] .quick-tile { background: rgba(255, 255, 255, 0.85); color: #0f172a; border-color: rgba(100, 116, 139, 0.3); }
+    html[data-mode="light"] .scoreboard-card { background: rgba(255, 255, 255, 0.78); color: #0f172a; }
+    html[data-mode="light"] .lb-row { background: rgba(241, 245, 249, 0.9); color: #0f172a; }
+    html.no-crt .pacman-stage-wrap.crt .pacman-canvas-frame::after { display: none !important; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background:
+            linear-gradient(180deg, var(--bg-overlay-top) 0%, var(--bg-overlay-bot) 100%),
+            url("/*ARCADE_BG_DATA_URI*/") center / cover no-repeat fixed var(--bg-base);
+        color: #f1f5f9;
+        font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    body.has-landing {
+        display: flex;
+        flex-direction: column;
+    }
+
+    /* Compact Top Bar shown during active Pac-Man play */
+    .active-topbar {
+        height: 0;
+        opacity: 0;
+        overflow: hidden;
+        padding: 0 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        background: var(--topbar-bg);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--border-subtle);
+        transition: height 0.2s ease, opacity 0.2s ease;
+        flex-shrink: 0;
+        z-index: 20;
+    }
+    body.game-active .active-topbar {
+        height: 52px;
+        opacity: 1;
+        overflow: visible;
+    }
+    .topbar-hud {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+    }
+    .topbar-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    /* Full-Viewport Stage Container */
+    .stage-container {
+        position: relative;
+        flex: 1;
+        width: 100%;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    /* Floating Google Search Hub (Chrome-like New Tab Overlay over living Pac-Man background) */
+    .landing-hub {
+        position: absolute;
+        top: 10%;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(640px, calc(100% - 32px));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        padding: 20px 24px;
+        border-radius: 22px;
+        background: var(--hub-bg);
+        backdrop-filter: blur(16px);
+        border: 1px solid var(--border-subtle);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 40px rgba(37, 99, 235, 0.14);
+        z-index: 10;
+        transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    body.game-active .landing-hub {
+        opacity: 0;
+        pointer-events: none;
+        transform: translateX(-50%) translateY(-16px) scale(0.97);
+    }
+
+    #work-bg-canvas {
+        display: none;
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 1;
+        touch-action: none;
+    }
+    body.work-mode #work-bg-canvas {
+        display: block;
+    }
+    html:not(.no-crt) body.work-mode::after {
+        content: "";
+        position: fixed;
+        inset: 0;
+        background:
+            repeating-linear-gradient(
+                to bottom,
+                rgba(0, 0, 0, 0.28) 0px,
+                rgba(0, 0, 0, 0.28) 2px,
+                rgba(255, 255, 255, 0.03) 2px,
+                rgba(255, 255, 255, 0.03) 4px
+            );
+        box-shadow: inset 0 0 64px rgba(0, 0, 0, 0.42);
+        opacity: var(--crt-strength, 1);
+        pointer-events: none;
+        z-index: 2;
+    }
+    body.work-mode #pacman-stage,
+    body.work-mode #launch-pacman-btn,
+    body.work-mode #scoreboard-card,
+    body.work-mode .active-topbar,
+    body.work-mode .floating-dpad,
+    body.work-mode .arcade-joystick {
+        display: none !important;
+    }
+    body.arcade-only #landing-hub,
+    body.arcade-only #work-bg-canvas,
+    body.arcade-only .pause-search-form {
+        display: none !important;
+    }
+    body.arcade-only {
+        --pac-safe-x: max(var(--pac-safe-left, 0px), var(--pac-safe-right, 0px));
+        --pac-joy-size: clamp(82px, 25vh, 110px);
+        --pac-joy-gap: 10px;
+        --pac-joy-lane: calc(var(--pac-joy-size) + (var(--pac-joy-gap) * 2));
+    }
+    body.arcade-only.dpad-hidden {
+        --pac-joy-lane: 0px;
+    }
+    body.arcade-only .active-topbar {
+        height: calc(40px + var(--pac-safe-top, 0px));
+        opacity: 1;
+        overflow: visible;
+        padding: var(--pac-safe-top, 0px) calc(10px + var(--pac-safe-right, 0px)) 0 calc(98px + var(--pac-safe-left, 0px));
+        gap: 8px;
+    }
+    body.arcade-only .stage-container {
+        padding-left: calc(var(--pac-safe-x, 0px) + var(--pac-joy-lane, 0px));
+        padding-right: calc(var(--pac-safe-x, 0px) + var(--pac-joy-lane, 0px));
+        padding-bottom: var(--pac-safe-bottom, 0px);
+    }
+    body.arcade-only.overlay-open .arcade-joystick {
+        display: none !important;
+    }
+    .pac-ov-shell {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        width: 100%;
+    }
+    .pac-ov-main {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+    }
+    .pac-ov-lb-card {
+        display: none;
+    }
+    body.arcade-only .pacman-overlay {
+        position: fixed;
+        top: calc(40px + var(--pac-safe-top, 0px));
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 25;
+        overflow-y: auto;
+        padding: 12px calc(16px + var(--pac-safe-x, 0px)) calc(14px + var(--pac-safe-bottom, 0px));
+        background: rgba(4, 6, 13, 0.84);
+    }
+    body.arcade-only .pac-ov-shell {
+        flex-direction: row;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        width: min(760px, 100%);
+        max-height: 100%;
+    }
+    body.arcade-only .pac-ov-main {
+        flex: 0 1 320px;
+        min-width: 230px;
+    }
+    body.arcade-only .pac-ov-lb-card {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        flex: 1 1 300px;
+        max-width: 370px;
+        min-width: 235px;
+        background: rgba(11, 16, 32, 0.9);
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        padding: 10px 12px;
+        text-align: left;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+    .pac-ov-lb-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    .pac-ov-lb-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        font-weight: 800;
+        letter-spacing: 0.8px;
+        text-transform: uppercase;
+        color: #ffd700;
+    }
+    .pac-ov-lb-sum {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 10.5px;
+        color: #94a3b8;
+        font-family: 'Cascadia Mono', 'Consolas', monospace;
+    }
+    .pac-ov-lb-sum strong { color: #e2e8f0; }
+    .pac-ov-lb-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+    .pac-ov-lb-list .lb-row {
+        padding: 4px 8px;
+        font-size: 11px;
+    }
+    .pac-ov-lb-list .lb-rank {
+        width: 19px;
+        height: 19px;
+        font-size: 10px;
+    }
+    @media (max-width: 600px) {
+        body.arcade-only .pac-ov-shell {
+            flex-direction: column;
+            gap: 12px;
+        }
+        body.arcade-only .pac-ov-lb-card {
+            width: 100%;
+            max-width: 360px;
+        }
+    }
+    .pac-dpad-toggle,
+    .overlay-btn-customize,
+    .pac-overlay-tag {
+        display: none;
+    }
+    body.arcade-only .pac-dpad-toggle {
+        display: inline-flex;
+    }
+    body.arcade-only .overlay-btn-customize.visible {
+        display: inline-flex;
+    }
+    body.arcade-only .pac-overlay-tag.visible {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        margin-top: 2px;
+        max-width: min(320px, 88vw);
+    }
+    .pac-ov-tag-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.82);
+        border: 1px solid var(--border-subtle);
+        font-size: 12px;
+        font-weight: 700;
+        color: #f8fafc;
+    }
+    .pac-ov-tag-edit-btn {
+        background: rgba(56, 189, 248, 0.16);
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        color: #7dd3fc;
+        border-radius: 999px;
+        padding: 2px 8px;
+        font-size: 10.5px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .pac-ov-tag-form {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        background: rgba(11, 17, 32, 0.88);
+        border: 1px solid var(--border-subtle);
+        border-radius: 999px;
+        padding: 3px 4px 3px 10px;
+    }
+    .pac-ov-tag-form input {
+        width: 148px;
+        background: transparent;
+        border: none;
+        outline: none;
+        color: #f8fafc;
+        font-size: 12px;
+    }
+    .pac-ov-tag-form input::placeholder {
+        color: #64748b;
+    }
+    .pac-ov-tag-status {
+        font-size: 10.5px;
+        color: #fda4af;
+        display: none;
+    }
+    @media (max-height: 500px) {
+        .pac-modal {
+            max-height: calc(100vh - 20px);
+            overflow-y: auto;
+            padding: 14px 16px;
+            gap: 10px;
+        }
+        .pac-preview-box {
+            height: 74px;
+        }
+    }
+    body.work-mode .landing-hub {
+        top: 50%;
+        transform: translate(-50%, -50%);
+        padding: 26px 28px;
+        gap: 16px;
+    }
+    .work-clock-row {
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        font-family: 'Cascadia Mono', 'Consolas', monospace;
+        font-size: 12.5px;
+        color: #94a3b8;
+        padding: 4px 2px 0;
+        border-top: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    body.work-mode .work-clock-row {
+        display: flex;
+    }
+    .work-clock-time {
+        color: var(--accent);
+        font-weight: 800;
+        font-size: 14px;
+        letter-spacing: 0.5px;
+    }
+    .work-clock-short { display: none; }
+
+    .brand-header {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+    .brand-logo {
+        width: 46px;
+        height: 46px;
+        border-radius: 12px;
+        filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.35)) drop-shadow(0 0 8px rgba(255, 215, 0, 0.22));
+    }
+    .brand-wordmark {
+        display: flex;
+        flex-direction: column;
+        line-height: 1.05;
+        gap: 3px;
+    }
+    .brand-title {
+        font-family: 'Cascadia Mono', 'Bahnschrift', 'Consolas', 'Segoe UI', sans-serif;
+        font-size: 27px;
+        font-weight: 900;
+        letter-spacing: 2.2px;
+        display: inline-flex;
+        align-items: baseline;
+    }
+    .brand-title .bt-pac {
+        color: var(--accent);
+        text-shadow: 0 0 14px var(--accent-glow);
+    }
+    .brand-title .bt-browse {
+        background: linear-gradient(135deg, #f8fafc 15%, var(--accent-2) 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+    html[data-mode="light"] .brand-title .bt-browse {
+        background: linear-gradient(135deg, #0f172a 15%, var(--accent-2) 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+    .brand-sub {
+        font-family: 'Cascadia Mono', 'Consolas', monospace;
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 2.4px;
+        color: #7dd3fc;
+        opacity: 0.78;
+    }
+    html[data-mode="light"] .brand-sub { color: #0369a1; }
+    .search-wrap {
+        position: relative;
+        width: 100%;
+    }
+    .search-suggestions {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        right: 0;
+        background: rgba(11, 16, 32, 0.96);
+        backdrop-filter: blur(14px);
+        border: 1px solid rgba(96, 165, 250, 0.35);
+        border-radius: 14px;
+        padding: 6px;
+        display: none;
+        flex-direction: column;
+        gap: 2px;
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
+        z-index: 30;
+    }
+    .search-suggestions.visible { display: flex; }
+    .sugg-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 12px;
+        border-radius: 9px;
+        cursor: pointer;
+        font-size: 13px;
+        color: #e2e8f0;
+    }
+    .sugg-item:hover, .sugg-item.selected {
+        background: rgba(37, 99, 235, 0.28);
+        color: #fff;
+    }
+    .sugg-left { display: flex; align-items: center; gap: 9px; overflow: hidden; }
+    .sugg-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .sugg-url { font-size: 11px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
+    .search-box {
+        width: 100%;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        background: rgba(13, 19, 36, 0.9);
+        border: 1.5px solid rgba(96, 165, 250, 0.42);
+        border-radius: 999px;
+        padding: 5px 6px 5px 14px;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+        transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .search-box:focus-within {
+        border-color: var(--accent);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 24px var(--border-subtle);
+    }
+    .search-icon {
+        width: 18px;
+        height: 18px;
+        color: var(--accent-2);
+        flex-shrink: 0;
+        margin-right: 10px;
+    }
+    .search-input {
+        flex: 1;
+        min-width: 0;
+        width: 100%;
+        background: transparent;
+        border: none;
+        outline: none;
+        color: #f8fafc;
+        font-size: 15px;
+    }
+    .search-input::placeholder { color: #64748b; }
+    .search-submit {
+        flex-shrink: 0;
+        background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+        color: #fff;
+        border: none;
+        border-radius: 999px;
+        padding: 8px 16px;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: transform 0.12s, background 0.15s;
+    }
+    @media (max-width: 640px), (max-height: 620px) {
+        body.work-mode .stage-container {
+            overflow-y: auto;
+            overflow-x: hidden;
+            align-items: flex-start;
+            padding: 12px 0 20px;
+            -webkit-overflow-scrolling: touch;
+        }
+        body.work-mode .landing-hub {
+            position: relative;
+            top: auto;
+            left: auto;
+            transform: none;
+            margin: auto;
+        }
+    }
+    @media (max-width: 600px) {
+        .landing-hub, body.work-mode .landing-hub {
+            width: calc(100% - 20px);
+            padding: 16px 14px;
+            gap: 11px;
+            border-radius: 18px;
+        }
+        .brand-logo { width: 38px; height: 38px; }
+        .brand-title { font-size: 22px; letter-spacing: 0.8px; }
+        .brand-sub { font-size: 9px; letter-spacing: 1.4px; }
+        .search-box { padding: 4px 5px 4px 12px; }
+        .search-input { font-size: 14px; }
+        .search-submit { padding: 8px 14px; font-size: 12.5px; }
+        .search-suggestions { max-height: 40vh; overflow-y: auto; }
+        .work-clock-row { flex-wrap: wrap; gap: 6px; font-size: 11.5px; }
+        .work-clock-full { display: none; }
+        .work-clock-short { display: inline; }
+        .claim-bar { flex-wrap: wrap; }
+        .pac-modal {
+            width: calc(100% - 22px);
+            max-height: 88vh;
+            overflow-y: auto;
+            padding: 16px;
+            border-radius: 16px;
+        }
+    }
+    .search-submit:hover {
+        background: linear-gradient(135deg, #60a5fa, #2563eb);
+        transform: scale(1.03);
+    }
+
+    .quick-links {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+    }
+    .quick-tile {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid rgba(148, 163, 184, 0.24);
+        border-radius: 9px;
+        padding: 6px 12px;
+        color: #e2e8f0;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s;
+    }
+    .quick-tile:hover {
+        background: rgba(37, 99, 235, 0.3);
+        border-color: rgba(96, 165, 250, 0.55);
+    }
+    .quick-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+    }
+
+    .play-prompt-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid var(--border-subtle);
+        color: var(--accent);
+        border-radius: 999px;
+        padding: 7px 18px;
+        font-size: 12.5px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.15s;
+    }
+    .play-prompt-btn:hover {
+        background: linear-gradient(135deg, #ffd700, #f59e0b);
+        color: #070a13;
+        transform: translateY(-1px);
+        box-shadow: 0 6px 20px rgba(255, 215, 0, 0.35);
+    }
+
+    /* Pretty Arcade Scoreboard / Leaderboard */
+    .scoreboard-card {
+        width: 100%;
+        background: rgba(11, 16, 32, 0.72);
+        border: 1px solid rgba(96, 165, 250, 0.22);
+        border-radius: 14px;
+        padding: 12px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .scoreboard-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+    .scoreboard-title {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        color: #ffd700;
+    }
+    .scoreboard-summary {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 11.5px;
+        color: #94a3b8;
+        font-family: 'Cascadia Mono', 'Consolas', monospace;
+    }
+    .scoreboard-summary strong { color: #e2e8f0; }
+    .lb-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+    }
+    .lb-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 5px 10px;
+        border-radius: 8px;
+        background: rgba(15, 23, 42, 0.7);
+        border: 1px solid rgba(148, 163, 184, 0.1);
+        font-family: 'Cascadia Mono', 'Consolas', monospace;
+        font-size: 12px;
+    }
+    .lb-left { display: flex; align-items: center; gap: 10px; }
+    .lb-rank {
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 800;
+        background: rgba(51, 65, 85, 0.7);
+        color: #cbd5e1;
+    }
+    .lb-rank.r1 { background: rgba(255, 215, 0, 0.22); color: #ffd700; border: 1px solid rgba(255, 215, 0, 0.45); }
+    .lb-rank.r2 { background: rgba(203, 213, 225, 0.2); color: #e2e8f0; border: 1px solid rgba(203, 213, 225, 0.4); }
+    .lb-rank.r3 { background: rgba(217, 119, 6, 0.22); color: #fbbf24; border: 1px solid rgba(217, 119, 6, 0.4); }
+    .lb-score { font-weight: 800; color: var(--accent); }
+    .pac-custom-btn {
+        border: 1px solid var(--border-subtle);
+        background: rgba(15, 23, 42, 0.85);
+        color: #f8fafc;
+        border-radius: 8px;
+        padding: 4px 10px;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: border-color 0.15s, background 0.15s, transform 0.1s;
+    }
+    .pac-custom-btn:hover {
+        border-color: var(--accent);
+        background: rgba(30, 41, 59, 0.95);
+        transform: translateY(-1px);
+    }
+    .pac-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(2, 6, 16, 0.78);
+        backdrop-filter: blur(8px);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 100;
+    }
+    .pac-modal-backdrop.open { display: flex; }
+    .pac-modal {
+        width: min(460px, calc(100% - 32px));
+        background: #0b1120;
+        border: 1px solid var(--border-subtle);
+        border-radius: 18px;
+        padding: 20px 22px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+    .pac-modal-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+    .pac-modal-title {
+        font-size: 16px;
+        font-weight: 800;
+        color: var(--accent);
+    }
+    .pac-preview-box {
+        height: 110px;
+        border-radius: 14px;
+        background: radial-gradient(circle at center, rgba(30, 41, 59, 0.7) 0%, rgba(5, 8, 17, 0.95) 100%);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .pac-opt-label {
+        font-size: 11.5px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.7px;
+        color: #94a3b8;
+        margin-bottom: 6px;
+    }
+    .pac-swatch-row, .pac-chip-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .pac-swatch {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        border: 2px solid transparent;
+        cursor: pointer;
+        transition: transform 0.12s, border-color 0.12s;
+    }
+    .pac-swatch:hover { transform: scale(1.1); }
+    .pac-swatch.active { border-color: #fff; box-shadow: 0 0 12px rgba(255, 255, 255, 0.45); }
+    .pac-chip {
+        padding: 6px 11px;
+        border-radius: 8px;
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        background: rgba(15, 23, 42, 0.8);
+        color: #cbd5e1;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.12s;
+    }
+    .pac-chip:hover { border-color: rgba(148, 163, 184, 0.45); color: #fff; }
+    .pac-chip.active {
+        border-color: var(--accent);
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+    }
+    .lb-row.me {
+        border-color: rgba(250, 204, 21, 0.35);
+        background: rgba(250, 204, 21, 0.06);
+    }
+    .lb-meta { font-size: 11px; color: #64748b; }
+    .lb-empty {
+        text-align: center;
+        font-size: 12px;
+        color: #64748b;
+        padding: 6px 0;
+    }
+    .claim-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-top: 4px;
+        border-top: 1px solid rgba(148, 163, 184, 0.12);
+        flex-wrap: wrap;
+    }
+    .claim-form {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: 1;
+    }
+    .claim-input {
+        flex: 1;
+        min-width: 130px;
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(96, 165, 250, 0.3);
+        border-radius: 8px;
+        padding: 4px 10px;
+        color: #f8fafc;
+        font-size: 12px;
+        outline: none;
+    }
+    .claim-input:focus { border-color: #ffd700; }
+    .mini-btn {
+        background: rgba(37, 99, 235, 0.85);
+        color: #fff;
+        border: none;
+        border-radius: 7px;
+        padding: 5px 10px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+    .mini-btn:hover { background: #3b82f6; }
+    .mini-btn.ghost {
+        background: rgba(30, 41, 59, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        color: #cbd5e1;
+    }
+    .mini-btn.ghost:hover { border-color: #ffd700; color: #fff; }
+    .claimed-badge {
+        font-size: 12px;
+        font-weight: 700;
+        color: #6ee7b7;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+    }
+    .save-drawer {
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .save-drawer.visible { display: flex; }
+    .save-drawer textarea {
+        width: 100%;
+        height: 54px;
+        background: rgba(7, 11, 20, 0.9);
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        border-radius: 8px;
+        padding: 6px 8px;
+        color: #cbd5e1;
+        font-family: monospace;
+        font-size: 11px;
+        resize: none;
+        outline: none;
+    }
+
+    /*PACMAN_CSS*/
+</style>
+</head>
+<body class="has-landing">
+    <!-- Compact Top Bar during active Pac-Man play -->
+    <div class="active-topbar">
+        <div class="topbar-hud">
+            <div class="hud-stat"><span class="hud-label">Score</span><span class="hud-value" id="pac-score">0</span></div>
+            <div class="hud-stat"><span class="hud-label">High</span><span class="hud-value" id="pac-high">0</span></div>
+            <div class="hud-stat"><span class="hud-label">Lvl</span><span class="hud-value" id="pac-level">1</span></div>
+            <div class="hud-stat"><span class="hud-label">Lives</span><div class="hud-lives" id="pac-lives"></div></div>
+        </div>
+        <div class="topbar-controls">
+            <button class="arcade-btn" id="pac-btn-pause" type="button">⏸ Pause</button>
+            <button class="arcade-btn" id="pac-btn-restart" type="button">↻ Restart</button>
+            <div class="pac-sound-wrap" id="pac-sound-wrap">
+                <button class="arcade-btn active" id="pac-btn-mute" type="button" title="Sound Mixer (press M to mute)">🔊 85% ▾</button>
+                <div class="pac-mixer-pop" id="pac-mixer-pop">
+                    <div class="pac-mixer-head">
+                        <span class="pac-mixer-title">🎛️ Sound Mixer</span>
+                        <div class="pac-mixer-head-btns">
+                            <button type="button" class="pac-mixer-mini" id="pac-mixer-reset" title="Reset defaults">Reset</button>
+                            <button type="button" class="pac-mixer-mini" id="pac-mixer-mute-all" title="Mute all (M)">Mute</button>
+                        </div>
+                    </div>
+                    <div class="pac-mixer-row" data-ch-row="master">
+                        <button type="button" class="pac-mixer-ch-btn" data-ch-mute="master" title="Mute All (M)">🔊</button>
+                        <span class="pac-mixer-lbl">Master</span>
+                        <input type="range" class="pac-mixer-slider" id="pac-vol-master" min="0" max="100" value="85" />
+                        <span class="pac-mixer-val" id="pac-val-master">85%</span>
+                    </div>
+                    <div class="pac-mixer-row" data-ch-row="sfx">
+                        <button type="button" class="pac-mixer-ch-btn" data-ch-mute="sfx" title="Toggle SFX">🟡</button>
+                        <span class="pac-mixer-lbl">SFX</span>
+                        <input type="range" class="pac-mixer-slider" id="pac-vol-sfx" min="0" max="100" value="90" />
+                        <span class="pac-mixer-val" id="pac-val-sfx">90%</span>
+                    </div>
+                    <div class="pac-mixer-row" data-ch-row="sirens">
+                        <button type="button" class="pac-mixer-ch-btn" data-ch-mute="sirens" title="Toggle Sirens">👻</button>
+                        <span class="pac-mixer-lbl">Sirens</span>
+                        <input type="range" class="pac-mixer-slider" id="pac-vol-sirens" min="0" max="100" value="65" />
+                        <span class="pac-mixer-val" id="pac-val-sirens">65%</span>
+                    </div>
+                    <div class="pac-mixer-row" data-ch-row="jingles">
+                        <button type="button" class="pac-mixer-ch-btn" data-ch-mute="jingles" title="Toggle Jingles">🎵</button>
+                        <span class="pac-mixer-lbl">Jingles</span>
+                        <input type="range" class="pac-mixer-slider" id="pac-vol-jingles" min="0" max="100" value="85" />
+                        <span class="pac-mixer-val" id="pac-val-jingles">85%</span>
+                    </div>
+                </div>
+            </div>
+            <div class="pac-sound-wrap" id="pac-crt-wrap">
+                <button class="arcade-btn active" id="pac-btn-crt" type="button" title="CRT Strength (press C to cycle)">📺 100% ▾</button>
+                <div class="pac-mixer-pop" id="pac-crt-pop">
+                    <div class="pac-mixer-head">
+                        <span class="pac-mixer-title">📺 CRT Strength</span>
+                    </div>
+                    <div class="pac-mixer-row">
+                        <span class="pac-mixer-lbl">Level</span>
+                        <input type="range" class="pac-mixer-slider" id="pac-crt-slider" min="0" max="100" value="100" />
+                        <span class="pac-mixer-val" id="pac-val-crt">100%</span>
+                    </div>
+                    <div class="pac-preset-row" data-crt-presets>
+                        <button type="button" class="pac-preset-btn" data-crt-preset="0">Off</button>
+                        <button type="button" class="pac-preset-btn" data-crt-preset="25">25%</button>
+                        <button type="button" class="pac-preset-btn" data-crt-preset="50">50%</button>
+                        <button type="button" class="pac-preset-btn" data-crt-preset="75">75%</button>
+                        <button type="button" class="pac-preset-btn" data-crt-preset="100">Max</button>
+                    </div>
+                </div>
+            </div>
+            <div class="pac-sound-wrap" id="pac-turbo-wrap">
+                <button class="arcade-btn" id="pac-btn-turbo" type="button" title="Turbo Strength (press T to cycle)">⚡ 0% ▾</button>
+                <div class="pac-mixer-pop" id="pac-turbo-pop">
+                    <div class="pac-mixer-head">
+                        <span class="pac-mixer-title">⚡ Turbo Speed</span>
+                    </div>
+                    <div class="pac-mixer-row">
+                        <span class="pac-mixer-lbl">Speed</span>
+                        <input type="range" class="pac-mixer-slider" id="pac-turbo-slider" min="0" max="100" value="0" />
+                        <span class="pac-mixer-val" id="pac-val-turbo">0%</span>
+                    </div>
+                    <div class="pac-preset-row" data-turbo-presets>
+                        <button type="button" class="pac-preset-btn" data-turbo-preset="0">Off</button>
+                        <button type="button" class="pac-preset-btn" data-turbo-preset="25">25%</button>
+                        <button type="button" class="pac-preset-btn" data-turbo-preset="50">50%</button>
+                        <button type="button" class="pac-preset-btn" data-turbo-preset="75">75%</button>
+                        <button type="button" class="pac-preset-btn" data-turbo-preset="100">Max</button>
+                    </div>
+                </div>
+            </div>
+            <button class="arcade-btn active pac-dpad-toggle" id="pac-btn-dpad" type="button" title="Toggle On-Screen Joysticks">🕹️ Stick</button>
+        </div>
+    </div>
+
+    <!-- Full-Viewport Interactive Pac-Man Background & Stage -->
+    <div class="stage-container">
+        <canvas id="work-bg-canvas"></canvas>
+        <div class="landing-hub" id="landing-hub">
+            <div class="brand-header">
+                <img class="brand-logo" src="/*ICON_DATA_URI*/" alt="PacBrowse" />
+                <div class="brand-wordmark">
+                    <span class="brand-title"><span class="bt-pac">PAC</span><span class="bt-browse">BROWSE</span></span>
+                    <span class="brand-sub">ARCADE &bull; SHIELD &bull; PCB-NET</span>
+                </div>
+            </div>
+
+            <div class="search-wrap">
+                <form class="search-box" id="google-search-form">
+                    <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+                    </svg>
+                    <input id="google-search-input" class="search-input" type="text" placeholder="Search Google or enter a web address..." autocomplete="off" />
+                    <button class="search-submit" type="submit">Search</button>
+                </form>
+                <div class="search-suggestions" id="nt-suggestions"></div>
+            </div>
+
+            <div class="quick-links" id="quick-links"></div>
+
+            <div class="work-clock-row" id="work-clock-row">
+                <span class="work-clock-time" id="work-clock-time">--:--</span>
+                <span id="work-clock-meta"><span class="work-clock-full">Work Mode &bull; Touch background to ripple</span><span class="work-clock-short">Work Mode</span></span>
+            </div>
+
+            <button class="play-prompt-btn" id="launch-pacman-btn" type="button">
+                <span>▶ Click Background or Press Arrow Keys to Play Pac-Man</span>
+            </button>
+
+            <div class="scoreboard-card" id="scoreboard-card">
+                <div class="scoreboard-head">
+                    <div style="display:flex;align-items:center;gap:8px">
+                        <div class="scoreboard-title">🏆 Scoreboard</div>
+                        <span class="lb-meta" id="lb-scope-label" style="font-weight:600"></span>
+                    </div>
+                    <div class="scoreboard-summary" id="scoreboard-summary"></div>
+                </div>
+                <div class="lb-list" id="lb-list"></div>
+                <div class="claim-bar">
+                    <div id="claim-area" style="flex:1;display:flex;align-items:center;gap:6px"></div>
+                    <button class="pac-custom-btn" id="open-pac-customizer" type="button">
+                        <span id="btn-pac-preview-icon"></span>
+                        <span>Customize Pac</span>
+                    </button>
+                </div>
+                <div id="save-status" style="font-size:11px;color:#6ee7b7;display:none"></div>
+            </div>
+        </div>
+
+        <div class="pacman-stage-wrap crt" id="pacman-stage" tabindex="0">
+            <div class="pacman-canvas-frame" id="pacman-frame">
+                <canvas id="pacman-canvas"></canvas>
+                <div class="pacman-overlay hidden" id="pacman-overlay">
+                    <div class="pac-ov-shell">
+                        <div class="pac-ov-main">
+                            <div class="overlay-title" id="pacman-overlay-title">PAC-MAN</div>
+                            <div class="overlay-sub" id="pacman-overlay-sub">Click here or press any Arrow Key to start!</div>
+                            <form class="pause-search-form" id="pause-search-form">
+                                <input id="pause-search-input" type="text" placeholder="Search Google or open URL in new tab..." autocomplete="off" />
+                                <button class="pause-search-btn" type="submit">Open Tab</button>
+                            </form>
+                            <div class="overlay-actions">
+                                <button class="overlay-btn" id="pacman-start-btn" type="button">Click to Play</button>
+                                <button class="overlay-btn-secondary overlay-btn-customize" id="pac-overlay-customize" type="button">🎨 Customize</button>
+                                <button class="overlay-btn-secondary" id="pac-btn-exit" type="button">Exit Game</button>
+                            </div>
+                            <div class="pac-overlay-tag" id="pac-overlay-tag"></div>
+                            <div class="pac-ov-sliders" id="pac-ov-sliders">
+                                <div class="pac-mixer-row">
+                                    <span class="pac-mixer-lbl">📺 CRT</span>
+                                    <input type="range" class="pac-mixer-slider" id="pac-ov-crt-slider" min="0" max="100" value="100" />
+                                    <span class="pac-mixer-val" id="pac-ov-val-crt">100%</span>
+                                </div>
+                                <div class="pac-mixer-row">
+                                    <span class="pac-mixer-lbl">⚡ Turbo</span>
+                                    <input type="range" class="pac-mixer-slider" id="pac-ov-turbo-slider" min="0" max="100" value="0" />
+                                    <span class="pac-mixer-val" id="pac-ov-val-turbo">0%</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="pac-ov-lb-card" id="pac-ov-lb-card">
+                            <div class="pac-ov-lb-head">
+                                <div class="pac-ov-lb-title">🏆 Leaderboard <span class="lb-meta" id="pac-ov-lb-scope" style="font-weight:600;text-transform:none;letter-spacing:0"></span></div>
+                                <div class="pac-ov-lb-sum" id="pac-ov-lb-sum"></div>
+                            </div>
+                            <div class="pac-ov-lb-list" id="pac-ov-lb-list"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating Mini D-Pad during active desktop play -->
+    <div class="floating-dpad" aria-label="Directional controls">
+        <button class="dpad-btn" data-dir="left" type="button" title="Left">◀</button>
+        <button class="dpad-btn" data-dir="up" type="button" title="Up">▲</button>
+        <button class="dpad-btn" data-dir="down" type="button" title="Down">▼</button>
+        <button class="dpad-btn" data-dir="right" type="button" title="Right">▶</button>
+    </div>
+
+    <!-- Dual Virtual Joysticks for Android Arcade Mode (both sides for left/right thumb choice) -->
+    <div class="arcade-joystick arcade-joystick-left" data-joystick="left" aria-label="Left Arcade Joystick">
+        <div class="joy-base">
+            <div class="joy-dirs" aria-hidden="true">
+                <span class="joy-dir joy-up">▲</span>
+                <span class="joy-dir joy-right">▶</span>
+                <span class="joy-dir joy-down">▼</span>
+                <span class="joy-dir joy-left">◀</span>
+            </div>
+            <div class="joy-knob"></div>
+        </div>
+    </div>
+    <div class="arcade-joystick arcade-joystick-right" data-joystick="right" aria-label="Right Arcade Joystick">
+        <div class="joy-base">
+            <div class="joy-dirs" aria-hidden="true">
+                <span class="joy-dir joy-up">▲</span>
+                <span class="joy-dir joy-right">▶</span>
+                <span class="joy-dir joy-down">▼</span>
+                <span class="joy-dir joy-left">◀</span>
+            </div>
+            <div class="joy-knob"></div>
+        </div>
+    </div>
+
+    <!-- Customize Your Pac Modal -->
+    <div class="pac-modal-backdrop" id="pac-modal-backdrop">
+        <div class="pac-modal" role="dialog" aria-label="Customize Your Pac">
+            <div class="pac-modal-head">
+                <div class="pac-modal-title">🎨 Customize Your Pac</div>
+                <button class="mini-btn" id="pac-modal-close" type="button">Done</button>
+            </div>
+            <div class="pac-preview-box">
+                <canvas id="pac-preview-canvas" width="220" height="96"></canvas>
+            </div>
+            <div>
+                <div class="pac-opt-label">Pac Color</div>
+                <div class="pac-swatch-row" id="pac-color-row">
+                    <button type="button" class="pac-swatch" data-color="#ffd700" style="background:#ffd700" title="Classic Gold"></button>
+                    <button type="button" class="pac-swatch" data-color="#22d3ee" style="background:#22d3ee" title="Cyber Cyan"></button>
+                    <button type="button" class="pac-swatch" data-color="#f472b6" style="background:#f472b6" title="Berry Pink"></button>
+                    <button type="button" class="pac-swatch" data-color="#a3e635" style="background:#a3e635" title="Toxic Lime"></button>
+                    <button type="button" class="pac-swatch" data-color="#fb7185" style="background:#fb7185" title="Ghost Crimson"></button>
+                    <button type="button" class="pac-swatch" data-color="#c084fc" style="background:#c084fc" title="Neon Violet"></button>
+                    <button type="button" class="pac-swatch" data-color="#f8fafc" style="background:#f8fafc" title="Starlight White"></button>
+                </div>
+            </div>
+            <div>
+                <div class="pac-opt-label">Accessory</div>
+                <div class="pac-chip-row" id="pac-hat-row">
+                    <button type="button" class="pac-chip" data-hat="none">Classic</button>
+                    <button type="button" class="pac-chip" data-hat="crown">👑 Crown</button>
+                    <button type="button" class="pac-chip" data-hat="shades">😎 Shades</button>
+                    <button type="button" class="pac-chip" data-hat="bow">🎀 Bow</button>
+                    <button type="button" class="pac-chip" data-hat="halo">😇 Halo</button>
+                    <button type="button" class="pac-chip" data-hat="headphones">🎧 Headphones</button>
+                </div>
+            </div>
+            <div>
+                <div class="pac-opt-label">Movement Trail</div>
+                <div class="pac-chip-row" id="pac-trail-row">
+                    <button type="button" class="pac-chip" data-trail="classic">Classic</button>
+                    <button type="button" class="pac-chip" data-trail="sparkle">✨ Sparkle</button>
+                    <button type="button" class="pac-chip" data-trail="rainbow">🌈 Rainbow</button>
+                    <button type="button" class="pac-chip" data-trail="none">None</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+    window.__PACBROWSE_HIGH_SCORE = /*HIGH_SCORE*/0;
+    let initPacStats = /*PACMAN_STATS_JSON*/{};
+    const LB_ENDPOINT = /*LEADERBOARD_ENDPOINT_JSON*/"";
+    const initTheme = /*THEME_JSON*/{};
+    window.__PACBROWSE_LB_ENDPOINT = LB_ENDPOINT;
+    window.__PACBROWSE_PLAYER = initPacStats;
+    function resolveColorMode(mode) {
+        if (mode === 'system') {
+            return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        return mode === 'light' ? 'light' : 'dark';
+    }
+    let currentThemeCfg = initTheme || {};
+    window.__pacbrowseWorkMode = !currentThemeCfg.arcade_only && !!currentThemeCfg.work_mode;
+    const THEME_ALIASES = { matrix: 'emerald', amber: 'crimson', frost: 'midnight' };
+    function normalizeThemeAccent(accent) {
+        return THEME_ALIASES[accent] || accent || 'arcade';
+    }
+
+    // Lightweight Interactive Theme-Matched ASCII Canvas for Work Mode
+    const workCanvas = document.getElementById('work-bg-canvas');
+    const workCtx = workCanvas ? workCanvas.getContext('2d') : null;
+    const workClockTime = document.getElementById('work-clock-time');
+    const workClockMeta = document.getElementById('work-clock-meta');
+    let workRafId = null;
+    let workLastFrame = 0;
+    const workPointer = { x: -9999, y: -9999, active: false, vx: 0, vy: 0 };
+    const workRipples = [];
+
+    const WORK_THEMES = {
+        arcade:   { chars: '·•◦◇✦○+*:', c1: '#ffd700', c2: '#38bdf8', light1: '#b45309', light2: '#0284c7', mode: 'wave' },
+        cyber:    { chars: '░▒▓◈△◇╱╲+*·', c1: '#f472b6', c2: '#22d3ee', light1: '#be185d', light2: '#0e7490', mode: 'wave' },
+        emerald:  { chars: '01ｱｲｳｴｶｷｻｼ*:·', c1: '#34d399', c2: '#a7f3d0', light1: '#047857', light2: '#059669', mode: 'rain' },
+        crimson:  { chars: '✦*+~°·^•', c1: '#fb7185', c2: '#fbbf24', light1: '#be123c', light2: '#d97706', mode: 'embers' },
+        midnight: { chars: '+·-|/\\○□', c1: '#38bdf8', c2: '#94a3b8', light1: '#0369a1', light2: '#475569', mode: 'grid' },
+    };
+
+    let rainDrops = [];
+    function resizeWorkCanvas() {
+        if (!workCanvas) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        workCanvas.width = Math.floor(w * dpr);
+        workCanvas.height = Math.floor(h * dpr);
+        if (workCtx) workCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const cols = Math.ceil(w / 24) + 1;
+        rainDrops = Array.from({ length: cols }, (_, i) => ((i * 7) % 35) * 24);
+    }
+    window.addEventListener('resize', () => {
+        if (window.__pacbrowseWorkMode) resizeWorkCanvas();
+    });
+
+    function spawnWorkRipple(x, y) {
+        if (!window.__pacbrowseWorkMode) return;
+        workRipples.push({ x, y, r: 0, alpha: 1.0 });
+        if (workRipples.length > 6) workRipples.shift();
+    }
+    window.addEventListener('pointermove', (e) => {
+        if (!window.__pacbrowseWorkMode) return;
+        workPointer.vx = e.clientX - workPointer.x;
+        workPointer.vy = e.clientY - workPointer.y;
+        workPointer.x = e.clientX;
+        workPointer.y = e.clientY;
+        workPointer.active = true;
+    }, { passive: true });
+    window.addEventListener('pointerdown', (e) => {
+        if (!window.__pacbrowseWorkMode) return;
+        if (e.target.closest('input, button, a, select, textarea, .landing-hub')) return;
+        workPointer.x = e.clientX;
+        workPointer.y = e.clientY;
+        workPointer.active = true;
+        spawnWorkRipple(e.clientX, e.clientY);
+    }, { passive: true });
+
+    function updateWorkClock() {
+        if (!workClockTime) return;
+        const d = new Date();
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mm = String(d.getMinutes()).padStart(2, '0');
+        const ss = String(d.getSeconds()).padStart(2, '0');
+        workClockTime.textContent = `${hh}:${mm}:${ss}`;
+        if (workClockMeta) {
+            const themeName = (currentThemeCfg.theme_accent || 'arcade').toUpperCase();
+            const day = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+            workClockMeta.textContent = `${day} • ${themeName} ASCII`;
+        }
+    }
+    setInterval(() => { if (window.__pacbrowseWorkMode) updateWorkClock(); }, 1000);
+
+    function drawWorkFrame(now) {
+        if (!window.__pacbrowseWorkMode || !workCtx || !workCanvas || document.hidden) {
+            workRafId = null;
+            return;
+        }
+        workRafId = requestAnimationFrame(drawWorkFrame);
+        if (now - workLastFrame < 32) return; // ~30fps for ultra-low CPU
+        workLastFrame = now;
+
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const themeKey = normalizeThemeAccent(currentThemeCfg.theme_accent || 'arcade');
+        const cfg = WORK_THEMES[themeKey] || WORK_THEMES.arcade;
+        const isLight = document.documentElement.getAttribute('data-mode') === 'light';
+        const col1 = isLight ? cfg.light1 : cfg.c1;
+        const col2 = isLight ? cfg.light2 : cfg.c2;
+
+        workCtx.clearRect(0, 0, w, h);
+
+        // Subtle pointer glow
+        if (workPointer.active) {
+            const grad = workCtx.createRadialGradient(workPointer.x, workPointer.y, 0, workPointer.x, workPointer.y, 170);
+            grad.addColorStop(0, isLight ? 'rgba(56,189,248,0.12)' : 'rgba(56,189,248,0.14)');
+            grad.addColorStop(1, 'transparent');
+            workCtx.fillStyle = grad;
+            workCtx.fillRect(0, 0, w, h);
+        }
+
+        // Advance ripples
+        for (let i = workRipples.length - 1; i >= 0; i--) {
+            workRipples[i].r += 11;
+            workRipples[i].alpha *= 0.94;
+            if (workRipples[i].alpha < 0.04 || workRipples[i].r > Math.max(w, h)) {
+                workRipples.splice(i, 1);
+            }
+        }
+
+        const step = 24;
+        const t = now * 0.0014;
+        workCtx.font = '600 13px "Cascadia Mono", "Fira Code", Consolas, monospace';
+        workCtx.textAlign = 'center';
+        workCtx.textBaseline = 'middle';
+
+        const cols = Math.ceil(w / step);
+        const rows = Math.ceil(h / step);
+        const chars = cfg.chars;
+
+        if (cfg.mode === 'rain') {
+            for (let c = 0; c < cols; c++) {
+                rainDrops[c] = ((rainDrops[c] || 0) + 5.5) % (h + 260);
+            }
+        }
+
+        for (let r = 0; r <= rows; r++) {
+            const baseY = r * step + 12;
+            for (let c = 0; c <= cols; c++) {
+                const baseX = c * step + 12;
+                let wave = 0;
+                let dxOffset = 0;
+                let dyOffset = 0;
+
+                if (cfg.mode === 'rain') {
+                    const head = rainDrops[c] || 0;
+                    const distFromHead = head - baseY;
+                    wave = (distFromHead >= 0 && distFromHead < 220) ? (1 - distFromHead / 220) : 0.08;
+                } else if (cfg.mode === 'embers') {
+                    wave = 0.5 + 0.5 * Math.sin(c * 0.35 + t * 1.4 + Math.cos(r * 0.25 + t * 2.1));
+                    dyOffset = -((t * 14 + c * 9) % 10);
+                } else if (cfg.mode === 'grid') {
+                    wave = 0.35 + 0.35 * Math.sin(c * 0.28 + t) * Math.cos(r * 0.28 - t * 0.8);
+                } else {
+                    wave = 0.5 + 0.5 * Math.sin(c * 0.24 + r * 0.18 + t * 1.6);
+                    dyOffset = Math.sin(c * 0.3 + t * 1.8) * 3;
+                }
+
+                // Interactive pointer deflection + highlight
+                let boost = 0;
+                if (workPointer.active) {
+                    const dx = baseX - workPointer.x;
+                    const dy = baseY - workPointer.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist < 150 && dist > 0.1) {
+                        const f = 1 - dist / 150;
+                        boost = f * 0.85;
+                        dxOffset += (dx / dist) * f * 10;
+                        dyOffset += (dy / dist) * f * 10;
+                    }
+                }
+
+                // Expanding touch/click ripple waves
+                let rippleBoost = 0;
+                for (let k = 0; k < workRipples.length; k++) {
+                    const rp = workRipples[k];
+                    const d = Math.hypot(baseX - rp.x, baseY - rp.y);
+                    const ring = Math.abs(d - rp.r);
+                    if (ring < 38) {
+                        rippleBoost = Math.max(rippleBoost, (1 - ring / 38) * rp.alpha);
+                    }
+                }
+
+                const energy = Math.min(1, wave * 0.45 + boost + rippleBoost);
+                const alpha = isLight ? (0.14 + energy * 0.65) : (0.10 + energy * 0.78);
+                if (alpha < 0.12) continue;
+
+                const idx = Math.floor((wave * 3.5 + energy * (chars.length - 1) + (cfg.mode === 'rain' ? Math.floor(t * 4 + r) : 0))) % chars.length;
+                workCtx.globalAlpha = alpha;
+                workCtx.fillStyle = (boost > 0.25 || rippleBoost > 0.2 || (cfg.mode === 'rain' && wave > 0.82)) ? col2 : col1;
+                workCtx.fillText(chars[Math.abs(idx)], baseX + dxOffset, baseY + dyOffset);
+            }
+        }
+        workCtx.globalAlpha = 1;
+    }
+
+    function syncWorkMode(on) {
+        if (document.body.classList.contains('arcade-only')) on = false;
+        window.__pacbrowseWorkMode = !!on;
+        document.body.classList.toggle('work-mode', !!on);
+        if (window.__setPacWorkMode) window.__setPacWorkMode(!!on);
+        if (on && !document.hidden) {
+            resizeWorkCanvas();
+            updateWorkClock();
+            if (workRafId === null) {
+                workLastFrame = 0;
+                workRafId = requestAnimationFrame(drawWorkFrame);
+            }
+        } else if (workRafId !== null) {
+            cancelAnimationFrame(workRafId);
+            workRafId = null;
+        }
+    }
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && window.__pacbrowseWorkMode && workRafId === null) {
+            resizeWorkCanvas();
+            updateWorkClock();
+            workLastFrame = 0;
+            workRafId = requestAnimationFrame(drawWorkFrame);
+        }
+    });
+
+    window.__setAndroidSafeInsets = (l, t, r, b) => {
+        const root = document.documentElement.style;
+        root.setProperty('--pac-safe-left', `${Math.max(0, l || 0)}px`);
+        root.setProperty('--pac-safe-top', `${Math.max(0, t || 0)}px`);
+        root.setProperty('--pac-safe-right', `${Math.max(0, r || 0)}px`);
+        root.setProperty('--pac-safe-bottom', `${Math.max(0, b || 0)}px`);
+        if (window.__pacResizeCanvas) window.__pacResizeCanvas();
+    };
+
+    window.__applyTheme = (t) => {
+        currentThemeCfg = t || currentThemeCfg || {};
+        const isArcadeOnly = !!currentThemeCfg.arcade_only;
+        document.body.classList.toggle('arcade-only', isArcadeOnly);
+        if (isArcadeOnly) {
+            document.body.classList.add('game-active');
+        }
+        const theme = normalizeThemeAccent(currentThemeCfg.theme_accent || 'arcade');
+        const mode = currentThemeCfg.theme_mode || 'dark';
+        const crtOn = currentThemeCfg.crt_enabled !== false;
+        document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
+        document.documentElement.classList.toggle('no-crt', !crtOn);
+        if (window.__syncPacCrt) window.__syncPacCrt(crtOn);
+        syncWorkMode(isArcadeOnly ? false : !!currentThemeCfg.work_mode);
+    };
+    window.__applyTheme(initTheme);
+    if (window.matchMedia) {
+        window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+            if ((currentThemeCfg.theme_mode || 'dark') === 'system') {
+                document.documentElement.setAttribute('data-mode', resolveColorMode('system'));
+            }
+        });
+    }
+    window.__focusHomeSearch = () => {
+        if (!document.body.classList.contains('game-active')) {
+            const inp = document.getElementById('google-search-input');
+            if (inp) {
+                inp.focus(); inp.select();
+                setTimeout(() => { inp.focus(); inp.select(); }, 15);
+            }
+        } else {
+            const pInp = document.getElementById('pause-search-input');
+            const ov = document.getElementById('pacman-overlay');
+            if (pInp && ov && !ov.classList.contains('hidden')) {
+                pInp.focus(); pInp.select();
+                setTimeout(() => { pInp.focus(); pInp.select(); }, 15);
+            }
+        }
+    };
+    const initBookmarks = /*BOOKMARKS_JSON*/[];
+    const initHistory = /*HISTORY_JSON*/[];
+    const initAdblock = /*ADBLOCK_JSON*/{ enabled: true, totalBlocked: 0 };
+
+    // Render Unified Arcade Scoreboard (Personal Summary + Global Rankings with Local Fallback)
+    let cachedGlobalEntries = null;
+    const sumEl = document.getElementById('scoreboard-summary');
+    const listEl = document.getElementById('lb-list');
+    const claimArea = document.getElementById('claim-area');
+    const scopeLabel = document.getElementById('lb-scope-label');
+
+    function renderPacSvg(style, size = 18) {
+        const s = style || (initPacStats && initPacStats.pac_style) || {};
+        const col = /^#[0-9a-fA-F]{3,8}$/.test(s.color || '') ? s.color : '#ffd700';
+        const hat = s.hat || 'none';
+        let acc = '';
+        if (hat === 'crown') {
+            acc = '<path d="M7 5 L9 1.5 L12 4.2 L15 1.5 L17 5 Z" fill="#fbbf24" stroke="#b45309" stroke-width="0.7"/>';
+        } else if (hat === 'shades') {
+            acc = '<line x1="6" y1="8.4" x2="11.5" y2="8.4" stroke="#0f172a" stroke-width="1.3"/><polygon points="11,6.5 21,6.5 19.6,10.2 11.8,10.2" fill="#090d16" stroke="#38bdf8" stroke-width="0.7"/><line x1="13.5" y1="7" x2="12.3" y2="9.7" stroke="rgba(255,255,255,0.75)" stroke-width="0.9"/><line x1="15.8" y1="7" x2="14.6" y2="9.7" stroke="rgba(255,255,255,0.75)" stroke-width="0.9"/>';
+        } else if (hat === 'bow') {
+            acc = '<path d="M10 4.5 L7 2.5 L7.5 6.5 Z M10 4.5 L13 2.5 L12.5 6.5 Z" fill="#f43f5e"/><circle cx="10" cy="4.5" r="1.2" fill="#fda4af"/>';
+        } else if (hat === 'halo') {
+            acc = '<ellipse cx="12" cy="2.8" rx="5.5" ry="1.6" fill="none" stroke="#fef08a" stroke-width="1.3"/>';
+        } else if (hat === 'headphones') {
+            acc = '<path d="M10 9 Q9.8 2.4 13.5 2.5" fill="none" stroke="#0f172a" stroke-width="2.6" stroke-linecap="round"/><path d="M10 9 Q9.8 2.4 13.5 2.5" fill="none" stroke="#38bdf8" stroke-width="1.3" stroke-linecap="round"/><ellipse cx="10" cy="11.5" rx="2.5" ry="3.4" fill="#0f172a" stroke="#22d3ee" stroke-width="1.1"/><ellipse cx="10" cy="11.5" rx="1.1" ry="1.6" fill="#38bdf8"/>';
+        }
+        return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="overflow:visible;display:inline-block;vertical-align:middle;flex-shrink:0"><path d="M12 12 L20.5 7.5 A9 9 0 1 0 20.5 16.5 Z" fill="${col}"/>${acc}</svg>`;
+    }
+
+    async function submitArcadeTagClaim(rawVal, errEl) {
+        const clean = String(rawVal || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20);
+        if (clean.length < 2) {
+            if (errEl) {
+                errEl.textContent = 'Tag must be 2–20 letters, numbers, _ or -.';
+                errEl.style.display = 'block';
+            }
+            return false;
+        }
+        if (errEl) errEl.style.display = 'none';
+        if (LB_ENDPOINT) {
+            try {
+                const res = await fetch(`${LB_ENDPOINT}/claim`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ player_id: initPacStats.player_id, username: clean }),
+                });
+                const json = await res.json();
+                if (!res.ok) {
+                    const msg = json.error || 'That arcade tag is already claimed!';
+                    if (errEl) {
+                        errEl.textContent = msg;
+                        errEl.style.display = 'block';
+                    } else {
+                        alert(msg);
+                    }
+                    return false;
+                }
+            } catch (_) {}
+        }
+        window.ipc.postMessage(JSON.stringify({ type: 'claim_username', username: clean }));
+        return true;
+    }
+
+    let arcadeOverlayEditing = false;
+    function renderOverlayTagArea() {
+        const wrap = document.getElementById('pac-overlay-tag');
+        if (!wrap) return;
+        const uname = (initPacStats && initPacStats.username) || '';
+        const showForm = !uname || arcadeOverlayEditing;
+        if (!showForm) {
+            wrap.innerHTML = `
+                <div class="pac-ov-tag-pill">
+                    ${renderPacSvg(initPacStats && initPacStats.pac_style, 15)}
+                    <span id="pac-ov-tag-name"></span>
+                    <button type="button" class="pac-ov-tag-edit-btn" id="pac-ov-tag-edit">✏️ Tag</button>
+                </div>
+            `;
+            wrap.querySelector('#pac-ov-tag-name').textContent = `🏷️ ${uname}`;
+            const editBtn = wrap.querySelector('#pac-ov-tag-edit');
+            editBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                arcadeOverlayEditing = true;
+                renderOverlayTagArea();
+                const inp = wrap.querySelector('#pac-ov-tag-input');
+                if (inp) {
+                    inp.value = uname;
+                    inp.focus();
+                    inp.select();
+                }
+            });
+        } else {
+            wrap.innerHTML = `
+                <form class="pac-ov-tag-form" id="pac-ov-tag-form">
+                    <input id="pac-ov-tag-input" type="text" maxlength="20" placeholder="${uname ? 'New arcade tag...' : 'Claim tag (e.g. Sagemus)'}" autocomplete="off" />
+                    <button class="mini-btn" type="submit">${uname ? 'Save' : 'Claim'}</button>
+                    ${uname ? '<button class="mini-btn ghost" id="pac-ov-tag-cancel" type="button">✕</button>' : ''}
+                </form>
+                <div class="pac-ov-tag-status" id="pac-ov-tag-status"></div>
+            `;
+            const form = wrap.querySelector('#pac-ov-tag-form');
+            const inp = wrap.querySelector('#pac-ov-tag-input');
+            const err = wrap.querySelector('#pac-ov-tag-status');
+            const cancelBtn = wrap.querySelector('#pac-ov-tag-cancel');
+            if (cancelBtn) {
+                cancelBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    arcadeOverlayEditing = false;
+                    renderOverlayTagArea();
+                });
+            }
+            if (inp) {
+                inp.addEventListener('click', (e) => e.stopPropagation());
+                inp.addEventListener('keydown', (e) => e.stopPropagation());
+            }
+            form.addEventListener('click', (e) => e.stopPropagation());
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (await submitArcadeTagClaim(inp ? inp.value : '', err)) {
+                    arcadeOverlayEditing = false;
+                }
+            });
+        }
+    }
+
+    function renderClaimArea() {
+        const previewBtnIcon = document.getElementById('btn-pac-preview-icon');
+        if (previewBtnIcon) previewBtnIcon.innerHTML = renderPacSvg(initPacStats.pac_style, 15);
+        renderOverlayTagArea();
+        if (!claimArea) return;
+        const uname = initPacStats.username;
+        if (uname) {
+            claimArea.innerHTML = `<span class="claimed-badge" style="display:inline-flex;align-items:center;gap:6px">${renderPacSvg(initPacStats.pac_style, 16)}<span></span></span>`;
+            claimArea.querySelector('span span').textContent = uname;
+        } else {
+            claimArea.innerHTML = `
+                <form class="claim-form" id="claim-form">
+                    <input class="claim-input" id="claim-input" type="text" maxlength="20" placeholder="Claim your arcade tag (e.g. PacKing)..." />
+                    <button class="mini-btn" type="submit">Claim</button>
+                </form>
+            `;
+            document.getElementById('claim-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                await submitArcadeTagClaim(document.getElementById('claim-input').value, null);
+            });
+        }
+    }
+
+    function renderSummary() {
+        const hi = initPacStats.high_score || 0;
+        const lvl = initPacStats.best_level || 1;
+        const games = initPacStats.games_played || 0;
+        const html = `<span>Best: <strong>${hi}</strong></span><span>Lvl: <strong>${lvl}</strong></span><span>Runs: <strong>${games}</strong></span>`;
+        if (sumEl) sumEl.innerHTML = html;
+        const ovSum = document.getElementById('pac-ov-lb-sum');
+        if (ovSum) ovSum.innerHTML = html;
+    }
+
+    function renderLbTarget(container, scopeEl, entries, scopeText, emptyMsg, isLocal) {
+        if (scopeEl) scopeEl.textContent = scopeText;
+        if (!container) return;
+        if (!Array.isArray(entries) || entries.length === 0) {
+            container.innerHTML = `<div class="lb-empty">${emptyMsg}</div>`;
+            return;
+        }
+        container.innerHTML = '';
+        const myName = initPacStats.username || '';
+        entries.slice(0, 5).forEach((entry, idx) => {
+            const row = document.createElement('div');
+            const isMe = isLocal || (myName && entry.username && entry.username.toLowerCase() === myName.toLowerCase());
+            row.className = isMe ? 'lb-row me' : 'lb-row';
+            const rankClass = idx < 3 ? ` r${idx + 1}` : '';
+            const pacBadge = isMe ? renderPacSvg(initPacStats.pac_style, 15) : '';
+            const playerName = isLocal ? (myName || 'You') : (entry.username || 'Anonymous');
+            const when = isLocal && entry.achieved_at ? ` • ${new Date(entry.achieved_at).toLocaleDateString()}` : '';
+            row.innerHTML = `
+                <div class="lb-left">
+                    <span class="lb-rank${rankClass}">#${idx + 1}</span>
+                    ${pacBadge}
+                    <span class="lb-score"></span>
+                    <span class="lb-name" style="color:#e2e8f0;font-weight:600"></span>
+                </div>
+                <div class="lb-meta"></div>
+            `;
+            row.querySelector('.lb-score').textContent = String(entry.score ?? 0);
+            row.querySelector('.lb-name').textContent = playerName;
+            row.querySelector('.lb-meta').textContent = `Lvl ${entry.level || 1}${when}`;
+            container.appendChild(row);
+        });
+    }
+
+    function renderLeaderboardRows(entries, { isLocal = false, offline = false } = {}) {
+        const scopeText = offline ? '• Offline (Local)' : (isLocal ? '• Local' : '• Global');
+        const emptyMsg = isLocal
+            ? 'No runs recorded yet — play a round to claim #1!'
+            : 'No global scores yet — play a round to be #1!';
+        const ovListEl = document.getElementById('pac-ov-lb-list');
+        const ovScopeEl = document.getElementById('pac-ov-lb-scope');
+        renderLbTarget(listEl, scopeLabel, entries, scopeText, emptyMsg, isLocal);
+        renderLbTarget(ovListEl, ovScopeEl, entries, scopeText, emptyMsg, isLocal);
+    }
+
+    function refreshVisibleBoard() {
+        renderSummary();
+        if (cachedGlobalEntries) {
+            renderLeaderboardRows(cachedGlobalEntries, { isLocal: false });
+        } else {
+            const localEntries = Array.isArray(initPacStats.leaderboard) ? initPacStats.leaderboard : [];
+            renderLeaderboardRows(localEntries, { isLocal: true });
+        }
+    }
+
+    async function renderScoreboard() {
+        renderSummary();
+        const localEntries = Array.isArray(initPacStats.leaderboard) ? initPacStats.leaderboard : [];
+        if (!LB_ENDPOINT) {
+            cachedGlobalEntries = null;
+            renderLeaderboardRows(localEntries, { isLocal: true });
+            return;
+        }
+        if (!cachedGlobalEntries) {
+            if (localEntries.length > 0) {
+                renderLeaderboardRows(localEntries, { isLocal: true });
+            } else {
+                listEl.innerHTML = '<div class="lb-empty">Loading worldwide leaderboard...</div>';
+            }
+            if (scopeLabel) scopeLabel.textContent = '• Syncing...';
+        }
+        try {
+            let entries = null;
+            const bestLocal = Math.max(
+                initPacStats.high_score || 0,
+                ...localEntries.map(e => e.score || 0)
+            );
+            if (initPacStats.username && initPacStats.player_id && bestLocal >= 2000) {
+                const postRes = await fetch(`${LB_ENDPOINT}/score`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        player_id: initPacStats.player_id,
+                        username: initPacStats.username,
+                        score: bestLocal,
+                        level: initPacStats.best_level || 1,
+                    }),
+                }).catch(() => null);
+                if (postRes) {
+                    const postData = await postRes.json().catch(() => null);
+                    if (postRes.ok && postData && Array.isArray(postData.leaderboard)) {
+                        entries = postData.leaderboard;
+                    }
+                }
+            }
+            if (!entries) {
+                const res = await fetch(`${LB_ENDPOINT}/leaderboard`);
+                if (!res.ok) throw new Error('lb_fetch_failed');
+                const data = await res.json();
+                entries = Array.isArray(data.leaderboard) ? data.leaderboard : [];
+            }
+            cachedGlobalEntries = entries;
+            if (entries.length === 0 && localEntries.length > 0) {
+                renderLeaderboardRows(localEntries, { isLocal: true });
+                return;
+            }
+            renderLeaderboardRows(entries, { isLocal: false });
+        } catch (_) {
+            cachedGlobalEntries = null;
+            if (localEntries.length > 0) {
+                renderLeaderboardRows(localEntries, { isLocal: true, offline: true });
+            } else {
+                if (scopeLabel) scopeLabel.textContent = '• Offline';
+                listEl.innerHTML = '<div class="lb-empty">Offline or unable to reach Global Leaderboard server.</div>';
+            }
+        }
+    }
+
+    window.__onGlobalLeaderboardUpdated = (entries) => {
+        if (Array.isArray(entries)) {
+            cachedGlobalEntries = entries;
+            renderLeaderboardRows(entries, { isLocal: false });
+        }
+    };
+
+    window.__onProfileUpdated = (updatedStats) => {
+        const prevUsername = (initPacStats && initPacStats.username) || '';
+        initPacStats = updatedStats;
+        window.__PACBROWSE_PLAYER = updatedStats;
+        renderClaimArea();
+        refreshVisibleBoard();
+        const nextUsername = (initPacStats && initPacStats.username) || '';
+        if (LB_ENDPOINT && ((nextUsername && nextUsername !== prevUsername) || !cachedGlobalEntries)) {
+            renderScoreboard();
+        }
+    };
+
+    const saveStatus = document.getElementById('save-status');
+    window.__onSaveStatus = (msg) => {
+        if (!saveStatus) return;
+        saveStatus.textContent = msg;
+        saveStatus.style.display = 'block';
+        setTimeout(() => { saveStatus.style.display = 'none'; }, 4000);
+    };
+
+    renderClaimArea();
+    renderScoreboard();
+
+    // Customize Your Pac Modal Logic & Live Animated Preview
+    const pacModal = document.getElementById('pac-modal-backdrop');
+    const pacPreviewCanvas = document.getElementById('pac-preview-canvas');
+    const pacPreviewCtx = pacPreviewCanvas.getContext('2d');
+    let previewAnimId = null;
+    let previewTick = 0;
+
+    function getCurrentPacStyle() {
+        const s = (initPacStats && initPacStats.pac_style) || {};
+        return {
+            color: s.color || '#ffd700',
+            hat: s.hat || 'none',
+            trail: s.trail || 'classic',
+        };
+    }
+
+    function syncPacModalButtons() {
+        const cur = getCurrentPacStyle();
+        document.querySelectorAll('#pac-color-row .pac-swatch').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-color').toLowerCase() === cur.color.toLowerCase());
+        });
+        document.querySelectorAll('#pac-hat-row .pac-chip').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-hat') === cur.hat);
+        });
+        document.querySelectorAll('#pac-trail-row .pac-chip').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-trail') === cur.trail);
+        });
+    }
+
+    function drawPacPreviewFrame() {
+        if (!pacModal.classList.contains('open')) {
+            previewAnimId = null;
+            return;
+        }
+        previewTick++;
+        const w = pacPreviewCanvas.width;
+        const h = pacPreviewCanvas.height;
+        pacPreviewCtx.clearRect(0, 0, w, h);
+        const cur = getCurrentPacStyle();
+
+        // Trail dots behind Pac
+        if (cur.trail !== 'none') {
+            for (let i = 1; i <= 5; i++) {
+                const tx = w * 0.5 - i * 18;
+                const ty = h * 0.52;
+                const alpha = (6 - i) / 6 * 0.55;
+                if (cur.trail === 'sparkle') {
+                    const twinkle = 0.65 + 0.35 * Math.sin(previewTick * 0.22 + i * 1.6);
+                    const sr = (9 - i * 0.8) * twinkle;
+                    const syOff = Math.sin(i * 2.3 + previewTick * 0.08) * 6;
+                    pacPreviewCtx.save();
+                    pacPreviewCtx.translate(tx, ty + syOff);
+                    pacPreviewCtx.rotate(previewTick * 0.05 + i);
+                    pacPreviewCtx.fillStyle = i % 2 === 0
+                        ? `rgba(254, 240, 138, ${Math.min(1, alpha * 1.8)})`
+                        : `rgba(125, 211, 252, ${Math.min(1, alpha * 1.8)})`;
+                    pacPreviewCtx.shadowColor = '#fef08a';
+                    pacPreviewCtx.shadowBlur = 10;
+                    pacPreviewCtx.beginPath();
+                    for (let p = 0; p < 4; p++) {
+                        const ang = (p * Math.PI) / 2;
+                        pacPreviewCtx.lineTo(Math.cos(ang) * sr, Math.sin(ang) * sr);
+                        pacPreviewCtx.lineTo(Math.cos(ang + Math.PI / 4) * (sr * 0.28), Math.sin(ang + Math.PI / 4) * (sr * 0.28));
+                    }
+                    pacPreviewCtx.closePath();
+                    pacPreviewCtx.fill();
+                    pacPreviewCtx.restore();
+                } else {
+                    let fill = cur.color;
+                    if (cur.trail === 'rainbow') {
+                        fill = `hsla(${(previewTick * 8 + i * 42) % 360}, 95%, 62%, ${alpha})`;
+                    } else {
+                        pacPreviewCtx.globalAlpha = alpha;
+                    }
+                    pacPreviewCtx.fillStyle = fill;
+                    pacPreviewCtx.beginPath();
+                    pacPreviewCtx.arc(tx, ty, 6, 0, Math.PI * 2);
+                    pacPreviewCtx.fill();
+                    pacPreviewCtx.globalAlpha = 1;
+                }
+            }
+        }
+
+        // Pellets ahead
+        for (let i = 1; i <= 3; i++) {
+            pacPreviewCtx.fillStyle = '#fde68a';
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.arc(w * 0.5 + 36 + i * 20, h * 0.52, 3, 0, Math.PI * 2);
+            pacPreviewCtx.fill();
+        }
+
+        const mouth = 0.08 + Math.abs(Math.sin(previewTick * 0.16)) * 0.55;
+        const r = 22;
+        const cx = w * 0.5;
+        const cy = h * 0.52;
+        pacPreviewCtx.save();
+        pacPreviewCtx.translate(cx, cy);
+        pacPreviewCtx.fillStyle = cur.color;
+        pacPreviewCtx.shadowColor = cur.color;
+        pacPreviewCtx.shadowBlur = 16;
+        pacPreviewCtx.beginPath();
+        pacPreviewCtx.moveTo(0, 0);
+        pacPreviewCtx.arc(0, 0, r, mouth, Math.PI * 2 - mouth);
+        pacPreviewCtx.closePath();
+        pacPreviewCtx.fill();
+        pacPreviewCtx.shadowBlur = 0;
+
+        if (cur.hat === 'crown') {
+            pacPreviewCtx.fillStyle = '#fbbf24';
+            pacPreviewCtx.strokeStyle = '#92400e';
+            pacPreviewCtx.lineWidth = 1.5;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(-12, -19); pacPreviewCtx.lineTo(-8, -32); pacPreviewCtx.lineTo(0, -23);
+            pacPreviewCtx.lineTo(8, -32); pacPreviewCtx.lineTo(12, -19); pacPreviewCtx.closePath();
+            pacPreviewCtx.fill(); pacPreviewCtx.stroke();
+        } else if (cur.hat === 'shades') {
+            pacPreviewCtx.strokeStyle = '#0f172a';
+            pacPreviewCtx.lineWidth = 3;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(-14, -10);
+            pacPreviewCtx.lineTo(-1, -10);
+            pacPreviewCtx.stroke();
+            pacPreviewCtx.fillStyle = '#090d16';
+            pacPreviewCtx.strokeStyle = '#38bdf8';
+            pacPreviewCtx.lineWidth = 1.6;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(-2, -14);
+            pacPreviewCtx.lineTo(19, -14);
+            pacPreviewCtx.lineTo(16, -5);
+            pacPreviewCtx.lineTo(0, -5);
+            pacPreviewCtx.closePath();
+            pacPreviewCtx.fill();
+            pacPreviewCtx.stroke();
+            pacPreviewCtx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+            pacPreviewCtx.lineWidth = 1.8;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(4, -12.5);
+            pacPreviewCtx.lineTo(1.5, -6.5);
+            pacPreviewCtx.moveTo(9, -12.5);
+            pacPreviewCtx.lineTo(6.5, -6.5);
+            pacPreviewCtx.stroke();
+        } else if (cur.hat === 'bow') {
+            pacPreviewCtx.fillStyle = '#f43f5e';
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(-2, -21); pacPreviewCtx.lineTo(-12, -29); pacPreviewCtx.lineTo(-10, -16); pacPreviewCtx.closePath();
+            pacPreviewCtx.moveTo(-2, -21); pacPreviewCtx.lineTo(8, -29); pacPreviewCtx.lineTo(6, -16); pacPreviewCtx.closePath();
+            pacPreviewCtx.fill();
+            pacPreviewCtx.fillStyle = '#fda4af';
+            pacPreviewCtx.beginPath(); pacPreviewCtx.arc(-2, -21, 3.5, 0, Math.PI * 2); pacPreviewCtx.fill();
+        } else if (cur.hat === 'halo') {
+            pacPreviewCtx.strokeStyle = '#fef08a';
+            pacPreviewCtx.lineWidth = 2.5;
+            pacPreviewCtx.beginPath(); pacPreviewCtx.ellipse(0, -28, 14, 4.5, 0, 0, Math.PI * 2); pacPreviewCtx.stroke();
+        } else if (cur.hat === 'headphones') {
+            const ex = -5;
+            const ey = -1;
+            pacPreviewCtx.lineCap = 'round';
+            pacPreviewCtx.strokeStyle = '#0f172a';
+            pacPreviewCtx.lineWidth = 5;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(ex, ey - 6);
+            pacPreviewCtx.quadraticCurveTo(ex - 0.5, -24, 3, -23.5);
+            pacPreviewCtx.stroke();
+            pacPreviewCtx.strokeStyle = '#38bdf8';
+            pacPreviewCtx.lineWidth = 2.4;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.moveTo(ex, ey - 6);
+            pacPreviewCtx.quadraticCurveTo(ex - 0.5, -24, 3, -23.5);
+            pacPreviewCtx.stroke();
+            pacPreviewCtx.fillStyle = '#0f172a';
+            pacPreviewCtx.strokeStyle = '#22d3ee';
+            pacPreviewCtx.lineWidth = 2.2;
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.ellipse(ex, ey, 6, 8, 0, 0, Math.PI * 2);
+            pacPreviewCtx.fill();
+            pacPreviewCtx.stroke();
+            pacPreviewCtx.fillStyle = '#38bdf8';
+            pacPreviewCtx.beginPath();
+            pacPreviewCtx.ellipse(ex, ey, 2.6, 4, 0, 0, Math.PI * 2);
+            pacPreviewCtx.fill();
+        }
+        pacPreviewCtx.restore();
+        previewAnimId = requestAnimationFrame(drawPacPreviewFrame);
+    }
+
+    function openPacModal() {
+        syncPacModalButtons();
+        pacModal.classList.add('open');
+        if (!previewAnimId) drawPacPreviewFrame();
+    }
+    window.__openPacModal = openPacModal;
+    function closePacModal() {
+        pacModal.classList.remove('open');
+    }
+    function savePacStyle(patch) {
+        const next = { ...getCurrentPacStyle(), ...patch };
+        initPacStats.pac_style = next;
+        window.__PACBROWSE_PLAYER = initPacStats;
+        syncPacModalButtons();
+        renderClaimArea();
+        refreshVisibleBoard();
+        window.ipc.postMessage(JSON.stringify({
+            type: 'update_pac_style',
+            color: next.color,
+            hat: next.hat,
+            trail: next.trail,
+        }));
+    }
+
+    document.getElementById('open-pac-customizer').addEventListener('click', openPacModal);
+    document.getElementById('pac-modal-close').addEventListener('click', closePacModal);
+    pacModal.addEventListener('click', (e) => {
+        if (e.target === pacModal) closePacModal();
+    });
+    document.querySelectorAll('#pac-color-row .pac-swatch').forEach(b => {
+        b.addEventListener('click', () => savePacStyle({ color: b.getAttribute('data-color') }));
+    });
+    document.querySelectorAll('#pac-hat-row .pac-chip').forEach(b => {
+        b.addEventListener('click', () => savePacStyle({ hat: b.getAttribute('data-hat') }));
+    });
+    document.querySelectorAll('#pac-trail-row .pac-chip').forEach(b => {
+        b.addEventListener('click', () => savePacStyle({ trail: b.getAttribute('data-trail') }));
+    });
+    if (location.search.includes('customize=pac')) {
+        openPacModal();
+    }
+
+    const quickLinks = document.getElementById('quick-links');
+    const siteCounts = new Map();
+    const siteMeta = new Map();
+    (initHistory || []).forEach(h => {
+        if (!h.url || h.url.startsWith('pacbrowse://')) return;
+        try {
+            const u = new URL(h.url);
+            const key = u.hostname.replace(/^www\./, '');
+            siteCounts.set(key, (siteCounts.get(key) || 0) + 1);
+            if (!siteMeta.has(key)) siteMeta.set(key, { title: h.title || key, url: u.origin });
+        } catch (_) {}
+    });
+    const bmScored = (initBookmarks || []).map((bm, idx) => {
+        let count = 0;
+        try {
+            const key = new URL(bm.url).hostname.replace(/^www\./, '');
+            count = siteCounts.get(key) || 0;
+        } catch (_) {}
+        return { title: bm.title, url: bm.url, count, idx };
+    });
+    let topSites = [];
+    if (siteCounts.size > 0) {
+        const merged = new Map();
+        bmScored.forEach(b => { if (b.count > 0) merged.set(b.url, b); });
+        siteMeta.forEach((m, key) => {
+            if (!Array.from(merged.values()).some(x => { try { return new URL(x.url).hostname.replace(/^www\./, '') === key; } catch (_) { return false; } })) {
+                merged.set(m.url, { title: m.title, url: m.url, count: siteCounts.get(key) || 1, idx: 999 });
+            }
+        });
+        topSites = Array.from(merged.values())
+            .sort((a, b) => b.count - a.count || a.idx - b.idx)
+            .slice(0, 3);
+    }
+    if (topSites.length === 0) {
+        topSites = bmScored.slice(0, 3);
+    }
+    if (topSites.length === 0) {
+        quickLinks.style.display = 'none';
+    } else {
+        topSites.forEach(bm => {
+            const a = document.createElement('button');
+            a.type = 'button';
+            a.className = 'quick-tile';
+            a.style.maxWidth = '180px';
+            const fav = faviconUrl(bm.url);
+            const iconHtml = fav
+                ? `<img src="${fav}" width="14" height="14" style="border-radius:3px;flex-shrink:0" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'quick-dot'}))">`
+                : `<span class="quick-dot"></span>`;
+            a.innerHTML = `${iconHtml}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>`;
+            a.querySelector('span:last-child').textContent = bm.title;
+            a.title = bm.url;
+            a.addEventListener('click', () => {
+                window.ipc.postMessage(JSON.stringify({ type: 'navigate', url: bm.url }));
+            });
+            quickLinks.appendChild(a);
+        });
+    }
+
+    const ntInput = document.getElementById('google-search-input');
+    const ntSugg = document.getElementById('nt-suggestions');
+    let ntIdx = -1;
+    let ntItems = [];
+
+    function faviconUrl(rawUrl) {
+        try {
+            const u = new URL(rawUrl);
+            if (u.protocol === 'http:' || u.protocol === 'https:') {
+                return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(u.hostname)}&sz=32`;
+            }
+        } catch (_) {}
+        return null;
+    }
+
+    function displayTitle(title, url) {
+        if (title && title !== 'New Tab' && title !== 'New Tab — PacBrowse') return title;
+        try {
+            const u = new URL(url);
+            if (u.protocol === 'http:' || u.protocol === 'https:') {
+                return u.hostname.replace(/^www\./, '');
+            }
+        } catch (_) {}
+        return title || url || 'New Tab';
+    }
+
+    const POPULAR_SITES = [
+        { title: 'Google', url: 'https://www.google.com' },
+        { title: 'YouTube', url: 'https://www.youtube.com' },
+        { title: 'Wikipedia', url: 'https://en.wikipedia.org' },
+        { title: 'GitHub', url: 'https://github.com' },
+        { title: 'Reddit', url: 'https://www.reddit.com' },
+        { title: 'Twitch', url: 'https://www.twitch.tv' },
+        { title: 'Discord', url: 'https://discord.com' },
+        { title: 'Netflix', url: 'https://www.netflix.com' },
+        { title: 'Amazon', url: 'https://www.amazon.com' },
+        { title: 'Spotify', url: 'https://open.spotify.com' },
+        { title: 'Facebook', url: 'https://www.facebook.com' },
+        { title: 'TikTok', url: 'https://www.tiktok.com' },
+        { title: 'Pinterest', url: 'https://www.pinterest.com' },
+        { title: 'eBay', url: 'https://www.ebay.com' },
+        { title: 'PayPal', url: 'https://www.paypal.com' },
+        { title: 'Apple', url: 'https://www.apple.com' },
+        { title: 'Microsoft', url: 'https://www.microsoft.com' },
+        { title: 'X (Twitter)', url: 'https://x.com' },
+        { title: 'Instagram', url: 'https://www.instagram.com' },
+        { title: 'LinkedIn', url: 'https://www.linkedin.com' },
+        { title: 'Stack Overflow', url: 'https://stackoverflow.com' },
+        { title: 'ChatGPT', url: 'https://chatgpt.com' },
+        { title: 'Claude', url: 'https://claude.ai' },
+        { title: 'Gmail', url: 'https://mail.google.com' },
+        { title: 'Google Drive', url: 'https://drive.google.com' },
+        { title: 'Google Maps', url: 'https://maps.google.com' },
+        { title: 'DuckDuckGo', url: 'https://duckduckgo.com' },
+        { title: 'Steam', url: 'https://store.steampowered.com' },
+        { title: 'IMDb', url: 'https://www.imdb.com' },
+        { title: 'BBC News', url: 'https://www.bbc.com' },
+        { title: 'Figma', url: 'https://www.figma.com' },
+        { title: 'Canva', url: 'https://www.canva.com' },
+        { title: 'Notion', url: 'https://www.notion.so' },
+        { title: 'Rust', url: 'https://www.rust-lang.org' },
+    ];
+
+    function canonicalUrlKey(raw) {
+        try {
+            const u = new URL(raw);
+            return u.hostname.replace(/^www\./, '').toLowerCase() + u.pathname.replace(/\/+$/, '') + u.search;
+        } catch (_) {
+            return String(raw || '').toLowerCase().trim();
+        }
+    }
+
+    function buildSuggestions(q, remoteQueries = []) {
+        const ql = q.trim().toLowerCase();
+        if (!ql) return [];
+        const out = [];
+        const seen = new Set();
+        const addUnique = (item, key) => {
+            if (seen.has(key)) return;
+            seen.add(key);
+            out.push(item);
+        };
+        addUnique({ icon: '🔍', title: `Search Google for "${q.trim()}"`, url: q.trim() }, `q:${ql}`);
+        if (!ql.includes(' ') && ql.includes('.')) {
+            const u = ql.startsWith('http') ? q.trim() : `https://${q.trim()}`;
+            addUnique({ icon: '🌐', title: u, url: u }, canonicalUrlKey(u));
+        }
+        initBookmarks.forEach(b => {
+            if (out.length >= 6) return;
+            if (b.url.toLowerCase().includes(ql)) {
+                addUnique({ icon: '★', title: displayTitle(b.title, b.url), url: b.url }, canonicalUrlKey(b.url));
+            }
+        });
+        initHistory.forEach(h => {
+            if (out.length >= 6) return;
+            if (h.url.toLowerCase().includes(ql)) {
+                addUnique({ icon: '🕒', title: displayTitle(h.title, h.url), url: h.url }, canonicalUrlKey(h.url));
+            }
+        });
+        POPULAR_SITES.forEach(s => {
+            if (out.length >= 6) return;
+            if (s.url.toLowerCase().includes(ql)) {
+                addUnique({ icon: '🌐', title: s.title, url: s.url }, canonicalUrlKey(s.url));
+            }
+        });
+        remoteQueries.forEach(rq => {
+            if (out.length >= 7) return;
+            const rql = rq.toLowerCase().trim();
+            if (rql !== ql) {
+                addUnique({ icon: '🔍', title: rq, url: rq }, `q:${rql}`);
+            }
+        });
+        return out;
+    }
+
+    let ntFetchTimer = null;
+    function renderNtSugg(remoteQueries = []) {
+        ntItems = buildSuggestions(ntInput.value, remoteQueries);
+        ntIdx = -1;
+        ntSugg.innerHTML = '';
+        if (ntItems.length === 0) {
+            ntSugg.classList.remove('visible');
+            return;
+        }
+        ntItems.forEach((item, i) => {
+            const div = document.createElement('div');
+            div.className = 'sugg-item';
+            const fav = item.icon !== '🔍' ? faviconUrl(item.url) : null;
+            const iconHtml = fav
+                ? `<img src="${fav}" width="15" height="15" style="border-radius:3px;flex-shrink:0" onerror="this.replaceWith(document.createTextNode('${item.icon}'))">`
+                : `<span>${item.icon}</span>`;
+            div.innerHTML = `<div class="sugg-left">${iconHtml}<span class="sugg-title"></span></div><span class="sugg-url"></span>`;
+            div.querySelector('.sugg-title').textContent = item.title;
+            div.querySelector('.sugg-url').textContent = item.url !== item.title ? item.url : '';
+            div.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                window.ipc.postMessage(JSON.stringify({ type: 'navigate', url: item.url }));
+            });
+            ntSugg.appendChild(div);
+        });
+        ntSugg.classList.add('visible');
+    }
+
+    ntInput.addEventListener('input', () => {
+        renderNtSugg([]);
+        clearTimeout(ntFetchTimer);
+        const q = ntInput.value.trim();
+        if (!q || q.startsWith('http://') || q.startsWith('https://')) return;
+        ntFetchTimer = setTimeout(() => {
+            const old = document.getElementById('pac-nt-jsonp');
+            if (old) old.remove();
+            window.__pacNtCb = (data) => {
+                if (ntInput.value.trim() === q && Array.isArray(data) && Array.isArray(data[1])) {
+                    const list = data[1].map(x => Array.isArray(x) ? x[0] : x).filter(Boolean).slice(0, 4);
+                    renderNtSugg(list);
+                }
+            };
+            const s = document.createElement('script');
+            s.id = 'pac-nt-jsonp';
+            s.src = `https://suggestqueries.google.com/complete/search?client=youtube&q=${encodeURIComponent(q)}&callback=__pacNtCb`;
+            document.head.appendChild(s);
+        }, 140);
+    });
+    ntInput.addEventListener('focus', renderNtSugg);
+    document.getElementById('landing-hub').addEventListener('click', (e) => {
+        if (!e.target.closest('input, textarea, button, form')) {
+            if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+            const st = document.getElementById('pacman-stage');
+            if (st) st.focus();
+        }
+    });
+    window.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey) return;
+        if (pacModal.classList.contains('open')) {
+            closePacModal();
+            return;
+        }
+        if (document.body.classList.contains('game-active')) return;
+        e.preventDefault();
+        if (document.activeElement === ntInput) {
+            ntSugg.classList.remove('visible');
+            ntInput.blur();
+            const st = document.getElementById('pacman-stage');
+            if (st) st.focus();
+        } else {
+            ntInput.focus();
+            ntInput.select();
+        }
+    });
+    ntInput.addEventListener('blur', () => setTimeout(() => ntSugg.classList.remove('visible'), 120));
+    setTimeout(() => {
+        if (!document.body.classList.contains('game-active') && !document.body.classList.contains('arcade-only')) {
+            ntInput.focus();
+            ntInput.select();
+        }
+    }, 50);
+    ntInput.addEventListener('keydown', (e) => {
+        if (!ntSugg.classList.contains('visible')) return;
+        const els = ntSugg.querySelectorAll('.sugg-item');
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            ntIdx = (ntIdx + 1) % els.length;
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            ntIdx = (ntIdx - 1 + els.length) % els.length;
+        } else if (e.key === 'Enter' && ntIdx >= 0 && ntItems[ntIdx]) {
+            e.preventDefault();
+            window.ipc.postMessage(JSON.stringify({ type: 'navigate', url: ntItems[ntIdx].url }));
+            return;
+        } else {
+            return;
+        }
+        els.forEach((el, i) => el.classList.toggle('selected', i === ntIdx));
+    });
+
+    document.getElementById('google-search-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const q = ntInput.value.trim();
+        if (!q) return;
+        ntSugg.classList.remove('visible');
+        window.ipc.postMessage(JSON.stringify({ type: 'navigate', url: q }));
+    });
+    const pauseSearchForm = document.getElementById('pause-search-form');
+    if (pauseSearchForm) {
+        pauseSearchForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const inp = document.getElementById('pause-search-input');
+            const q = inp.value.trim();
+            if (!q) return;
+            window.ipc.postMessage(JSON.stringify({ type: 'new_tab', url: q }));
+            inp.value = '';
+            inp.blur();
+        });
+    }
+</script>
+<script>/*PACMAN_JS*/</script>
+</body>
+</html>

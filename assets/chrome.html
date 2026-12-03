@@ -871,6 +871,16 @@
     .omni-sugg-url { font-size: 11px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
 
     /* PacBrowse Main Browser Menu (Comet-style with left flyout submenus) */
+    /* Separate popup window for the settings menu: match original menu styling,
+       only hide everything except the dropdown. Submenus use original .pm-submenu. */
+    html.popup-settings { background: transparent; }
+    html.popup-settings body { margin: 0; background: transparent; }
+    html.popup-settings body > *:not(#settings-dropdown) { display: none !important; }
+    html.popup-settings #settings-dropdown {
+        display: flex !important;
+        top: 6px; left: auto; right: 4px; width: 265px; max-height: none; z-index: 1;
+    }
+
     .settings-dropdown {
         display: none;
         position: fixed;
@@ -1989,6 +1999,70 @@
         window.ipc.postMessage(JSON.stringify(msg));
     }
 
+    const POPUP_SETTINGS = (() => {
+        try { return new URLSearchParams(location.search).get('popup') === 'settings'; }
+        catch (e) { return false; }
+    })();
+    if (POPUP_SETTINGS) {
+        document.documentElement.classList.add('popup-settings');
+        document.addEventListener('DOMContentLoaded', () => {
+            const s = document.getElementById('settings-dropdown');
+            if (s) { s.classList.add('visible'); document.body.appendChild(s); }
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                const el = document.getElementById('settings-dropdown');
+                if (el && POPUP_SETTINGS) {
+                    const r = el.getBoundingClientRect();
+                    sendIpc({ type: 'resize_settings_popup', width: 560, height: Math.ceil(r.height + 16) });
+                }
+            }));
+        });
+    }
+
+    function sendDropdown(extraHeight, el) {
+        if (POPUP_SETTINGS) return; // opaque popup doesn't expand the chrome overlay
+        const h = Math.max(0, Math.round(extraHeight || 0));
+        if (h <= 0) {
+            sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+            return;
+        }
+        let target = el;
+        if (!target) {
+            const candidates = [
+                '#settings-dropdown.visible', '#downloads-dropdown.visible', '#omnibox-suggestions.visible',
+                '#bm-overflow-menu.visible', '#bm-ctx-menu.visible', '#prompt-backdrop.visible .modal-box',
+                '#osk-backdrop.visible .osk-box', '#cmd-backdrop.visible .cmd-box',
+                '#ext-menu.visible', '.ctx-menu.visible'
+            ];
+            for (const sel of candidates) {
+                const c = document.querySelector(sel);
+                if (c) { target = c; break; }
+            }
+        }
+        if (!target) {
+            // Last resort: full-width band.
+            sendIpc({ type: 'omnibox_dropdown', extra_height: h,
+                x: 0, y: 0, w: Math.round(window.innerWidth), h: h });
+            return;
+        }
+        // Union the target rect with any visible submenus so GTK shaping
+        // doesn't clip pop-out submenus that extend outside the main menu.
+        const r = target.getBoundingClientRect();
+        let left = r.left, top = r.top, right = r.right, bottom = r.bottom;
+        target.querySelectorAll('.pm-submenu').forEach(sub => {
+            const sr = sub.getBoundingClientRect();
+            if (sr.width <= 0 || sr.height <= 0) return;
+            if (getComputedStyle(sub).display === 'none') return;
+            left = Math.min(left, sr.left); top = Math.min(top, sr.top);
+            right = Math.max(right, sr.right); bottom = Math.max(bottom, sr.bottom);
+        });
+        const pad = 8;
+        sendIpc({ type: 'omnibox_dropdown', extra_height: h,
+            x: Math.max(0, Math.round(left - pad)),
+            y: Math.max(0, Math.round(top - pad)),
+            w: Math.round((right - left) + pad * 2),
+            h: Math.round((bottom - top) + pad * 2) });
+    }
+
     // Window drag & controls
     ['brand-drag', 'drag-spacer'].forEach(id => {
         const el = document.getElementById(id);
@@ -2292,7 +2366,7 @@
     function closeDownloadsDropdown() {
         if (downloadsDrop.classList.contains('visible')) {
             downloadsDrop.classList.remove('visible');
-            sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+            sendDropdown(0);
         }
     }
 
@@ -2311,9 +2385,9 @@
             renderDownloadsUI();
             positionDownloadsDropdown();
             const h = Math.max(200, Math.min(480, downloadsDrop.offsetHeight + 36));
-            sendIpc({ type: 'omnibox_dropdown', extra_height: h });
+            sendDropdown(h, downloadsDrop);
         } else {
-            sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+            sendDropdown(0);
         }
     });
     downloadsDrop.addEventListener('click', (e) => e.stopPropagation());
@@ -2343,7 +2417,7 @@
         if (downloadsDrop.classList.contains('visible')) {
             positionDownloadsDropdown();
             const h = Math.max(200, Math.min(480, downloadsDrop.offsetHeight + 36));
-            sendIpc({ type: 'omnibox_dropdown', extra_height: h });
+            sendDropdown(h, downloadsDrop);
         }
     };
     const settingsDrop = document.getElementById('settings-dropdown');
@@ -2385,6 +2459,11 @@
             const sub = openSubItem.querySelector(':scope > .pm-submenu');
             if (sub) positionSubmenu(openSubItem, sub);
         }
+        // Re-send dropdown geometry so GTK shaping includes/excludes the submenu.
+        if (settingsDrop && settingsDrop.classList.contains('visible')) {
+            requestAnimationFrame(() => sendDropdown(
+                Math.max(240, settingsDrop.getBoundingClientRect().bottom + 16), settingsDrop));
+        }
     }
 
     settingsDrop.querySelectorAll(':scope > .pm-item').forEach(item => {
@@ -2422,12 +2501,13 @@
     function closeSettingsDropdown() {
         clearTimeout(subCloseTimer);
         clearTimeout(subSwitchTimer);
+        if (POPUP_SETTINGS) { sendIpc({ type: 'close_settings_popup' }); return; }
         switchSubmenuTo(null);
         const sdEng = document.getElementById('sd-engine-custom');
         if (sdEng) sdEng.classList.remove('open');
         if (settingsDrop.classList.contains('visible')) {
             settingsDrop.classList.remove('visible');
-            sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+            sendDropdown(0);
         }
     }
 
@@ -2435,8 +2515,8 @@
         e.stopPropagation();
         closeOmniDropdown();
         closeDownloadsDropdown();
-        const open = settingsDrop.classList.toggle('visible');
-        sendIpc({ type: 'omnibox_dropdown', extra_height: open ? 600 : 0 });
+        if (POPUP_SETTINGS) return; // already inside the popup
+        sendIpc({ type: 'open_settings_popup' });
     });
 
     settingsDrop.addEventListener('click', (e) => e.stopPropagation());
@@ -2725,7 +2805,7 @@
         if (omniDrop.classList.contains('visible')) {
             omniDrop.classList.remove('visible');
             omniDrop.innerHTML = '';
-            sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+            sendDropdown(0);
         }
     }
 
@@ -2758,7 +2838,7 @@
             omniDrop.appendChild(div);
         });
         omniDrop.classList.add('visible');
-        sendIpc({ type: 'omnibox_dropdown', extra_height: omniSuggItems.length * 32 + 16 });
+        sendDropdown(omniSuggItems.length * 32 + 16, omniDrop);
     }
 
     function onOmniInput() {
@@ -3193,7 +3273,7 @@
                     document.body.classList.add('tab-dragging-active');
                     try { window.getSelection()?.removeAllRanges(); } catch (_) {}
                     sendIpc({ type: 'query_windows' });
-                    sendIpc({ type: 'omnibox_dropdown', extra_height: 2400 });
+                    sendDropdown(2400);
                     if (ghostEl) {
                         ghostTitle.textContent = activeDrag.title;
                         if (activeDrag.fav) {
@@ -3317,7 +3397,7 @@
                 if (dropTray) dropTray.classList.add('hidden');
                 try { if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId); } catch (_) {}
                 if (d.moved) {
-                    sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+                    sendDropdown(0);
                     dragSuppressClick = true;
                     setTimeout(() => { dragSuppressClick = false; }, 60);
                     if (d.mode === 'rejoin' && d.targetPid) {
@@ -3437,7 +3517,7 @@
                 promptTitleEl.textContent = title;
                 promptInputEl.value = defaultVal;
                 promptBackdrop.classList.add('visible');
-                sendIpc({ type: 'omnibox_dropdown', extra_height: 240 });
+                sendDropdown(240);
                 setTimeout(() => { promptInputEl.focus(); promptInputEl.select(); }, 20);
                 const cleanup = (val) => {
                     promptBackdrop.classList.remove('visible');
@@ -3445,7 +3525,7 @@
                     promptCancelBtn.onclick = null;
                     promptInputEl.onkeydown = null;
                     if (!overflowMenu.classList.contains('visible') && !settingsDrop.classList.contains('visible')) {
-                        sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+                        sendDropdown(0);
                     }
                     resolve(val);
                 };
@@ -3463,7 +3543,7 @@
             if (bmCtxMenu.classList.contains('visible')) {
                 bmCtxMenu.classList.remove('visible');
                 if (!overflowMenu.classList.contains('visible') && !settingsDrop.classList.contains('visible')) {
-                    sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+                    sendDropdown(0);
                 }
             }
         }
@@ -3523,7 +3603,7 @@
             bmCtxMenu.style.left = Math.max(8, Math.min(e.clientX, window.innerWidth - 220)) + 'px';
             bmCtxMenu.style.top = Math.max(86, Math.min(e.clientY, 220)) + 'px';
             bmCtxMenu.classList.add('visible');
-            sendIpc({ type: 'omnibox_dropdown', extra_height: overflowMenu.classList.contains('visible') ? 380 : 210 });
+            sendDropdown(overflowMenu.classList.contains('visible') ? 380 : 210);
         }
 
         function attachDropdownItemBehavior(item, b) {
@@ -3531,7 +3611,7 @@
             item.addEventListener('click', () => {
                 overflowMenu.classList.remove('visible');
                 closeBmCtxMenu();
-                sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+                sendDropdown(0);
                 sendIpc({ type: 'navigate', url: b.url });
             });
             item.addEventListener('contextmenu', (e) => openBookmarkCtxMenu(e, { isFolder: false, bookmark: b }));
@@ -3611,7 +3691,7 @@
                     if (wasOpen) {
                         overflowMenu.classList.remove('visible');
                         overflowMenu.dataset.folder = '';
-                        sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+                        sendDropdown(0);
                         return;
                     }
                     overflowMenu.innerHTML = '';
@@ -3630,7 +3710,7 @@
                         overflowMenu.appendChild(item);
                     });
                     overflowMenu.classList.add('visible');
-                    sendIpc({ type: 'omnibox_dropdown', extra_height: 380 });
+                    sendDropdown(380);
                 });
                 btn.addEventListener('contextmenu', (e) => openBookmarkCtxMenu(e, { isFolder: true, folderName: entry.name }));
             } else {
@@ -3740,7 +3820,7 @@
                     });
                 });
             }
-            sendIpc({ type: 'omnibox_dropdown', extra_height: open ? 380 : 0 });
+            sendDropdown(open ? 380 : 0);
         });
 
         strip.addEventListener('dragover', (e) => {
@@ -3763,7 +3843,7 @@
             }
             if (overflowMenu.classList.contains('visible') && !overflowMenu.contains(e.target) && e.target !== overflowBtn && !e.target.closest('.bm-chip')) {
                 overflowMenu.classList.remove('visible');
-                sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+                sendDropdown(0);
             }
         });
 
@@ -3815,7 +3895,7 @@
         const cm = document.getElementById('bm-ctx-menu');
         if (cm && cm.classList.contains('visible')) cm.classList.remove('visible');
         if (window.__pacChromeCtrl) window.__pacChromeCtrl.closeOverlays(true);
-        sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+        sendDropdown(0);
     };
     window.addEventListener('blur', () => {
         if (!document.getElementById('pm-prompt-backdrop').classList.contains('visible')
@@ -3836,7 +3916,7 @@
         if (cm && cm.classList.contains('visible')) cm.classList.remove('visible');
         if (window.__pacChromeCtrl) window.__pacChromeCtrl.closeOverlays(true);
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-        sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+        sendDropdown(0);
         sendIpc({ type: 'focus_tab' });
     });
     window.openFindBar = function() {
@@ -3952,7 +4032,7 @@
             cmdIdx = 0;
             renderCmdGrid();
             cmdBackdrop.classList.add('visible');
-            sendIpc({ type: 'omnibox_dropdown', extra_height: 3200 });
+            sendDropdown(3200);
         }
 
         function buildOskSuggestions(remoteQueries = []) {
@@ -4136,7 +4216,7 @@
             renderOskKeys();
             fetchOskSuggestions();
             oskBackdrop.classList.add('visible');
-            sendIpc({ type: 'omnibox_dropdown', extra_height: 3200 });
+            sendDropdown(3200);
             setTimeout(() => oskMirror.focus(), 20);
         }
 
@@ -4147,7 +4227,7 @@
             oskBackdrop.classList.remove('visible');
             cmdBackdrop.classList.remove('visible');
             if (wasOpen) {
-                sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+                sendDropdown(0);
                 if (restoreFocus) sendIpc({ type: 'focus_tab' });
             }
         }
@@ -4198,7 +4278,7 @@
 
             if (!cmdOpen && !oskOpen && btn === 'b') {
                 closeAllPopups(true);
-                sendIpc({ type: 'omnibox_dropdown', extra_height: 0 });
+                sendDropdown(0);
                 return;
             }
 

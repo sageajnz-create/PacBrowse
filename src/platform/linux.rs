@@ -904,7 +904,7 @@ pub fn window_logical_size(window: &tao::window::Window) -> (f64, f64) {
     (win_w, win_h)
 }
 
-pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {
+pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64, chrome_h: u32, dropdown_rect: Option<(f64,f64,f64,f64)>) {
     let wk = chrome.webview();
     let w = width.round().max(1.0) as i32;
     let h = height.round().max(1.0) as i32;
@@ -916,20 +916,48 @@ pub fn sync_chrome_overlay_size(chrome: &WebView, width: f64, height: f64) {
         .map(|ov| ov.allocated_width())
         .filter(|aw| *aw > 1)
         .unwrap_or(w);
-    let rect = gtk::cairo::RectangleInt::new(0, 0, shape_w, h);
-    let region = gtk::cairo::Region::create_rectangle(&rect);
+
+    // When a dropdown is open, the transparent chrome overlay expands over the page.
+    // Shaping to only the top bar + dropdown rect keeps the menu visible while letting
+    // the page WebView show through the rest, avoiding transparent-clear flicker.
+    let top_h = (chrome_h as i32).max(1).min(h);
+    let mut region = gtk::cairo::Region::create_rectangle(&gtk::cairo::RectangleInt::new(
+        0, 0, shape_w, top_h,
+    ));
+    if let Some((dx, dy, dw, dh)) = dropdown_rect {
+        let x = dx.floor().max(0.0) as i32;
+        let y = dy.floor().max(0.0) as i32;
+        let rw = dw.ceil().max(1.0) as i32;
+        let rh = dh.ceil().max(1.0) as i32;
+        let y = y.min(h.saturating_sub(1));
+        let rw = rw.min(shape_w.saturating_sub(x));
+        let rh = rh.min(h.saturating_sub(y));
+        if rw > 0 && rh > 0 {
+            let dr = gtk::cairo::RectangleInt::new(x, y, rw, rh);
+            let _ = region.union_rectangle(&dr);
+        }
+    } else if h > top_h {
+        // Fallback for callers that don't send a rect: preserve the full-width strip.
+        let dr = gtk::cairo::RectangleInt::new(0, top_h, shape_w, h - top_h);
+        let _ = region.union_rectangle(&dr);
+    }
+
     if wk.has_window() {
+        wk.shape_combine_region(Some(&region));
         wk.input_shape_combine_region(Some(&region));
     }
     if let Some(gw) = wk.window() {
+        gw.shape_combine_region(Some(&region), 0, 0);
         gw.input_shape_combine_region(&region, 0, 0);
     }
     if let Some(parent) = wk.parent() {
         parent.set_size_request(-1, h);
         if parent.has_window() {
+            parent.shape_combine_region(Some(&region));
             parent.input_shape_combine_region(Some(&region));
         }
         if let Some(gw) = parent.window() {
+            gw.shape_combine_region(Some(&region), 0, 0);
             gw.input_shape_combine_region(&region, 0, 0);
         }
         parent.queue_resize();

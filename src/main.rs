@@ -25,7 +25,45 @@ use wry::http::{Response, StatusCode};
 use wry::{Rect, WebContext, WebView, WebViewBuilder};
 
 const CHROME_HTML: &str = include_str!("../assets/chrome.html");
-const NEWTAB_HTML: &str = include_str!("../assets/newtab.html");
+/// Work-mode ASCII backdrop. Two variants ship in the binary:
+/// `assets/newtab.html` = simplified/low-lag (this Linux Mint build), and
+/// `assets/newtab.detailed.html` = original detailed rendering.
+const NEWTAB_SIMPLE_HTML: &str = include_str!("../assets/newtab.html");
+const NEWTAB_DETAILED_HTML: &str = include_str!("../assets/newtab.detailed.html");
+
+/// Detailed ASCII for Windows, Android, and Bazzite; simplified ASCII for this
+/// Linux Mint build and other Linux systems.
+#[cfg(not(target_os = "linux"))]
+fn newtab_html() -> &'static str {
+    NEWTAB_DETAILED_HTML
+}
+
+#[cfg(target_os = "linux")]
+fn newtab_html() -> &'static str {
+    if is_bazzite() {
+        NEWTAB_DETAILED_HTML
+    } else {
+        NEWTAB_SIMPLE_HTML
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn is_bazzite() -> bool {
+    let s = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let id = s
+        .lines()
+        .find_map(|l| l.strip_prefix("ID="))
+        .unwrap_or("")
+        .trim_matches('"')
+        .to_ascii_lowercase();
+    let like = s
+        .lines()
+        .find_map(|l| l.strip_prefix("ID_LIKE="))
+        .unwrap_or("")
+        .trim_matches('"')
+        .to_ascii_lowercase();
+    id == "bazzite" || id.contains("bazzite") || like.contains("bazzite")
+}
 const OFFLINE_HTML: &str = include_str!("../assets/offline.html");
 const INTERNAL_HTML: &str = include_str!("../assets/internal.html");
 const PACMAN_CSS: &str = include_str!("../assets/pacman.css");
@@ -228,7 +266,20 @@ enum IpcMsg {
     ToggleBookmark,
     ToggleAdblock,
     FindBarToggled { open: bool },
-    OmniboxDropdown { extra_height: u32 },
+    OpenSettingsPopup,
+    CloseSettingsPopup,
+    ResizeSettingsPopup { width: f64, height: f64 },
+    OmniboxDropdown {
+        extra_height: u32,
+        #[serde(default)]
+        x: Option<f64>,
+        #[serde(default)]
+        y: Option<f64>,
+        #[serde(default)]
+        w: Option<f64>,
+        #[serde(default)]
+        h: Option<f64>,
+    },
     FindText { query: String, backwards: bool },
     PacmanScore { score: u32, level: u32 },
     ClaimUsername { username: String },
@@ -479,7 +530,7 @@ fn prebaked_offline_base() -> &'static str {
 fn prebaked_newtab_base() -> &'static str {
     static BASE: OnceLock<String> = OnceLock::new();
     BASE.get_or_init(|| {
-        NEWTAB_HTML
+        newtab_html()
             .replace("/*PACMAN_CSS*/", PACMAN_CSS)
             .replace("/*PACMAN_JS*/", PACMAN_JS)
             .replace("/*ICON_DATA_URI*/", icon_data_uri())
@@ -736,6 +787,97 @@ fn chrome_height(data: &BrowserData, find_open: bool, dl_bar_open: bool) -> u32 
 
 static FULLSCREEN_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static CHROME_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    static CHROME_DROPDOWN_RECT: std::cell::Cell<Option<(f64, f64, f64, f64)>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(target_os = "linux")]
+thread_local! {
+    static SETTINGS_POPUP: std::cell::RefCell<Option<(gtk::Window, WebView)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Settings dropdown rendered in its own opaque popup window instead of a
+/// transparent chrome webview expanded over the page, which flashed on repaint.
+#[cfg(target_os = "linux")]
+fn open_settings_popup(window: &Window, web_context: &mut WebContext, proxy: &EventLoopProxy<UserEvent>) {
+    use gtk::prelude::*;
+    use wry::WebViewBuilderExtUnix;
+
+    SETTINGS_POPUP.with(|p| {
+        if let Some((w, _)) = p.borrow_mut().take() {
+            w.close();
+        }
+    });
+
+    let popup = gtk::Window::new(gtk::WindowType::Popup);
+    popup.set_title("Settings");
+    popup.set_decorated(false);
+    popup.set_resizable(false);
+    popup.set_size_request(560, 200);
+    popup.set_app_paintable(true);
+    if let Some(screen) = gdk::Screen::default() {
+        if let Some(visual) = screen.rgba_visual() {
+            popup.set_visual(Some(&visual));
+        }
+    }
+    let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    popup.add(&container);
+
+    let (ww, _wh) = platform::window_logical_size(window);
+    // popup width is 560; right-align it just off the screen edge.
+    popup.move_((ww as i32 - 560).max(0), 88);
+
+    let proxy_popup = proxy.clone();
+    let builder = WebViewBuilder::new_with_web_context(web_context)
+        .with_bounds(Rect {
+            position: LogicalPosition::new(0.0, 0.0).into(),
+            size: LogicalSize::new(560.0, 200.0).into(),
+        })
+        .with_transparent(true)
+        .with_url("pacbrowse-chrome://index.html?popup=settings")
+        .with_initialization_script(SHORTCUT_INIT_SCRIPT)
+        .with_ipc_handler(move |req| {
+            let _ = proxy_popup.send_event(UserEvent::ChromeIpc(req.body().to_string()));
+        });
+
+    match builder.build_gtk(&container.upcast::<gtk::Container>()) {
+        Ok(wv) => {
+            popup.show_all();
+            SETTINGS_POPUP.with(|p| *p.borrow_mut() = Some((popup, wv)));
+        }
+        Err(e) => {
+            eprintln!("failed to open settings popup: {e}");
+            popup.close();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn resize_settings_popup(width: f64, height: f64) {
+    use gtk::prelude::*;
+    let w = width.round().max(100.0) as i32;
+    let h = height.round().max(80.0) as i32;
+    SETTINGS_POPUP.with(|p| {
+        if let Some((win, wv)) = p.borrow().as_ref() {
+            win.set_size_request(w, h);
+            win.resize(w, h);
+            let _ = wv.set_bounds(Rect {
+                position: LogicalPosition::new(0.0, 0.0).into(),
+                size: LogicalSize::new(w as f64, h as f64).into(),
+            });
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn close_settings_popup() {
+    use gtk::prelude::*;
+    SETTINGS_POPUP.with(|p| {
+        if let Some((w, _)) = p.borrow_mut().take() {
+            w.close();
+        }
+    });
+}
 
 fn layout_views(
     window: &Window,
@@ -771,7 +913,8 @@ fn layout_views(
             position: LogicalPosition::new(0.0, 0.0).into(),
             size: LogicalSize::new(win_w, chrome_total_h).into(),
         });
-        platform::sync_chrome_overlay_size(chrome, win_w, chrome_total_h);
+        let dropdown_rect = CHROME_DROPDOWN_RECT.with(|c| c.get());
+        platform::sync_chrome_overlay_size(chrome, win_w, chrome_total_h, chrome_h, dropdown_rect);
     }
 
     let active_split = split_groups
@@ -1074,14 +1217,16 @@ fn main() {
     let proxy = event_loop.create_proxy();
     gamepad::start_gamepad_thread(proxy.clone());
 
-    let window = WindowBuilder::new()
+    let mut window_builder = WindowBuilder::new()
         .with_title("PacBrowse")
         .with_decorations(false)
         .with_visible(false)
         .with_maximized(true)
         .with_window_icon(load_app_icon())
         .with_inner_size(LogicalSize::new(1280.0, 840.0))
-        .with_min_inner_size(LogicalSize::new(640.0, 480.0))
+        .with_min_inner_size(LogicalSize::new(640.0, 480.0));
+
+    let window = window_builder
         .build(&event_loop)
         .expect("Failed to create window");
 
@@ -1135,7 +1280,6 @@ fn main() {
     let proxy_chrome = proxy.clone();
     #[allow(unused_mut)]
     let mut chrome_builder = WebViewBuilder::new_with_web_context(&mut web_context)
-        .with_transparent(true)
         .with_bounds(Rect {
             position: LogicalPosition::new(0.0, 0.0).into(),
             size: LogicalSize::new(1280.0, init_ch as f64).into(),
@@ -1152,6 +1296,10 @@ fn main() {
         .with_ipc_handler(move |req| {
             let _ = proxy_chrome.send_event(UserEvent::ChromeIpc(req.body().to_string()));
         });
+    // No transparent chrome: a transparent webview clearing on repaint over the page
+    // is what caused grey/see-through flicker. Keep chrome opaque; GTK shaping then
+    // reveals the page behind the menu without any transparent-over-page pixels.
+    chrome_builder = chrome_builder.with_transparent(true);
     #[cfg(target_os = "windows")]
     {
         use wry::WebViewBuilderExtWindows;
@@ -1344,7 +1492,7 @@ fn main() {
                     FULLSCREEN_ACTIVE.store(fullscreen, std::sync::atomic::Ordering::Relaxed);
                     if fullscreen {
                         dropdown_extra = 0;
-                    }
+                    CHROME_DROPDOWN_RECT.with(|c| c.set(None));}
                     let ch = {
                         let g = data.read().unwrap();
                         chrome_height(&g, find_bar_open, dl_bar_open)
@@ -1472,7 +1620,7 @@ fn main() {
                     active_tab_id = id;
                     active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
                     dropdown_extra = 0;
-                    let g = data.read().unwrap();
+                    CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
                     publish_self_window(ipc_port, &tabs, active_tab_id);
                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
@@ -1668,7 +1816,7 @@ fn main() {
                         }
                         IpcMsg::NavReload => {
                             dropdown_extra = 0;
-                            let g = data.read().unwrap();
+                            CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
                             let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
@@ -1690,7 +1838,7 @@ fn main() {
                                 active_tab_id = id;
                                 active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
                                 dropdown_extra = 0;
-                                let g = data.read().unwrap();
+                                CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
@@ -1716,7 +1864,7 @@ fn main() {
                                     active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
                                 }
                                 dropdown_extra = 0;
-                                let g = data.read().unwrap();
+                                CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
@@ -1778,7 +1926,7 @@ fn main() {
                                 active_tab_id = source_id;
                                 active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
                                 dropdown_extra = 0;
-                                let g = data.read().unwrap();
+                                CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
@@ -1922,10 +2070,31 @@ fn main() {
                             let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                         }
-                        IpcMsg::OmniboxDropdown { extra_height } => {
+                        IpcMsg::OpenSettingsPopup => {
+                            #[cfg(target_os = "linux")]
+                            open_settings_popup(&window, &mut web_context, &proxy);
+                        }
+                        IpcMsg::CloseSettingsPopup => {
+                            #[cfg(target_os = "linux")]
+                            close_settings_popup();
+                        }
+                        IpcMsg::ResizeSettingsPopup { width, height } => {
+                            #[cfg(target_os = "linux")]
+                            resize_settings_popup(width, height);
+                        }
+                        IpcMsg::OmniboxDropdown { extra_height, x, y, w, h } => {
                             dropdown_extra = extra_height.min(4000);
+                            let mut rect = match (x, y, w, h) {
+                                (Some(x), Some(y), Some(w), Some(h)) if dropdown_extra > 0 && w > 0.0 && h > 0.0 => Some((x, y, w, h)),
+                                _ => None,
+                            };
                             let g = data.read().unwrap();
                             let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            if let Some((_, ry, _, rh)) = rect {
+                                let needed = ((ry + rh + 8.0) as u32).saturating_sub(ch);
+                                dropdown_extra = dropdown_extra.max(needed).min(4000);
+                            }
+                            CHROME_DROPDOWN_RECT.with(|c| c.set(rect));
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                         }
                         IpcMsg::FindText { query, backwards } => {
@@ -1987,7 +2156,7 @@ fn main() {
                         }
                         IpcMsg::FocusTab => {
                             dropdown_extra = 0;
-                            let g = data.read().unwrap();
+                            CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
                             let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
@@ -2672,7 +2841,7 @@ fn main() {
                         IpcMsg::ControllerOskSync { value, submit } => {
                             if submit {
                                 dropdown_extra = 0;
-                                let g = data.read().unwrap();
+                                CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                             }
@@ -2699,7 +2868,7 @@ fn main() {
                         IpcMsg::PrevTab | IpcMsg::NextTab => {
                             let forward = matches!(msg, IpcMsg::NextTab);
                             dropdown_extra = 0;
-                            let g = data.read().unwrap();
+                            CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
                             switch_relative_tab(
                                 &window,
                                 &chrome_webview,
@@ -2788,7 +2957,7 @@ fn main() {
                             }
                             "reload" => {
                                 dropdown_extra = 0;
-                                let g = data.read().unwrap();
+                                CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
