@@ -1091,6 +1091,13 @@ fn layout_views(
     }
 }
 
+thread_local! {
+    /// Last payload pushed to the chrome webview, so identical re-renders are
+    /// skipped. Reset on ChromeReady so a reloaded chrome page always gets the
+    /// current state.
+    static LAST_CHROME_UI_JS: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
 fn sync_chrome_ui(
     chrome: &WebView,
     tabs: &[Tab],
@@ -1135,7 +1142,18 @@ fn sync_chrome_ui(
     });
 
     let js = format!("window.renderChrome && window.renderChrome({});", payload);
-    let _ = chrome.evaluate_script(&js);
+    let changed = LAST_CHROME_UI_JS.with(|last| {
+        let mut last = last.borrow_mut();
+        if last.as_deref() == Some(js.as_str()) {
+            false
+        } else {
+            *last = Some(js.clone());
+            true
+        }
+    });
+    if changed {
+        let _ = chrome.evaluate_script(&js);
+    }
     // Also sync any open popups (settings/downloads) built from the same chrome.html.
     sync_popups(&js);
 }
@@ -3133,6 +3151,7 @@ fn main() {
                             }
                         }
                         IpcMsg::ChromeReady => {
+                            LAST_CHROME_UI_JS.with(|last| *last.borrow_mut() = None);
                             let g = data.read().unwrap();
                             let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
