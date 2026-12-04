@@ -33,6 +33,19 @@ class ControllerSupportTest {
     }
 
     @Test
+    fun remoteKeyMapping_supportsTvRemotesWithoutControllerSource() {
+        assertEquals("dpad_up", ControllerSupport.mapRemoteKeyCodeToButton(KeyEvent.KEYCODE_DPAD_UP, false, true))
+        assertEquals("a", ControllerSupport.mapRemoteKeyCodeToButton(KeyEvent.KEYCODE_ENTER, false, true))
+        assertEquals("a", ControllerSupport.mapRemoteKeyCodeToButton(KeyEvent.KEYCODE_DPAD_CENTER, false, true))
+        assertEquals("start", ControllerSupport.mapRemoteKeyCodeToButton(KeyEvent.KEYCODE_MENU, false, true))
+        assertEquals("start", ControllerSupport.mapRemoteKeyCodeToButton(KeyEvent.KEYCODE_INFO, false, true))
+        assertEquals("x", ControllerSupport.mapRemoteKeyCodeToButton(KeyEvent.KEYCODE_SEARCH, false, true))
+        assertEquals("page_up", ControllerSupport.mapRemoteKeyCodeToButton(KeyEvent.KEYCODE_CHANNEL_UP, false, true))
+        assertEquals("page_down", ControllerSupport.mapRemoteKeyCodeToButton(KeyEvent.KEYCODE_CHANNEL_DOWN, false, true))
+        assertNull(ControllerSupport.mapRemoteKeyCodeToButton(KeyEvent.KEYCODE_DPAD_LEFT, false, false))
+    }
+
+    @Test
     fun parseGoogleSuggestJson_extractsSuggestionsSafely() {
         val raw = """["pacbrowse",["pacbrowse github","pacbrowse android","pacbrowse theme"]]"""
         val parsed = ControllerSupport.parseGoogleSuggestJson(raw)

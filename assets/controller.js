@@ -288,6 +288,28 @@
         return null;
     }
 
+    function isRangeInput(el) {
+        return !!(el && el.tagName && el.tagName.toLowerCase() === 'input' && (el.type || '').toLowerCase() === 'range');
+    }
+
+    function stepRangeInput(el, deltaDir) {
+        const min = parseFloat(el.min || '0');
+        const max = parseFloat(el.max || '100');
+        const rawStep = parseFloat(el.step || '1') || 1;
+        const step = Math.max(rawStep, (max - min) >= 20 ? 5 : rawStep);
+        const cur = parseFloat(el.value || String(min));
+        const next = Math.max(min, Math.min(max, cur + deltaDir * step));
+        el.value = String(next);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        const br = el.getBoundingClientRect();
+        const frac = (max > min) ? (next - min) / (max - min) : 0.5;
+        cx = br.left + br.width * Math.max(0.05, Math.min(0.95, frac));
+        cy = br.top + br.height * 0.5;
+        positionCursor(false);
+        highlightElement(el);
+    }
+
     function isTextEditable(el) {
         if (!el) return false;
         if (el.isContentEditable) return true;
@@ -400,22 +422,61 @@
 
         const [vx, vy] = dirVec;
         const modal = document.getElementById('pac-modal-backdrop');
-        const overlay = document.getElementById('pacman-overlay');
+        const mixerPop = document.querySelector('.pac-mixer-pop.visible');
         const scope = (modal && modal.classList.contains('open'))
             ? modal
-            : (overlay && !overlay.classList.contains('hidden'))
-                ? overlay
+            : mixerPop
+                ? mixerPop
                 : document;
 
         const current = focusedEl && scope.contains(focusedEl) && isElementVisible(focusedEl)
             ? focusedEl
             : findInteractiveAt(cx, cy);
 
-        const originX = current ? (current.getBoundingClientRect().left + current.getBoundingClientRect().width * 0.5) : cx;
-        const originY = current ? (current.getBoundingClientRect().top + current.getBoundingClientRect().height * 0.5) : cy;
-
         const all = Array.from(scope.querySelectorAll(INTERACTIVE_SEL))
             .filter(el => el !== current && isElementVisible(el));
+
+        if (!current) {
+            if (all.length > 0) {
+                let first = all[0];
+                let firstScore = Infinity;
+                for (const el of all) {
+                    const r = el.getBoundingClientRect();
+                    const score = r.top * 2 + r.left;
+                    if (score < firstScore) {
+                        firstScore = score;
+                        first = el;
+                    }
+                }
+                focusedEl = first;
+                try { first.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
+                const br = first.getBoundingClientRect();
+                cx = br.left + br.width * 0.5;
+                cy = br.top + br.height * 0.5;
+                positionCursor();
+                return;
+            }
+            if (dir === 'up') {
+                const sc = getScrollContainer(document.elementFromPoint(cx, cy));
+                const atTop = sc === window ? (window.scrollY || window.pageYOffset || 0) <= 2 : sc.scrollTop <= 2;
+                if (atTop) {
+                    setActive(false);
+                    postHost({
+                        type: document.body.classList.contains('arcade-only')
+                            ? 'focus_arcade_work_btn'
+                            : 'focus_chrome_bar',
+                    });
+                    return;
+                }
+            }
+            scrollTarget(vx * 180, vy * 180);
+            positionCursor();
+            return;
+        }
+
+        const originR = current.getBoundingClientRect();
+        const originX = originR.left + originR.width * 0.5;
+        const originY = originR.top + originR.height * 0.5;
 
         let best = null;
         let bestScore = Infinity;
@@ -429,7 +490,7 @@
             const forward = dx * vx + dy * vy;
             if (forward <= 6) continue;
             const perp = Math.abs(dx * vy - dy * vx);
-            if (perp > forward * 1.9 + 64) continue;
+            if (perp > forward * 1.9 + 96) continue;
             const score = forward + perp * 2.1;
             if (score < bestScore) {
                 bestScore = score;
@@ -438,7 +499,20 @@
         }
 
         if (!best) {
-            scrollTarget(vx * 140, vy * 140);
+            if (dir === 'up') {
+                const sc = getScrollContainer(current);
+                const atTop = sc === window ? (window.scrollY || window.pageYOffset || 0) <= 2 : sc.scrollTop <= 2;
+                if (atTop) {
+                    setActive(false);
+                    postHost({
+                        type: document.body.classList.contains('arcade-only')
+                            ? 'focus_arcade_work_btn'
+                            : 'focus_chrome_bar',
+                    });
+                    return;
+                }
+            }
+            scrollTarget(vx * 180, vy * 180);
             positionCursor();
             return;
         }
@@ -482,16 +556,16 @@
             return;
         }
 
-        if (el.tagName && el.tagName.toLowerCase() === 'input' && (el.type || '').toLowerCase() === 'range') {
-            const r = el.getBoundingClientRect();
+        if (isRangeInput(el)) {
             const min = parseFloat(el.min || '0');
             const max = parseFloat(el.max || '100');
-            const step = parseFloat(el.step || '1') || 1;
-            const frac = Math.max(0, Math.min(1, (cx - r.left) / Math.max(1, r.width)));
-            const snapped = Math.round((min + frac * (max - min)) / step) * step;
-            el.value = String(Math.max(min, Math.min(max, snapped)));
+            const cur = parseFloat(el.value || String(min));
+            const jump = Math.max(1, Math.round((max - min) / 4));
+            const next = cur >= max ? min : Math.min(max, cur + jump);
+            el.value = String(next);
             el.dispatchEvent(new Event('input', { bubbles: true }));
             el.dispatchEvent(new Event('change', { bubbles: true }));
+            highlightElement(el);
             return;
         }
 
@@ -502,7 +576,19 @@
         } catch (_) {}
         el.click();
 
-        setTimeout(() => positionCursor(true), 0);
+        setTimeout(() => {
+            const openPop = document.querySelector('.pac-mixer-pop.visible');
+            if (openPop) {
+                const firstSlider = openPop.querySelector('input[type="range"]');
+                if (firstSlider && isElementVisible(firstSlider)) {
+                    focusedEl = firstSlider;
+                    const br = firstSlider.getBoundingClientRect();
+                    cx = br.left + br.width * 0.5;
+                    cy = br.top + br.height * 0.5;
+                }
+            }
+            positionCursor(true);
+        }, 0);
     }
 
     function dismissLocalModalsOrGoBack() {
@@ -607,6 +693,12 @@
 
         if (!pressed) return;
 
+        if (button === 'dpad_left' || button === 'dpad_right') {
+            if (isRangeInput(focusedEl) && isElementVisible(focusedEl)) {
+                stepRangeInput(focusedEl, button === 'dpad_right' ? 1 : -1);
+                return;
+            }
+        }
         if (button === 'dpad_up' || button === 'dpad_down' || button === 'dpad_left' || button === 'dpad_right') {
             spatialMove(button.replace('dpad_', ''));
             return;
@@ -641,6 +733,14 @@
             postHost({ type: 'nav_forward' });
         } else if (button === 'select') {
             postHost({ type: 'toggle_work_mode' });
+        } else if (button === 'bookmark') {
+            postHost({ type: 'toggle_bookmark' });
+        } else if (button === 'page_up') {
+            scrollTarget(0, -Math.round(window.innerHeight * 0.72));
+            positionCursor(true);
+        } else if (button === 'page_down') {
+            scrollTarget(0, Math.round(window.innerHeight * 0.72));
+            positionCursor(true);
         }
     }
 
@@ -783,12 +883,38 @@
         if (active) setActive(false);
     }, { passive: true });
 
+    function focusFromChrome() {
+        if (!hostFocused || nativeControllerActive) return;
+        setActive(true);
+        if (isPacGameplayActive()) return;
+        const all = Array.from(document.querySelectorAll(INTERACTIVE_SEL))
+            .filter(el => isElementVisible(el));
+        if (all.length > 0) {
+            let first = all[0];
+            let firstScore = Infinity;
+            for (const el of all) {
+                const r = el.getBoundingClientRect();
+                const score = r.top * 2 + r.left;
+                if (score < firstScore) {
+                    firstScore = score;
+                    first = el;
+                }
+            }
+            focusedEl = first;
+            const br = first.getBoundingClientRect();
+            cx = br.left + br.width * 0.5;
+            cy = br.top + br.height * 0.5;
+        }
+        positionCursor(true);
+    }
+
     window.__pacCtrl = {
         handleButton,
         handleAnalog,
         applyOskValue,
         setActive,
         setHostFocused,
+        focusFromChrome,
         isGameplayActive: isPacGameplayActive,
         isNativeControllerActive: () => nativeControllerActive,
     };

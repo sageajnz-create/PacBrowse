@@ -636,7 +636,8 @@
             player.x = Math.max(24, Math.min(W - 24, player.x));
             player.y = Math.max(H * 0.45, Math.min(H - 28, player.y));
 
-            const firing = keys.has(' ') || keys.has('z') || keys.has('Z') || pointerDown || gpFire;
+            const tvAutoFire = !!(window.__PACBROWSE_TV_MODE && !player.overheated && player.heat < 74 && (enemies.length > 0 || boss));
+        const firing = keys.has(' ') || keys.has('z') || keys.has('Z') || pointerDown || gpFire || tvAutoFire;
             if (firing) {
                 firePlayerWeapon();
             } else {

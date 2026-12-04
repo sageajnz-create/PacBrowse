@@ -61,6 +61,39 @@ object ControllerSupport {
         else -> null
     }
 
+    /**
+     * Maps gamepad and Android TV remote keycodes into PacBrowse controller actions.
+     * TV remotes frequently emit SOURCE_KEYBOARD instead of SOURCE_DPAD and use
+     * KEYCODE_ENTER / KEYCODE_MENU / KEYCODE_CHANNEL_* alongside DPAD keys.
+     */
+    fun mapRemoteKeyCodeToButton(
+        keyCode: Int,
+        isControllerSource: Boolean,
+        isTvRemoteMode: Boolean
+    ): String? {
+        mapKeyCodeToButton(keyCode, isControllerSource)?.let { return it }
+        if (!isTvRemoteMode) return null
+        return when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> "dpad_up"
+            KeyEvent.KEYCODE_DPAD_DOWN -> "dpad_down"
+            KeyEvent.KEYCODE_DPAD_LEFT -> "dpad_left"
+            KeyEvent.KEYCODE_DPAD_RIGHT -> "dpad_right"
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER -> "a"
+            KeyEvent.KEYCODE_MENU,
+            KeyEvent.KEYCODE_INFO,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "start"
+            KeyEvent.KEYCODE_SEARCH -> "x"
+            KeyEvent.KEYCODE_BOOKMARK -> "bookmark"
+            KeyEvent.KEYCODE_CHANNEL_UP,
+            KeyEvent.KEYCODE_PAGE_UP -> "page_up"
+            KeyEvent.KEYCODE_CHANNEL_DOWN,
+            KeyEvent.KEYCODE_PAGE_DOWN -> "page_down"
+            else -> null
+        }
+    }
+
     fun parseGoogleSuggestJson(body: String): List<String> {
         return try {
             val outer = JSONArray(body)

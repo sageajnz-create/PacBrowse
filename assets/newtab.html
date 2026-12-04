@@ -239,6 +239,11 @@
     body.work-mode .arcade-joystick {
         display: none !important;
     }
+    body.tv-mode .arcade-joystick,
+    body.tv-mode .pac-dpad-toggle,
+    body.tv-mode .floating-dpad {
+        display: none !important;
+    }
     body.arcade-only #landing-hub,
     body.arcade-only #work-bg-canvas,
     body.arcade-only .pause-search-form {
@@ -1641,6 +1646,11 @@
             workRafId = requestAnimationFrame(drawWorkFrame);
         }
     });
+
+    window.__setTvMode = (on) => {
+        window.__PACBROWSE_TV_MODE = !!on;
+        document.body.classList.toggle('tv-mode', !!on);
+    };
 
     window.__setAndroidSafeInsets = (l, t, r, b) => {
         const root = document.documentElement.style;

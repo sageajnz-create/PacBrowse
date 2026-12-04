@@ -675,7 +675,7 @@ class ControllerCommandOverlay(
             ).apply { bottomMargin = ctxDp(context, 10) }
         })
 
-        val cols = 3
+        val cols = if (context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) 4 else 3
         val grid = GridLayout(context).apply {
             columnCount = cols
             layoutParams = LinearLayout.LayoutParams(
@@ -748,7 +748,7 @@ class ControllerCommandOverlay(
     fun handleButton(button: String, pressed: Boolean): Boolean {
         if (!isShowing) return false
         if (!pressed) return true
-        val cols = 3
+        val cols = if (context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) 4 else 3
         val total = currentItems.size
         if (total == 0) {
             dismiss()

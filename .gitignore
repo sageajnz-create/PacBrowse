@@ -8,4 +8,5 @@ server/node_modules/
 server/.wrangler/
 android/.gradle/
 android/.kotlin/
+android/build/
 android/app/build/

@@ -2,16 +2,19 @@ package com.pacbrowse.app
 
 import android.annotation.SuppressLint
 import android.app.DownloadManager
+import android.app.UiModeManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -154,6 +157,8 @@ class MainActivity : AppCompatActivity() {
     private var ctrlHatHoldBtn: String? = null
     private var ctrlHatHoldSince = 0L
     private var ctrlHatLastFire = 0L
+    private var remoteOkLongPressed = false
+    private var tvModeCached: Boolean? = null
 
     private val analogTickRunnable = object : Runnable {
         override fun run() {
@@ -291,6 +296,17 @@ class MainActivity : AppCompatActivity() {
         updateDownloadsBadge()
         updateThemeUi()
         applyOrientationAndModeUi()
+        if (isTvDevice()) {
+            currentTab()?.webView?.requestFocus()
+        }
+    }
+
+    private fun isTvDevice(): Boolean {
+        tvModeCached?.let { return it }
+        val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        val isTvUi = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+        val hasLeanback = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        return (isTvUi || hasLeanback).also { tvModeCached = it }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -441,6 +457,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        omniboxInput.setOnFocusChangeListener { _, hasFocus ->
+            val pal = resolveThemePalette()
+            val stroke = if (hasFocus) pal.accent else pal.border
+            val strokeDp = if (hasFocus) 2.5f else 1f
+            omniboxPill.background = makeRoundedBox(pal.pillBg, stroke, 19f, strokeDp)
+        }
         omniboxInput.setOnEditorActionListener { _, actionId, event ->
             if (actionId == EditorInfo.IME_ACTION_GO ||
                 (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
@@ -672,10 +694,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun focusChromeBarFromWeb() {
+        if (!data.settings.workMode) return
+        activeControllerWebView()?.evaluateJavascript(
+            "window.__pacCtrl && window.__pacCtrl.setActive(false);",
+            null
+        )
+        omniboxInput.requestFocus()
+    }
+
+    private fun focusWebViewFromChrome() {
+        if (!data.settings.workMode) return
+        hideKeyboard(omniboxInput)
+        omniboxInput.clearFocus()
+        val wv = currentTab()?.webView ?: return
+        wv.requestFocus()
+        wv.evaluateJavascript(
+            "window.__pacCtrl && window.__pacCtrl.focusFromChrome && window.__pacCtrl.focusFromChrome();",
+            null
+        )
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK &&
-            (controllerOsk?.isShowing == true || controllerCmd?.isShowing == true)
-        ) {
+        val overlayOpen = controllerOsk?.isShowing == true || controllerCmd?.isShowing == true
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && overlayOpen) {
             if (event.action == KeyEvent.ACTION_UP) {
                 if (controllerOsk?.isShowing == true) controllerOsk?.dismiss()
                 else controllerCmd?.dismiss()
@@ -685,8 +727,119 @@ class MainActivity : AppCompatActivity() {
         val isCtrlSource = event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
             event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
             event.isFromSource(InputDevice.SOURCE_DPAD)
-        val btn = ControllerSupport.mapKeyCodeToButton(event.keyCode, isCtrlSource)
-        if (btn != null && isCtrlSource) {
+        val isTv = isTvDevice()
+
+        if (overlayOpen) {
+            val btn = ControllerSupport.mapRemoteKeyCodeToButton(
+                event.keyCode,
+                isCtrlSource,
+                isTvRemoteMode = true
+            )
+            if (btn != null) {
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        dispatchControllerButton(btn, pressed = true, repeat = event.repeatCount > 0)
+                        return true
+                    }
+                    KeyEvent.ACTION_UP -> {
+                        dispatchControllerButton(btn, pressed = false, repeat = false)
+                        return true
+                    }
+                }
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        if (findBar.visibility == View.VISIBLE) {
+            return super.dispatchKeyEvent(event)
+        }
+
+        if (!data.settings.workMode && btnArcadeBrowseToggle.hasFocus()) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        btnArcadeBrowseToggle.clearFocus()
+                        arcadeWebView?.let { awv ->
+                            awv.requestFocus()
+                            awv.evaluateJavascript(
+                                "window.__pacCtrl && window.__pacCtrl.focusFromChrome && window.__pacCtrl.focusFromChrome();",
+                                null
+                            )
+                        }
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
+                    if (event.action == KeyEvent.ACTION_UP) controllerCmd?.show()
+                    return true
+                }
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        if (data.settings.workMode && chromeBar.hasFocus()) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
+                    if (event.action == KeyEvent.ACTION_UP) controllerCmd?.show()
+                    return true
+                }
+                KeyEvent.KEYCODE_SEARCH -> {
+                    if (event.action == KeyEvent.ACTION_UP) {
+                        val existing = currentTab()?.url?.takeUnless { it.startsWith("pacbrowse://newtab") }.orEmpty()
+                        openControllerOsk("omnibox", existing, "Search Google or enter URL...", "url")
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        focusWebViewFromChrome()
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (isTv && omniboxInput.hasFocus()) {
+                        if (event.action == KeyEvent.ACTION_UP) {
+                            val existing = currentTab()?.url?.takeUnless { it.startsWith("pacbrowse://newtab") }.orEmpty()
+                            openControllerOsk("omnibox", existing, "Search Google or enter URL...", "url")
+                        }
+                        return true
+                    }
+                }
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        val btn = ControllerSupport.mapRemoteKeyCodeToButton(event.keyCode, isCtrlSource, isTv)
+        if (btn != null && (isCtrlSource || isTv)) {
+            val isRemoteOk = isTv && !isCtrlSource && data.settings.workMode && (
+                event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                    event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                )
+            if (isRemoteOk) {
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (event.repeatCount == 0) {
+                            remoteOkLongPressed = false
+                        } else if (event.repeatCount >= 4 && !remoteOkLongPressed) {
+                            remoteOkLongPressed = true
+                            controllerCmd?.show()
+                        }
+                        return true
+                    }
+                    KeyEvent.ACTION_UP -> {
+                        if (remoteOkLongPressed) {
+                            remoteOkLongPressed = false
+                        } else {
+                            dispatchControllerButton("a", pressed = true, repeat = false)
+                            dispatchControllerButton("a", pressed = false, repeat = false)
+                        }
+                        return true
+                    }
+                }
+            }
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
                     dispatchControllerButton(btn, pressed = true, repeat = event.repeatCount > 0)
@@ -940,9 +1093,18 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 view?.evaluateJavascript(controllerScript, null)
+                if (isTvDevice()) {
+                    view?.evaluateJavascript("window.__setTvMode && window.__setTvMode(true);", null)
+                }
                 if (currentTab()?.id == tabId) {
                     updateOmnibox(displayUrl)
                     updateBookmarkStar(displayUrl)
+                    if (isTvDevice() && data.settings.workMode && !chromeBar.hasFocus()) {
+                        view?.evaluateJavascript(
+                            "window.__pacCtrl && window.__pacCtrl.focusFromChrome && window.__pacCtrl.focusFromChrome();",
+                            null
+                        )
+                    }
                 }
             }
 
@@ -1341,13 +1503,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun makeRoundedBox(fillColor: Int, strokeColor: Int, radiusDp: Float): GradientDrawable {
+    private fun makeRoundedBox(
+        fillColor: Int,
+        strokeColor: Int,
+        radiusDp: Float,
+        strokeDp: Float = 1f
+    ): GradientDrawable {
         val density = resources.displayMetrics.density.coerceAtLeast(1f)
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(fillColor)
-            setStroke((1f * density).toInt().coerceAtLeast(1), strokeColor)
+            setStroke((strokeDp * density).toInt().coerceAtLeast(1), strokeColor)
             cornerRadius = radiusDp * density
+        }
+    }
+
+    private fun makeFocusableBox(
+        fillColor: Int,
+        strokeColor: Int,
+        focusStrokeColor: Int,
+        radiusDp: Float,
+        focusFillColor: Int = fillColor
+    ): StateListDrawable {
+        val focused = makeRoundedBox(focusFillColor, focusStrokeColor, radiusDp, 2.5f)
+        val normal = makeRoundedBox(fillColor, strokeColor, radiusDp, 1f)
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(android.R.attr.state_selected), focused)
+            addState(intArrayOf(), normal)
         }
     }
 
@@ -1379,14 +1562,19 @@ class MainActivity : AppCompatActivity() {
         findBar.setBackgroundColor(pal.surfaceBg)
         webViewContainer.setBackgroundColor(pal.pageBg)
 
-        omniboxPill.background = makeRoundedBox(pal.pillBg, pal.border, 19f)
+        val omniStroke = if (omniboxInput.hasFocus()) pal.accent else pal.border
+        val omniStrokeDp = if (omniboxInput.hasFocus()) 2.5f else 1f
+        omniboxPill.background = makeRoundedBox(pal.pillBg, omniStroke, 19f, omniStrokeDp)
         omniboxInput.setTextColor(pal.text)
         omniboxInput.setHintTextColor(pal.muted)
 
-        btnThemeCycle.background = makeRoundedBox(pal.btnBg, pal.border, 10f)
-        btnModeToggle.background = makeRoundedBox(pal.btnBg, pal.border, 10f)
-        btnDownloadsWrap.background = makeRoundedBox(pal.btnBg, pal.border, 10f)
-        btnTabs.background = makeRoundedBox(pal.btnBg, pal.border, 10f)
+        btnShieldWrap.background = makeFocusableBox(Color.TRANSPARENT, Color.TRANSPARENT, pal.accent, 10f, pal.btnBg)
+        btnBookmark.background = makeFocusableBox(Color.TRANSPARENT, Color.TRANSPARENT, pal.accent, 10f, pal.btnBg)
+        btnThemeCycle.background = makeFocusableBox(pal.btnBg, pal.border, pal.accent, 10f)
+        btnModeToggle.background = makeFocusableBox(pal.btnBg, pal.border, pal.accent, 10f)
+        btnDownloadsWrap.background = makeFocusableBox(pal.btnBg, pal.border, pal.accent, 10f)
+        btnTabs.background = makeFocusableBox(pal.btnBg, pal.border, pal.accent, 10f)
+        btnMenu.background = makeFocusableBox(Color.TRANSPARENT, Color.TRANSPARENT, pal.accent, 10f, pal.btnBg)
         btnTabs.setTextColor(pal.text)
         btnMenu.setTextColor(pal.text)
         findViewById<TextView>(R.id.btn_downloads_icon)?.setTextColor(pal.text)
@@ -1402,7 +1590,7 @@ class MainActivity : AppCompatActivity() {
         btnThemeCycle.setTextColor(pal.accent)
 
         val borderStroke = if (pal.isLight) Color.parseColor("#5538BDF8") else pal.border
-        btnArcadeBrowseToggle.background = makeRoundedBox(pal.arcadePillBg, borderStroke, 999f)
+        btnArcadeBrowseToggle.background = makeFocusableBox(pal.arcadePillBg, borderStroke, pal.accent, 999f)
 
         currentTab()?.let { updateBookmarkStar(it.url) } ?: updateBookmarkStar("")
 
@@ -1426,7 +1614,12 @@ class MainActivity : AppCompatActivity() {
         applyOrientationAndModeUi()
         pushWorkModeToPages()
         if (showToast) {
-            toast(if (work) "Browse Mode (Portrait)" else "Arcade Mode (Fullscreen)")
+            val modeLabel = if (work) {
+                if (isTvDevice()) "Browse Mode (Landscape)" else "Browse Mode (Portrait)"
+            } else {
+                "Arcade Mode (Fullscreen)"
+            }
+            toast(modeLabel)
         }
     }
 
@@ -1449,7 +1642,8 @@ class MainActivity : AppCompatActivity() {
         btnModeToggle.text = if (work) "🕹️" else "💼"
         btnModeToggle.contentDescription =
             if (work) "Switch to Arcade Mode" else "Switch to Work Mode"
-        requestedOrientation = if (work) {
+        val tv = isTvDevice()
+        requestedOrientation = if (work && !tv) {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -1545,6 +1739,9 @@ class MainActivity : AppCompatActivity() {
                     null
                 )
                 view?.evaluateJavascript(controllerScript, null)
+                if (isTvDevice()) {
+                    view?.evaluateJavascript("window.__setTvMode && window.__setTvMode(true);", null)
+                }
             }
 
             override fun onRenderProcessGone(
@@ -1585,6 +1782,7 @@ class MainActivity : AppCompatActivity() {
             existing.evaluateJavascript(
                 "window.__applyTheme && window.__applyTheme(${data.toThemeJson(arcadeOnly = true)});" +
                     "window.__onProfileUpdated && window.__onProfileUpdated(${data.toPacJson()});" +
+                    (if (isTvDevice()) "window.__setTvMode && window.__setTvMode(true);" else "") +
                     "window.__enterAndroidArcade && window.__enterAndroidArcade();",
                 null
             )
@@ -1657,11 +1855,19 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
         }
 
+        val pal = resolveThemePalette()
         tabs.forEachIndexed { idx, tab ->
             val row = layoutInflater.inflate(R.layout.item_tab, list, false)
             val titleTv = row.findViewById<TextView>(R.id.tab_title)
             val urlTv = row.findViewById<TextView>(R.id.tab_url)
             val closeBtn = row.findViewById<TextView>(R.id.tab_close)
+
+            row.isClickable = true
+            row.isFocusable = true
+            row.background = makeFocusableBox(pal.surfaceBg, pal.border, pal.accent, 10f, pal.btnBg)
+            closeBtn.isClickable = true
+            closeBtn.isFocusable = true
+            closeBtn.background = makeFocusableBox(Color.TRANSPARENT, Color.TRANSPARENT, pal.accent, 8f, pal.btnBg)
 
             titleTv.text = if (idx == activeTabIndex) "● ${tab.title}" else tab.title
             urlTv.text = tab.url
@@ -1812,7 +2018,7 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 alpha = if (enabled) 1.0f else 0.35f
                 setTextColor(pal.text)
-                background = makeRoundedBox(pal.btnBg, pal.border, 10f)
+                background = makeFocusableBox(pal.btnBg, pal.border, pal.accent, 10f)
                 layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
                     marginStart = dp(2)
                     marginEnd = dp(2)
@@ -1865,10 +2071,12 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(10), dp(9), dp(10), dp(9))
-                background = makeRoundedBox(
+                background = makeFocusableBox(
                     if (highlightAccent) pal.surfaceBg else Color.TRANSPARENT,
                     if (highlightAccent) pal.border else Color.TRANSPARENT,
-                    10f
+                    pal.accent,
+                    10f,
+                    pal.btnBg
                 )
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1948,7 +2156,9 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 setTextColor(pal.text)
                 setPadding(dp(6), dp(8), dp(6), dp(8))
-                background = makeRoundedBox(pal.btnBg, pal.border, 10f)
+                background = makeFocusableBox(pal.btnBg, pal.border, pal.accent, 10f)
+                isClickable = true
+                isFocusable = true
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginStart = dp(2)
                     marginEnd = dp(2)
@@ -2268,11 +2478,15 @@ class MainActivity : AppCompatActivity() {
                 .setTitle("Allow App Installs")
                 .setMessage("To install updates automatically, allow PacBrowse to install unknown apps, then press Back.")
                 .setPositiveButton("Open Settings") { _, _ ->
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:$packageName")
-                    )
-                    installPermissionLauncher.launch(intent)
+                    try {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        )
+                        installPermissionLauncher.launch(intent)
+                    } catch (_: Exception) {
+                        toast("Enable Unknown Sources for PacBrowse in TV Settings > Security & Restrictions")
+                    }
                 }
                 .setNegativeButton("Cancel") { _, _ ->
                     pendingUpdateApk = null
@@ -2422,6 +2636,18 @@ class MainActivity : AppCompatActivity() {
             }
             "controller_command_menu" -> {
                 controllerCmd?.show()
+            }
+            "focus_chrome_bar" -> {
+                focusChromeBarFromWeb()
+            }
+            "focus_arcade_work_btn" -> {
+                if (!data.settings.workMode && btnArcadeBrowseToggle.visibility == View.VISIBLE) {
+                    arcadeWebView?.evaluateJavascript(
+                        "window.__pacCtrl && window.__pacCtrl.setActive(false);",
+                        null
+                    )
+                    btnArcadeBrowseToggle.requestFocus()
+                }
             }
             "toggle_bookmark" -> {
                 val tab = currentTab() ?: return

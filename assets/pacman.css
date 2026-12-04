@@ -362,8 +362,11 @@ body.game-active .floating-dpad { display: flex; }
     top: calc(100% + 8px);
     right: 0;
     width: 286px;
-    background: rgba(11, 17, 32, 0.96);
-    backdrop-filter: blur(14px);
+    /* Opaque background (no backdrop-filter): Android TV / WebView GPUs can
+       composite backdrop-filter layers as transparent or behind the game
+       canvas, which made this popup see-through / hidden while still
+       receiving input. A solid fill keeps it readable on every backend. */
+    background: #0b1120;
     border: 1px solid rgba(96, 165, 250, 0.35);
     border-radius: 12px;
     padding: 10px 12px;
@@ -371,6 +374,9 @@ body.game-active .floating-dpad { display: flex; }
     flex-direction: column;
     gap: 8px;
     z-index: 60;
+    /* Promote to its own compositing layer so it always paints above the
+       WebGL/2D game canvas regardless of driver layer ordering. */
+    transform: translateZ(0);
 }
 .pac-mixer-pop.visible { display: flex; }
 .pac-mixer-head {
@@ -490,10 +496,13 @@ body.game-active .floating-dpad { display: flex; }
     width: min(300px, 88vw);
     flex-direction: column;
     gap: 6px;
-    background: rgba(15, 23, 42, 0.78);
+    /* Opaque fill + own layer (see .pac-mixer-pop): keeps the pause-overlay
+       sliders readable and correctly stacked on TV / WebView GPUs. */
+    background: #0f172a;
     border: 1px solid rgba(148, 163, 184, 0.22);
     border-radius: 10px;
     padding: 7px 10px;
+    transform: translateZ(0);
 }
 body.arcade-only .pac-ov-sliders {
     display: flex;
@@ -513,7 +522,7 @@ html[data-mode="light"] .pac-preset-btn.active {
     color: #b45309;
 }
 html[data-mode="light"] .pac-mixer-pop {
-    background: rgba(255, 251, 235, 0.97);
+    background: #fffbeb;
     border-color: rgba(217, 119, 6, 0.35);
     box-shadow: 0 18px 46px rgba(15, 23, 42, 0.22);
 }
@@ -572,6 +581,27 @@ body.arcade-only .pac-mixer-pop {
     max-width: calc(100vw - 24px);
     max-height: calc(100vh - 52px);
     overflow-y: auto;
+}
+
+/* The top bar's backdrop-filter turns it into a backdrop root and, on Android
+   TV / WebView GPUs, can render the whole bar (and its popups) transparent or
+   behind the game surface. Drop the blur in arcade mode and keep an opaque,
+   explicitly-stacked bar so the CRT / sound / turbo popups composite on top. */
+body.arcade-only .active-topbar {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--topbar-bg);
+    position: relative;
+    z-index: 30;
+}
+
+/* Same backdrop-filter compositing fix for the pause / game-over overlay in
+   arcade mode: drop the blur and use an opaque fill so the overlay and its
+   sliders never render transparent or behind the game surface. */
+body.arcade-only .pacman-overlay {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: #040610;
 }
 
 .arcade-joystick {
