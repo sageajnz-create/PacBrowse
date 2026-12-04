@@ -1784,6 +1784,7 @@ fn main() {
                     publish_self_window(ipc_port, &tabs, active_tab_id);
                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                    drop(g);
                     refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                     if is_newtab {
                         let _ = chrome_webview.evaluate_script("window.focusOmnibox && window.focusOmnibox()");
@@ -2030,6 +2031,7 @@ fn main() {
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                                drop(g);
                                 refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                     let _ = t.webview.focus();
