@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 use url::Url;
@@ -147,6 +148,40 @@ fn regex_escape_basic(s: &str) -> String {
     out
 }
 
+thread_local! {
+    /// One-entry cache: dozens of resource requests share the same top-level
+    /// page, so the page URL is parsed (and its host lowercased) once per
+    /// navigation instead of on every request.
+    static PAGE_HOST_CACHE: RefCell<Option<(String, Option<String>)>> = const { RefCell::new(None) };
+}
+
+fn page_host_is_whitelisted(page_url: &str, whitelisted: &HashSet<String>) -> bool {
+    PAGE_HOST_CACHE.with(|cache| {
+        let mut c = cache.borrow_mut();
+        let fresh = !matches!(c.as_ref(), Some((url, _)) if url == page_url);
+        if fresh {
+            let host = Url::parse(page_url)
+                .ok()
+                .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()));
+            *c = Some((page_url.to_string(), host));
+        }
+        c.as_ref()
+            .and_then(|(_, host)| host.as_deref())
+            .is_some_and(|h| domain_matches_owned(h, whitelisted))
+    })
+}
+
+/// Trims, lowercases and drops blank/comment rules. Store the result once
+/// (e.g. in `SharedBlockerState`) so the per-request hot path never has to
+/// re-normalize the same rules on every request.
+pub fn normalize_custom_rules(rules: &[String]) -> Vec<String> {
+    rules
+        .iter()
+        .map(|r| r.trim().to_ascii_lowercase())
+        .filter(|r| !r.is_empty() && !r.starts_with('!') && !r.starts_with('#'))
+        .collect()
+}
+
 static BLOCKED_DOMAIN_SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
 
 fn blocked_domain_set() -> &'static HashSet<&'static str> {
@@ -204,16 +239,12 @@ impl AdBlocker {
             return false;
         }
 
-        // Check if current top-level page is whitelisted (zero-allocation label walk)
+        // Check if current top-level page is whitelisted (cached per page URL)
         if !whitelisted_domains.is_empty()
             && let Some(top) = page_url
-            && let Ok(parsed_top) = Url::parse(top)
-            && let Some(host) = parsed_top.host_str()
+            && page_host_is_whitelisted(top, whitelisted_domains)
         {
-            let host_lower = host.to_ascii_lowercase();
-            if domain_matches_owned(&host_lower, whitelisted_domains) {
-                return false;
-            }
+            return false;
         }
 
         let parsed = match Url::parse(request_url) {
@@ -221,9 +252,17 @@ impl AdBlocker {
             Err(_) => return false,
         };
 
-        let host = match parsed.host_str() {
-            Some(h) => h.to_ascii_lowercase(),
+        let host_raw = match parsed.host_str() {
+            Some(h) => h,
             None => return false,
+        };
+        // URLs are almost always lowercase already: only allocate when needed.
+        let host_owned;
+        let host = if host_raw.bytes().any(|b| b.is_ascii_uppercase()) {
+            host_owned = host_raw.to_ascii_lowercase();
+            host_owned.as_str()
+        } else {
+            host_raw
         };
 
         if host == "pacbrowse.localhost" || host.starts_with("pacbrowse.") || host == "pacbrowse-chrome.index.html" {
@@ -237,20 +276,27 @@ impl AdBlocker {
         }
 
         // 1. O(1) Domain match (exact or subdomain)
-        if domain_matches_set(&host, blocked_domain_set()) {
+        if domain_matches_set(host, blocked_domain_set()) {
             return true;
         }
 
-        // 2. Custom user rules (simple domain or substring match)
-        let req_lower = request_url.to_ascii_lowercase();
+        // 2. Custom user rules (simple domain or substring match).
+        //    Rules are expected to be pre-normalized via `normalize_custom_rules`.
+        let req_owned;
+        let req_lower = if request_url.bytes().any(|b| b.is_ascii_uppercase()) {
+            req_owned = request_url.to_ascii_lowercase();
+            req_owned.as_str()
+        } else {
+            request_url
+        };
         for rule in custom_rules {
-            let r = rule.trim().to_ascii_lowercase();
+            let r = rule.as_str();
             if r.is_empty() || r.starts_with('!') || r.starts_with('#') {
                 continue;
             }
             if host == r
-                || (host.len() > r.len() && host.ends_with(&r) && host.as_bytes()[host.len() - r.len() - 1] == b'.')
-                || req_lower.contains(&r)
+                || (host.len() > r.len() && host.ends_with(r) && host.as_bytes()[host.len() - r.len() - 1] == b'.')
+                || req_lower.contains(r)
             {
                 return true;
             }
@@ -515,6 +561,34 @@ mod tests {
             Some("https://www.example.com/article"),
             &wl,
             &[]
+        ));
+    }
+
+    #[test]
+    fn test_normalize_custom_rules() {
+        let raw = vec![
+            "  Ads.Example.COM ".to_string(),
+            "! comment".to_string(),
+            "# comment".to_string(),
+            "   ".to_string(),
+            "tracker.net".to_string(),
+        ];
+        assert_eq!(
+            normalize_custom_rules(&raw),
+            vec!["ads.example.com".to_string(), "tracker.net".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_custom_rules_match_after_normalization() {
+        let rules = normalize_custom_rules(&["  Ads.Example.COM ".to_string()]);
+        let wl = HashSet::new();
+        assert!(AdBlocker::should_block(
+            true,
+            "https://ads.example.com/banner.js",
+            Some("https://example.org"),
+            &wl,
+            &rules
         ));
     }
 

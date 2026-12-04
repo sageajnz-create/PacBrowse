@@ -1201,7 +1201,7 @@ fn sync_shared_blocker(shared: &Arc<RwLock<SharedBlockerState>>, data: &BrowserD
         g.block_popups = data.settings.block_popups;
         g.cosmetic_filtering = data.settings.cosmetic_filtering;
         g.whitelisted_domains = data.settings.whitelisted_domains.clone();
-        g.custom_block_rules = data.settings.custom_block_rules.clone();
+        g.custom_block_rules = adblock::normalize_custom_rules(&data.settings.custom_block_rules);
     }
 }
 
@@ -1396,7 +1396,7 @@ fn main() {
         block_popups: initial_data.settings.block_popups,
         cosmetic_filtering: initial_data.settings.cosmetic_filtering,
         whitelisted_domains: initial_data.settings.whitelisted_domains.clone(),
-        custom_block_rules: initial_data.settings.custom_block_rules.clone(),
+        custom_block_rules: adblock::normalize_custom_rules(&initial_data.settings.custom_block_rules),
         tab_urls: HashMap::new(),
         saved_credentials: initial_data
             .saved_credentials

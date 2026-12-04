@@ -189,13 +189,21 @@
     let particles = [];
     let popups = [];
     let boss = null;
-    let stars = Array.from({ length: 75 }, () => ({
-        x: Math.random() * W,
-        y: Math.random() * H,
-        s: 0.7 + Math.random() * 1.9,
-        sp: 0.4 + Math.random() * 1.8,
-        a: 0.3 + Math.random() * 0.7,
-    }));
+    let stars = Array.from({ length: 75 }, () => {
+        const a = 0.3 + Math.random() * 0.7;
+        return {
+            x: Math.random() * W,
+            y: Math.random() * H,
+            s: 0.7 + Math.random() * 1.9,
+            sp: 0.4 + Math.random() * 1.8,
+            a,
+            // Precomputed: the alpha never changes, so avoid rebuilding the
+            // rgba() string for every star on every frame.
+            col: `rgba(226, 232, 240, ${a})`,
+        };
+    });
+    // Static background gradient, created once instead of every frame.
+    let bgGrad = null;
 
     function getTurboMult() {
         const m = window.__pacbrowseGetAudioMixer ? window.__pacbrowseGetAudioMixer() : null;
@@ -991,6 +999,34 @@
         ctx.restore();
     }
 
+    // Cached glow sprites: shadowBlur is very expensive on WebView GPUs, so each
+    // (color, radius, blur) halo is rendered once offscreen and blitted after.
+    const glowSprites = new Map();
+    function getGlowSprite(color, radius, blur) {
+        const key = `${color}|${radius}|${blur}`;
+        let sprite = glowSprites.get(key);
+        if (sprite) return sprite;
+        const pad = blur * 2;
+        const size = Math.max(2, Math.ceil((radius + pad) * 2));
+        const cv = document.createElement('canvas');
+        cv.width = size;
+        cv.height = size;
+        const g = cv.getContext('2d');
+        g.translate(size / 2, size / 2);
+        g.fillStyle = color;
+        g.shadowColor = color;
+        g.shadowBlur = blur;
+        g.beginPath();
+        g.arc(0, 0, radius, 0, Math.PI * 2);
+        g.fill();
+        glowSprites.set(key, cv);
+        return cv;
+    }
+    function drawGlow(x, y, color, radius, blur) {
+        const sprite = getGlowSprite(color, radius, blur);
+        ctx.drawImage(sprite, x - sprite.width / 2, y - sprite.height / 2);
+    }
+
     function draw() {
         const scale = dpr * renderScale;
         ctx.save();
@@ -1000,63 +1036,60 @@
             ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
         }
 
-        // Deep Space Gradient
-        const grad = ctx.createLinearGradient(0, 0, 0, H);
-        grad.addColorStop(0, '#030614');
-        grad.addColorStop(1, '#091128');
-        ctx.fillStyle = grad;
+        // Deep Space Gradient (cached: it never changes)
+        if (!bgGrad) {
+            bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+            bgGrad.addColorStop(0, '#030614');
+            bgGrad.addColorStop(1, '#091128');
+        }
+        ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, W, H);
 
-        // Subtle perspective grid lines
+        // Subtle perspective grid lines (single batched path)
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
         ctx.lineWidth = 1;
+        ctx.beginPath();
         for (let x = 0; x <= W; x += 48) {
-            ctx.beginPath();
             ctx.moveTo(x, 0);
             ctx.lineTo(x, H);
-            ctx.stroke();
         }
+        ctx.stroke();
 
         // Stars
         stars.forEach(s => {
-            ctx.fillStyle = `rgba(226, 232, 240, ${s.a})`;
+            ctx.fillStyle = s.col;
             ctx.fillRect(s.x, s.y, s.s, s.s);
         });
 
-        // Pickups
-        pickups.forEach(p => {
-            ctx.save();
-            ctx.translate(p.x + Math.sin(p.bob) * 3, p.y);
+        // Pickups (no per-pickup save/restore: style set once, position offset inline)
+        if (pickups.length) {
             ctx.font = '18px sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            const icon = p.type === 'weapon' ? '⚡'
-                : p.type === 'plasma' ? '🔥'
-                : p.type === 'shield' ? '🛡️'
-                : p.type === 'star' ? '⭐'
-                : '🍗';
-            ctx.fillText(icon, 0, 0);
-            ctx.restore();
-        });
+            pickups.forEach(p => {
+                const icon = p.type === 'weapon' ? '⚡'
+                    : p.type === 'plasma' ? '🔥'
+                    : p.type === 'shield' ? '🛡️'
+                    : p.type === 'star' ? '⭐'
+                    : '🍗';
+                ctx.fillText(icon, p.x + Math.sin(p.bob) * 3, p.y);
+            });
+            ctx.textBaseline = 'alphabetic';
+        }
 
-        // Player Bullets
+        // Player Bullets (cached glow sprite instead of per-bullet shadowBlur)
         bullets.forEach(b => {
-            ctx.save();
-            ctx.shadowColor = b.col;
-            ctx.shadowBlur = 8;
+            drawGlow(b.x, b.y - 1, b.col, b.plasma ? 4 : 3, 8);
             ctx.fillStyle = b.col;
             ctx.fillRect(b.x - (b.plasma ? 3 : 2), b.y - 8, b.plasma ? 6 : 4, 14);
-            ctx.restore();
         });
 
         // Enemy Bullets (Eggs / Plasma)
         enemyBullets.forEach(eb => {
-            ctx.save();
             ctx.fillStyle = eb.egg ? '#fef08a' : '#fb7185';
             ctx.beginPath();
             ctx.ellipse(eb.x, eb.y, eb.egg ? 4.5 : 4, eb.egg ? 6 : 4, 0, 0, Math.PI * 2);
             ctx.fill();
-            ctx.restore();
         });
 
         // Enemies
