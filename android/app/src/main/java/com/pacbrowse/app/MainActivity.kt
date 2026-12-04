@@ -157,6 +157,7 @@ class MainActivity : AppCompatActivity() {
     private var ctrlHatHoldBtn: String? = null
     private var ctrlHatHoldSince = 0L
     private var ctrlHatLastFire = 0L
+    private var lastDpadKeyEventAt = 0L
     private var remoteOkLongPressed = false
     private var tvModeCached: Boolean? = null
 
@@ -738,10 +739,12 @@ class MainActivity : AppCompatActivity() {
             if (btn != null) {
                 when (event.action) {
                     KeyEvent.ACTION_DOWN -> {
+                        if (btn.startsWith("dpad_")) lastDpadKeyEventAt = SystemClock.uptimeMillis()
                         dispatchControllerButton(btn, pressed = true, repeat = event.repeatCount > 0)
                         return true
                     }
                     KeyEvent.ACTION_UP -> {
+                        if (btn.startsWith("dpad_")) lastDpadKeyEventAt = SystemClock.uptimeMillis()
                         dispatchControllerButton(btn, pressed = false, repeat = false)
                         return true
                     }
@@ -842,10 +845,12 @@ class MainActivity : AppCompatActivity() {
             }
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
+                    if (btn.startsWith("dpad_")) lastDpadKeyEventAt = SystemClock.uptimeMillis()
                     dispatchControllerButton(btn, pressed = true, repeat = event.repeatCount > 0)
                     return true
                 }
                 KeyEvent.ACTION_UP -> {
+                    if (btn.startsWith("dpad_")) lastDpadKeyEventAt = SystemClock.uptimeMillis()
                     dispatchControllerButton(btn, pressed = false, repeat = false)
                     return true
                 }
@@ -888,12 +893,15 @@ class MainActivity : AppCompatActivity() {
             event.getAxisValue(MotionEvent.AXIS_HAT_Y) > 0.5f -> 1
             else -> 0
         }
+        // PS5/BT pads can report DPAD as both HAT axes and key events; prefer key
+        // events when seen recently to avoid double moves.
+        val hatDpadSuppressed = (SystemClock.uptimeMillis() - lastDpadKeyEventAt) < 300L
         if (hatX != ctrlHatX) {
             if (ctrlHatX < 0) dispatchControllerButton("dpad_left", pressed = false, repeat = false)
             else if (ctrlHatX > 0) dispatchControllerButton("dpad_right", pressed = false, repeat = false)
             ctrlHatX = hatX
             val btn = if (hatX < 0) "dpad_left" else if (hatX > 0) "dpad_right" else null
-            if (btn != null) {
+            if (btn != null && !hatDpadSuppressed) {
                 ctrlHatHoldBtn = btn
                 ctrlHatHoldSince = SystemClock.uptimeMillis()
                 ctrlHatLastFire = ctrlHatHoldSince
@@ -907,7 +915,7 @@ class MainActivity : AppCompatActivity() {
             else if (ctrlHatY > 0) dispatchControllerButton("dpad_down", pressed = false, repeat = false)
             ctrlHatY = hatY
             val btn = if (hatY < 0) "dpad_up" else if (hatY > 0) "dpad_down" else null
-            if (btn != null) {
+            if (btn != null && !hatDpadSuppressed) {
                 ctrlHatHoldBtn = btn
                 ctrlHatHoldSince = SystemClock.uptimeMillis()
                 ctrlHatLastFire = ctrlHatHoldSince
@@ -1724,6 +1732,14 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
 
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                // Reveal as soon as the page commits a visible frame; the early
+                // THEME_JSON boot script has already applied arcade-only classes.
+                if (!data.settings.workMode && view === arcadeWebView) {
+                    view?.visibility = View.VISIBLE
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 updateArcadeSafeAreaUi()
                 view?.evaluateJavascript(
@@ -1741,6 +1757,9 @@ class MainActivity : AppCompatActivity() {
                 view?.evaluateJavascript(controllerScript, null)
                 if (isTvDevice()) {
                     view?.evaluateJavascript("window.__setTvMode && window.__setTvMode(true);", null)
+                }
+                if (!data.settings.workMode && view === arcadeWebView) {
+                    view?.visibility = View.VISIBLE
                 }
             }
 
@@ -1771,6 +1790,9 @@ class MainActivity : AppCompatActivity() {
                 showWebViewRecoveryCard(t)
                 return
             }
+            // Keep hidden until onPageFinished applies arcade-only state to avoid
+            // a brief flash of the wrong (default landing) screen.
+            wv.visibility = View.INVISIBLE
             arcadeWebView = wv
             webViewContainer.addView(wv)
             wv.loadUrl(PageRenderer.toWebViewUrl("pacbrowse://arcade"))

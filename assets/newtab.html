@@ -982,6 +982,17 @@
 </style>
 </head>
 <body class="has-landing">
+    <script>
+        // Apply arcade-only mode before first paint to avoid flashing the normal
+        // landing/search screen when the Android TV arcade WebView loads.
+        try {
+            (function (t) {
+                if (t && t.arcade_only) {
+                    document.body.classList.add('arcade-only', 'game-active');
+                }
+            })(/*THEME_JSON*/{});
+        } catch (_) {}
+    </script>
     <!-- Compact Top Bar during active Pac-Man play -->
     <div class="active-topbar">
         <div class="topbar-hud">

@@ -25,14 +25,14 @@ data class ControllerSuggestion(
 
 object ControllerSupport {
 
-    fun applyDeadzone(raw: Float, deadzone: Float = 0.17f): Float {
+    fun applyDeadzone(raw: Float, deadzone: Float = 0.18f): Float {
         val a = abs(raw)
         if (a <= deadzone) return 0f
         val scaled = ((a - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
         return if (raw < 0f) -scaled else scaled
     }
 
-    fun applyRadialDeadzone(x: Float, y: Float, deadzone: Float = 0.16f): Pair<Float, Float> {
+    fun applyRadialDeadzone(x: Float, y: Float, deadzone: Float = 0.20f): Pair<Float, Float> {
         val mag = kotlin.math.hypot(x, y)
         if (mag <= deadzone || mag < 1e-6f) return 0f to 0f
         val scaled = ((mag - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)

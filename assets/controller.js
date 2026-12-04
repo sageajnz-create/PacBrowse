@@ -705,7 +705,7 @@
         }
         if (repeat) return;
 
-        if (button === 'a') {
+        if (button === 'a' || button === 'l3') {
             activateCurrentElement();
         } else if (button === 'b') {
             if (isPacPausedOverlayOpen()) {
@@ -762,7 +762,7 @@
         let targetVx = 0, targetVy = 0;
         if (lMag > 0.005) {
             const curve = Math.pow(Math.min(1, lMag), 1.55);
-            const maxCursorPxPerSec = 920;
+            const maxCursorPxPerSec = 760;
             targetVx = (stickLx / lMag) * curve * maxCursorPxPerSec;
             targetVy = (stickLy / lMag) * curve * maxCursorPxPerSec;
         }
