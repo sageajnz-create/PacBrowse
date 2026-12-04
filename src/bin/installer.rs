@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[path = "../state.rs"]
+#[allow(dead_code)]
 mod state;
 
 use chrono::Utc;

@@ -236,6 +236,7 @@ pub fn extensions_supported() -> bool {
     cfg!(any(target_os = "windows", target_os = "linux"))
 }
 
+#[cfg(target_os = "linux")]
 pub fn extensions_dir_path() -> std::path::PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))

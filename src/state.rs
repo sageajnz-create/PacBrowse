@@ -286,10 +286,9 @@ impl BrowserData {
             if p.extension().and_then(|e| e.to_str()) == Some("pacbrowse")
                 && let Ok(meta) = entry.metadata()
                 && let Ok(mtime) = meta.modified()
+                && best.as_ref().is_none_or(|(bt, _)| mtime > *bt)
             {
-                if best.as_ref().is_none_or(|(bt, _)| mtime > *bt) {
-                    best = Some((mtime, p));
-                }
+                best = Some((mtime, p));
             }
         }
         best.and_then(|(_, p)| fs::read_to_string(p).ok())
@@ -369,10 +368,8 @@ impl BrowserData {
             return;
         }
         // Avoid duplicate consecutive entries
-        if let Some(first) = self.history.first() {
-            if first.url == url {
-                return;
-            }
+        if self.history.first().is_some_and(|first| first.url == url) {
+            return;
         }
         let clean_title = if title.trim().is_empty() {
             url.clone()
@@ -863,7 +860,7 @@ pub fn resolve_omnibox_input(raw: &str, search_engine: &str) -> String {
                 && !trimmed.ends_with('.')
                 && trimmed
                     .split('.')
-                    .last()
+                    .next_back()
                     .map(|tld| tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphanumeric() || c == ':' || c == '/'))
                     .unwrap_or(false)));
 

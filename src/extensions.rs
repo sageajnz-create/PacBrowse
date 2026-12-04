@@ -359,6 +359,7 @@ pub fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
 }
 
 /// Reads `_locales` messages as a JSON string for lightweight `chrome.i18n` shimming.
+#[cfg(target_os = "linux")]
 pub fn load_locales_json(ext_dir: &Path) -> String {
     let locales_dir = ext_dir.join("_locales");
     for candidate in ["en", "en_US"] {

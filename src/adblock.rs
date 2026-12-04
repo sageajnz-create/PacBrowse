@@ -135,6 +135,7 @@ const BLOCKED_PATH_PATTERNS: &[&str] = &[
     "/adsbygoogle.js",
 ];
 
+#[cfg(target_os = "linux")]
 fn regex_escape_basic(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
@@ -266,6 +267,7 @@ impl AdBlocker {
     }
 
     /// Generates WebKit Content Blocker JSON rules for Linux/WebKitGTK network-level blocking.
+    #[cfg(target_os = "linux")]
     pub fn content_blocker_json(
         whitelisted_domains: &HashSet<String>,
         custom_rules: &[String],
@@ -308,6 +310,7 @@ impl AdBlocker {
     }
 
     /// Early DocumentStart scriptlet for YouTube that strips ad schedules before playback starts.
+    #[cfg(target_os = "linux")]
     pub fn yt_early_prune_script() -> &'static str {
         r#"
         (function() {

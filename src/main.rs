@@ -28,6 +28,7 @@ const CHROME_HTML: &str = include_str!("../assets/chrome.html");
 /// Work-mode ASCII backdrop. Two variants ship in the binary:
 /// `assets/newtab.html` = simplified/low-lag (this Linux Mint build), and
 /// `assets/newtab.detailed.html` = original detailed rendering.
+#[cfg(target_os = "linux")]
 const NEWTAB_SIMPLE_HTML: &str = include_str!("../assets/newtab.html");
 const NEWTAB_DETAILED_HTML: &str = include_str!("../assets/newtab.detailed.html");
 
@@ -434,6 +435,7 @@ fn refresh_controller_focus(
     sync_controller_tab_states(tabs, active_tab_id, *ctrl_host_focused);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn switch_relative_tab(
     window: &Window,
     chrome: &WebView,
@@ -714,6 +716,7 @@ impl<'a> WebViewHost<'a> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_tab_webview(
     host: &WebViewHost<'_>,
     web_context: &mut WebContext,
@@ -778,11 +781,11 @@ fn build_tab_webview(
             let had_pending = is_newtab_like && !guard.pending_restore_session.is_empty();
             let resp = render_custom_page(page, &guard, &retry, &exts);
             drop(guard);
-            if had_pending {
-                if let Ok(mut g) = data_proto.write() {
-                    g.pending_restore_session.clear();
-                    g.save();
-                }
+            if had_pending
+                && let Ok(mut g) = data_proto.write()
+            {
+                g.pending_restore_session.clear();
+                g.save();
             }
             resp
         });
@@ -1370,7 +1373,7 @@ fn main() {
     let proxy = event_loop.create_proxy();
     gamepad::start_gamepad_thread(proxy.clone());
 
-    let mut window_builder = WindowBuilder::new()
+    let window_builder = WindowBuilder::new()
         .with_title("PacBrowse")
         .with_decorations(false)
         .with_visible(false)
@@ -2197,7 +2200,6 @@ fn main() {
                                     window_ipc::cleanup_self();
                                     window.set_visible(false);
                                     *control_flow = ControlFlow::Exit;
-                                    return;
                                 }
                             }
                         }
@@ -2283,10 +2285,12 @@ fn main() {
                         IpcMsg::ResizeSettingsPopup { width, height } => {
                             #[cfg(target_os = "linux")]
                             resize_settings_popup(width, height);
+                            #[cfg(not(target_os = "linux"))]
+                            let _ = (width, height);
                         }
                         IpcMsg::OmniboxDropdown { extra_height, x, y, w, h } => {
                             dropdown_extra = extra_height.min(4000);
-                            let mut rect = match (x, y, w, h) {
+                            let rect = match (x, y, w, h) {
                                 (Some(x), Some(y), Some(w), Some(h)) if dropdown_extra > 0 && w > 0.0 && h > 0.0 => Some((x, y, w, h)),
                                 _ => None,
                             };

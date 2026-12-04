@@ -37,6 +37,7 @@ pub enum GamepadEvent {
     Analog { lx: f32, ly: f32, rx: f32, ry: f32, dt_ms: u32 },
 }
 
+#[cfg(test)]
 pub fn apply_deadzone(raw: f32, deadzone: f32) -> f32 {
     let abs = raw.abs();
     if abs <= deadzone {

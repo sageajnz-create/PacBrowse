@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/sageajnz-create/PacBrowse/main/inst
 Or download [`PacBrowseSetup-linux-x86_64`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowseSetup-linux-x86_64) or [`PacBrowse-linux-x86_64.tar.gz`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-linux-x86_64.tar.gz) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest).
 
 ### Android (APK)
-Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-android.apk) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest) and install it on Android 8.0+ (API 26+). Includes full multi-tab browsing, Ghost-Shield AdBlock, Chrome-style Downloads, touch swipe + D-Pad Pac-Man controls, 4-channel Sound Mixer, and `.pacbrowse` save import/export.
+Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-android.apk) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest) and install it on Android 8.0+ (API 26+), phones, tablets, or **Android TV**. Includes full multi-tab browsing, Ghost-Shield AdBlock, Chrome-style Downloads, touch + D-Pad/controller controls for Pac-Man and Neon Invaders, 4-channel Sound Mixer, and `.pacbrowse` save import/export.
 
 ---
 
@@ -48,6 +48,12 @@ Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/
 - **Play Anywhere**:
   - Appears right on the New Tab landing screen (`pacbrowse://newtab`) and automatically when offline (`pacbrowse://offline`) with a **Retry** button.
   - Supports **Arrow Keys** / **WASD**, **Space / P** (Pause), **R** (Restart), **M** (Mute), **Turbo** mode, **CRT Scanlines**, custom Pac styles, `.pacbrowse` save export/import, and optional global leaderboard.
+
+### 🚀 Neon Invaders
+- **Full arcade shooter** with escalating waves, bosses, plasma power-ups, heat/overheat management, and a separate global leaderboard.
+- **Plays everywhere Pac-Man does**: New Tab and Offline pages, switchable from the arcade tab bar.
+- **Keyboard, controller & touch**: Arrows/WASD to move, Space/Z to fire, P/Esc to pause, R to restart; on Android the right side becomes a dedicated **FIRE** button.
+- **Android TV ready**: D-pad movement, remote/gamepad support, and auto-fire on TV so a remote alone is enough to play.
 
 ### 🌐 Chrome-Parity Browsing
 - **Tabs, Split View & Window Rejoin**: Drag tabs to reorder, drop onto another tab for resizable side-by-side **Split Screen**, drag out to pop into a new window, or click **Rejoin** to merge windows back together.
@@ -75,6 +81,7 @@ Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/
 | History / Downloads | `Ctrl+H` / `Ctrl+J` |
 | Zoom In / Out / Reset | `Ctrl++` / `Ctrl+-` / `Ctrl+0` |
 | Pac-Man Move / Pause / Restart / Mute | `WASD` or Arrows / `Space` or `P` / `R` / `M` |
+| Invaders Move / Fire / Pause / Restart | `WASD` or Arrows / `Space` or `Z` / `P` or `Esc` / `R` |
 
 ---
 
@@ -105,7 +112,8 @@ chmod +x build-linux.sh
 - `src/platform/` — WebView2 (`windows.rs`) and WebKit2GTK (`linux.rs`) native hooks & download operations
 - `src/window_ipc.rs` — Cross-window discovery & tab rejoin IPC
 - `src/bin/installer.rs` — Standalone GUI installer (`pacbrowse-setup`)
-- `assets/` — Browser chrome UI, New Tab / Offline / Internal pages, Pac-Man engine (`pacman.js`, `pacman.css`), and 22 kHz arcade WAVs (`assets/sfx/`)
+- `assets/` — Browser chrome UI, New Tab / Offline / Internal pages, Pac-Man engine (`pacman.js`, `pacman.css`), Neon Invaders (`invaders.js`), shared controller input (`controller.js`), and 22 kHz arcade WAVs (`assets/sfx/`)
+- `android/` — Native Android WebView app for phones, tablets, and Android TV (D-pad/remote + gamepad support)
 - `docs/` — GitHub Pages landing site
 - `server/` — Optional Cloudflare Worker global leaderboard (`worker.js`, `wrangler.toml`)
 

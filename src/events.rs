@@ -32,9 +32,13 @@ pub enum UserEvent {
         path: Option<String>,
     },
     UpdateStatus { ok: bool, message: String },
+    // Constructed by the WebKitGTK backend on Linux only.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     ResizeSplit { ratio: f64 },
     FocusWindow,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Relayout,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     FullscreenChanged { fullscreen: bool },
     OtherWindows(Vec<crate::window_ipc::WindowInfo>),
     ExtensionsUpdated(Vec<BrowserExtensionInfo>),
