@@ -2362,7 +2362,7 @@
     };
 
     window.__setPacWorkMode = function(on) {
-        if (!hasLanding || isArcadeOnly()) return;
+        if (!hasLanding || isArcadeOnly() || !isMyGame()) return;
         if (on) {
             audio.stopAll();
             if (document.body.classList.contains('game-active')) {

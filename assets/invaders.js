@@ -1311,6 +1311,29 @@
         joy.addEventListener('pointercancel', endStick);
     });
 
+    const prevSetWorkMode = window.__setPacWorkMode;
+    window.__setPacWorkMode = function(on) {
+        if (typeof prevSetWorkMode === 'function') prevSetWorkMode(on);
+        if (!hasLanding || isArcadeOnly() || !isMyGame()) return;
+        if (on) {
+            sfx.stopAll && sfx.stopAll();
+            if (document.body.classList.contains('game-active')) {
+                exitToLanding();
+            }
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+        } else {
+            resizeCanvas();
+            sfx.ensureCtx && sfx.ensureCtx();
+            if (rafId === null) {
+                lastTime = 0;
+                rafId = requestAnimationFrame(loop);
+            }
+        }
+    };
+
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden && isMyGame() && !(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) && rafId === null) {
             lastTime = 0;
