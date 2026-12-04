@@ -1,12 +1,13 @@
 use crate::events::UserEvent;
 use serde::Serialize;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tao::event_loop::EventLoopProxy;
 
 #[derive(Debug, Clone, Default)]
 pub struct GamepadSnapshot {
     pub connected: bool,
-    pub name: String,
+    pub name: Arc<str>,
     pub lx: f32,
     pub ly: f32,
     pub rx: f32,
@@ -123,6 +124,11 @@ fn run_loop(proxy: EventLoopProxy<UserEvent>) {
     let mut was_connected = false;
     let mut last_tick = Instant::now();
     let mut was_moving = false;
+    // Coalescing state for analog stick events: only forward a change when the
+    // stick actually moved (deadband) and at most ~60 times per second, instead
+    // of flooding the UI thread with 125 WebView script calls per second.
+    let mut last_analog = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    let mut last_analog_at = Instant::now() - Duration::from_millis(100);
 
     let mut rt_up = RepeatTracker::default();
     let mut rt_down = RepeatTracker::default();
@@ -151,7 +157,7 @@ fn run_loop(proxy: EventLoopProxy<UserEvent>) {
             was_connected = snap.connected;
             let _ = proxy.send_event(UserEvent::Gamepad(GamepadEvent::ConnectionChanged {
                 connected: snap.connected,
-                name: snap.name.clone(),
+                name: snap.name.to_string(),
             }));
         }
 
@@ -177,8 +183,16 @@ fn run_loop(proxy: EventLoopProxy<UserEvent>) {
             rt_r3.update(snap.r3, now, "r3", false, &proxy);
 
             let moving = lx != 0.0 || ly != 0.0 || rx != 0.0 || ry != 0.0;
-            if moving || was_moving {
-                was_moving = moving;
+            let changed = (lx - last_analog.0).abs() > 0.02
+                || (ly - last_analog.1).abs() > 0.02
+                || (rx - last_analog.2).abs() > 0.02
+                || (ry - last_analog.3).abs() > 0.02;
+            let due = last_analog_at.elapsed() >= Duration::from_millis(16);
+            // Always flush the final zero event on release so scrolling/game
+            // movement stops immediately; otherwise rate-limit to ~60 Hz.
+            if (!moving && was_moving) || (moving && changed && due) {
+                last_analog = if moving { (lx, ly, rx, ry) } else { (0.0, 0.0, 0.0, 0.0) };
+                last_analog_at = now;
                 let _ = proxy.send_event(UserEvent::Gamepad(GamepadEvent::Analog {
                     lx,
                     ly,
@@ -187,9 +201,11 @@ fn run_loop(proxy: EventLoopProxy<UserEvent>) {
                     dt_ms,
                 }));
             }
+            was_moving = moving;
             std::thread::sleep(Duration::from_millis(8));
         } else {
             was_moving = false;
+            last_analog = (0.0, 0.0, 0.0, 0.0);
             std::thread::sleep(Duration::from_millis(400));
         }
     }
@@ -222,7 +238,7 @@ impl PlatformBackend {
                 let norm_i16 = |v: i16| (v as f32 / 32767.0).clamp(-1.0, 1.0);
                 return GamepadSnapshot {
                     connected: true,
-                    name: format!("Controller {}", idx + 1),
+                    name: format!("Controller {}", idx + 1).into(),
                     lx: norm_i16(gp.sThumbLX),
                     ly: -norm_i16(gp.sThumbLY),
                     rx: norm_i16(gp.sThumbRX),
@@ -387,7 +403,8 @@ mod linux_js {
                         format!("Controller {}", idx + 1)
                     } else {
                         name
-                    },
+                    }
+                    .into(),
                     ..Default::default()
                 };
                 return;

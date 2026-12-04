@@ -388,7 +388,9 @@ impl BrowserData {
         if self.history.len() > 2000 {
             self.history.truncate(2000);
         }
-        self.save();
+        // Coalesce the profile write off the UI thread: a synchronous pretty-JSON
+        // dump of the whole profile on every navigation is needlessly expensive.
+        self.save_debounced();
     }
 
     pub fn export_save_json(&self) -> String {

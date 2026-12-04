@@ -2113,6 +2113,43 @@
         ctxRef.restore();
     }
 
+    // Pre-rendered glow halos: ctx.shadowBlur is one of the most expensive canvas
+    // operations on WebView GPUs, so each (color, radius, blur) combination is
+    // rendered once into an offscreen sprite and blitted afterwards instead.
+    const glowSprites = new Map();
+    function getGlowSprite(color, radius, blur) {
+        const key = `${color}|${radius}|${blur}`;
+        let sprite = glowSprites.get(key);
+        if (sprite) return sprite;
+        const pad = blur * 2;
+        const size = Math.max(2, Math.ceil((radius + pad) * 2));
+        const cv = document.createElement('canvas');
+        cv.width = size;
+        cv.height = size;
+        const g = cv.getContext('2d');
+        g.translate(size / 2, size / 2);
+        g.fillStyle = color;
+        g.shadowColor = color;
+        g.shadowBlur = blur;
+        g.beginPath();
+        g.arc(0, 0, radius, 0, Math.PI * 2);
+        g.fill();
+        glowSprites.set(key, cv);
+        return cv;
+    }
+    function drawGlow(x, y, color, radius, blur, alpha = 1) {
+        const sprite = getGlowSprite(color, radius, blur);
+        const half = sprite.width / 2;
+        if (alpha < 1) {
+            const prev = ctx.globalAlpha;
+            ctx.globalAlpha = prev * Math.max(0, alpha);
+            ctx.drawImage(sprite, x - half, y - half);
+            ctx.globalAlpha = prev;
+        } else {
+            ctx.drawImage(sprite, x - half, y - half);
+        }
+    }
+
     function drawPacman() {
         const pacStyle = getPacStyle();
         trail = trail.filter(t => t.life > 0);
@@ -2124,14 +2161,13 @@
                     const twinkle = 0.68 + 0.32 * Math.sin(tickCount * 0.35 + idx * 1.7);
                     const sr = TILE * 0.34 * twinkle * (lifeRatio + 0.4);
                     const syOff = Math.sin(idx * 2.3) * 4.2;
+                    drawGlow(t.x, t.y + syOff, '#fef08a', sr * 0.55, 10, Math.min(1, alpha * 1.9));
                     ctx.save();
                     ctx.translate(t.x, t.y + syOff);
                     ctx.rotate(tickCount * 0.08 + idx);
                     ctx.fillStyle = idx % 2 === 0
                         ? `rgba(254, 240, 138, ${Math.min(1, alpha * 1.9)})`
                         : `rgba(125, 211, 252, ${Math.min(1, alpha * 1.9)})`;
-                    ctx.shadowColor = '#fef08a';
-                    ctx.shadowBlur = 10;
                     ctx.beginPath();
                     for (let p = 0; p < 4; p++) {
                         const ang = (p * Math.PI) / 2;
@@ -2142,15 +2178,17 @@
                     ctx.fill();
                     ctx.restore();
                 } else {
+                    const hue = Math.round(((tickCount * 12 + idx * 24) % 360) / 15) * 15;
+                    const glowCol = pacStyle.trail === 'rainbow' ? `hsl(${hue}, 95%, 62%)` : pacStyle.color;
                     const fill = pacStyle.trail === 'rainbow'
-                        ? `hsla(${(tickCount * 12 + idx * 24) % 360}, 95%, 62%, ${alpha})`
+                        ? `hsla(${hue}, 95%, 62%, ${alpha})`
                         : hexToRgba(pacStyle.color, alpha);
+                    const trailR = TILE * (0.22 + lifeRatio * 0.2);
+                    drawGlow(t.x, t.y, glowCol, trailR, 10, alpha);
                     ctx.save();
                     ctx.fillStyle = fill;
-                    ctx.shadowColor = fill;
-                    ctx.shadowBlur = 10;
                     ctx.beginPath();
-                    ctx.arc(t.x, t.y, TILE * (0.22 + lifeRatio * 0.2), 0, Math.PI * 2);
+                    ctx.arc(t.x, t.y, trailR, 0, Math.PI * 2);
                     ctx.fill();
                     ctx.restore();
                 }
@@ -2158,18 +2196,16 @@
         }
 
         const radius = TILE * 0.44;
+        drawGlow(pacman.x, pacman.y, hexToRgba(pacStyle.color, 0.7), radius, 14);
         ctx.save();
         ctx.translate(pacman.x, pacman.y);
         ctx.rotate(pacman.dir.angle);
         ctx.fillStyle = pacStyle.color;
-        ctx.shadowColor = hexToRgba(pacStyle.color, 0.7);
-        ctx.shadowBlur = 14;
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.arc(0, 0, radius, pacman.mouth, Math.PI * 2 - pacman.mouth);
         ctx.closePath();
         ctx.fill();
-        ctx.shadowBlur = 0;
         ctx.restore();
 
         if (pacman.dir.x !== 0) {
@@ -2190,9 +2226,8 @@
         const flashWhite = isFright && frightTimer < 90 && Math.floor(tickCount / 8) % 2 === 0;
 
         if (!g.eaten) {
+            drawGlow(x, y - 2, isFright ? '#3b82f6' : g.color, r, 9);
             ctx.fillStyle = isFright ? (flashWhite ? '#f8fafc' : '#2563eb') : g.color;
-            ctx.shadowColor = isFright ? '#3b82f6' : g.color;
-            ctx.shadowBlur = 9;
             ctx.beginPath();
             ctx.arc(x, y - 2, r, Math.PI, 0, false);
             ctx.lineTo(x + r, y + r - 1);
@@ -2203,7 +2238,6 @@
             ctx.lineTo(x - r, y + r - 1);
             ctx.closePath();
             ctx.fill();
-            ctx.shadowBlur = 0;
         }
 
         const ex = g.dir.x * 2.1;
