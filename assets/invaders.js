@@ -204,6 +204,7 @@
     let particles = [];
     let popups = [];
     let boss = null;
+    let lastFormationIdx = -1;
     let stars = Array.from({ length: 75 }, () => {
         const a = 0.3 + Math.random() * 0.7;
         return {
@@ -485,6 +486,197 @@
         if (splats.length > 14) splats.shift();
     }
 
+    // Deterministic PRNG so wave N always lays out the same way in a run.
+    function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+            a = (a + 0x6D2B79F5) >>> 0;
+            let t = a;
+            t = Math.imul(t ^ (t >>> 15), t | 1);
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    // Procedural formation library: each builder lays out one wave.
+    const FORMATIONS = [
+        {
+            name: 'MARCHING GRID',
+            build(rng) {
+                const out = [];
+                const cols = 8 + Math.floor(rng() * 3);
+                const rows = 4;
+                const gapX = 58;
+                const gapY = 44;
+                const startX = (W - (cols - 1) * gapX) / 2;
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        out.push({ x: startX + c * gapX, y: 64 + r * gapY, tier: r === 0 ? 2 : r === 1 ? 1 : 0, mode: 'grid', phase: c + r * 0.25 });
+                    }
+                }
+                return out;
+            },
+        },
+        {
+            name: 'SINE SWOOPERS',
+            build() {
+                const out = [];
+                for (let i = 0; i < 24; i++) {
+                    const row = Math.floor(i / 8);
+                    const col = i % 8;
+                    out.push({ x: 96 + col * 72, y: 62 + row * 48, tier: row === 0 ? 2 : row === 1 ? 1 : 0, mode: 'sine', phase: i * 0.45 });
+                }
+                return out;
+            },
+        },
+        {
+            name: 'V SQUADRON',
+            build() {
+                const out = [];
+                for (let i = 0; i < 22; i++) {
+                    const side = i % 2 === 0 ? -1 : 1;
+                    const idx = Math.floor(i / 2);
+                    const x = W / 2 + side * (26 + idx * 26);
+                    const y = 58 + idx * 23;
+                    if (x > 48 && x < W - 48) {
+                        out.push({ x, y, tier: idx < 3 ? 2 : idx < 7 ? 1 : 0, mode: 'vform', phase: idx * 0.3 });
+                    }
+                }
+                return out;
+            },
+        },
+        {
+            name: 'TWIN RINGS',
+            build() {
+                const out = [];
+                [10, 14].forEach((n, rIdx) => {
+                    const rad = rIdx === 0 ? 70 : 128;
+                    for (let i = 0; i < n; i++) {
+                        const ang = (i / n) * Math.PI * 2;
+                        out.push({
+                            x: W / 2 + Math.cos(ang) * rad,
+                            y: 150 + Math.sin(ang) * rad * 0.52,
+                            tier: rIdx === 0 ? 2 : (i % 2 === 0 ? 1 : 0),
+                            mode: 'ring', phase: ang, ringRadius: rad, ringIdx: rIdx,
+                        });
+                    }
+                });
+                return out;
+            },
+        },
+        {
+            name: 'SPIRAL GALAXY',
+            build() {
+                const out = [];
+                const n = 22;
+                for (let i = 0; i < n; i++) {
+                    const ang = i * 0.72;
+                    const rad = 28 + i * 5.4;
+                    out.push({
+                        x: W / 2 + Math.cos(ang) * rad,
+                        y: 150 + Math.sin(ang) * rad * 0.55,
+                        tier: i > n * 0.7 ? 2 : i > n * 0.4 ? 1 : 0,
+                        mode: 'ring', phase: ang, ringRadius: rad, ringIdx: i % 2,
+                    });
+                }
+                return out;
+            },
+        },
+        {
+            name: 'DOUBLE HELIX',
+            build() {
+                const out = [];
+                for (let i = 0; i < 24; i++) {
+                    const strand = i % 2;
+                    const row = Math.floor(i / 2);
+                    const ang = row * 0.75 + strand * Math.PI;
+                    out.push({
+                        x: W / 2 + Math.cos(ang) * 120,
+                        y: 66 + row * 24,
+                        tier: row < 2 ? 2 : row < 5 ? 1 : 0,
+                        mode: 'sine', phase: ang,
+                    });
+                }
+                return out;
+            },
+        },
+        {
+            name: 'IRON PHALANX',
+            build() {
+                const out = [];
+                const cols = 7;
+                const rows = 4;
+                const gapX = 54;
+                const gapY = 40;
+                const startX = (W - (cols - 1) * gapX) / 2;
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        out.push({ x: startX + c * gapX, y: 70 + r * gapY, tier: r < 2 ? 1 : 0, mode: 'grid', phase: c * 0.5 + r });
+                    }
+                }
+                return out;
+            },
+        },
+        {
+            name: 'PINCER ATTACK',
+            build() {
+                const out = [];
+                for (let i = 0; i < 7; i++) {
+                    const y = 70 + i * 32;
+                    out.push({ x: 70, y, tier: i < 2 ? 2 : 1, mode: 'grid', phase: i });
+                    out.push({ x: W - 70, y, tier: i < 2 ? 2 : 1, mode: 'grid', phase: i + 3 });
+                }
+                for (let i = 0; i < 4; i++) {
+                    out.push({ x: W / 2 + (i - 1.5) * 40, y: 92, tier: 0, mode: 'grid', phase: i });
+                }
+                return out;
+            },
+        },
+        {
+            name: 'COMET TAIL',
+            build(rng) {
+                const out = [];
+                const headX = W * (0.3 + rng() * 0.4);
+                for (let i = 0; i < 14; i++) {
+                    const t = i / 13;
+                    out.push({
+                        x: headX + Math.sin(t * 4) * 64 - t * 26,
+                        y: 55 + i * 26,
+                        tier: i < 2 ? 2 : i < 5 ? 1 : 0,
+                        mode: 'sine', phase: i * 0.4,
+                    });
+                }
+                return out;
+            },
+        },
+        {
+            name: 'WAVE CASCADE',
+            build() {
+                const out = [];
+                const cols = 8;
+                const rows = 4;
+                const startX = (W - (cols - 1) * 60) / 2;
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        out.push({ x: startX + c * 60, y: 60 + r * 44, tier: r === 0 ? 1 : 0, mode: 'sine', phase: c * 0.6 + r * 1.4 });
+                    }
+                }
+                return out;
+            },
+        },
+        {
+            name: 'X-CROSS',
+            build() {
+                const out = [];
+                for (let i = 0; i < 9; i++) {
+                    out.push({ x: 140 + i * 55, y: 60 + i * 28, tier: i < 2 ? 2 : 0, mode: 'grid', phase: i });
+                    out.push({ x: W - 140 - i * 55, y: 60 + i * 28, tier: i < 2 ? 2 : 0, mode: 'grid', phase: i + 2 });
+                }
+                return out;
+            },
+        },
+    ];
+
     function spawnWave(wNum) {
         enemies = [];
         boss = null;
@@ -515,58 +707,36 @@
         }
 
         const hpBoost = Math.floor((wNum - 1) / 5);
-        if (pattern === 1) {
-            // Classic Marching Grid
-            const cols = 9;
-            const rows = 4;
-            const startX = 110;
-            const gapX = 62;
-            const startY = 66;
-            const gapY = 46;
-            for (let r = 0; r < rows; r++) {
-                for (let c = 0; c < cols; c++) {
-                    const tier = r === 0 ? 2 : (r === 1 ? 1 : 0);
-                    enemies.push(makeEnemy(startX + c * gapX, startY + r * gapY, tier, hpBoost, 'grid', c + r * 0.25));
-                }
-            }
-        } else if (pattern === 2) {
-            // Sine-Wave Swoopers
-            const count = 24;
-            for (let i = 0; i < count; i++) {
-                const row = Math.floor(i / 8);
-                const col = i % 8;
-                const tier = row === 0 ? 2 : (row === 1 ? 1 : 0);
-                enemies.push(makeEnemy(110 + col * 70, 62 + row * 48, tier, hpBoost, 'sine', i * 0.45));
-            }
-        } else if (pattern === 3) {
-            // V-Formation Squadron
-            for (let i = 0; i < 22; i++) {
-                const side = i % 2 === 0 ? -1 : 1;
-                const idx = Math.floor(i / 2);
-                const x = W / 2 + side * (28 + idx * 28);
-                const y = 58 + idx * 24;
-                if (x > 48 && x < W - 48) {
-                    const tier = idx < 3 ? 2 : (idx < 7 ? 1 : 0);
-                    enemies.push(makeEnemy(x, y, tier, hpBoost, 'vform', idx * 0.3));
-                }
-            }
-        } else {
-            // Rotating Twin Rings
-            const rings = [10, 14];
-            rings.forEach((n, rIdx) => {
-                const rad = rIdx === 0 ? 70 : 128;
-                for (let i = 0; i < n; i++) {
-                    const ang = (i / n) * Math.PI * 2;
-                    const tier = rIdx === 0 ? 2 : (i % 2 === 0 ? 1 : 0);
-                    const e = makeEnemy(W / 2 + Math.cos(ang) * rad, 150 + Math.sin(ang) * (rad * 0.52), tier, hpBoost, 'ring', ang);
-                    e.ringRadius = rad;
-                    e.ringIdx = rIdx;
-                    enemies.push(e);
-                }
-            });
+        const rng = mulberry32(wNum * 2654435761 + 1013904223);
+        let fIdx = Math.floor(rng() * FORMATIONS.length);
+        if (fIdx === lastFormationIdx && FORMATIONS.length > 1) {
+            fIdx = (fIdx + 1 + Math.floor(rng() * (FORMATIONS.length - 1))) % FORMATIONS.length;
         }
-        waveBannerText = `WAVE ${wNum}`;
-        waveBannerTimer = 95;
+        lastFormationIdx = fIdx;
+        const formation = FORMATIONS[fIdx];
+        const placements = formation.build(rng, wNum);
+
+        // Elite chance grows with the wave: tougher, faster, gold-crowned birds.
+        const eliteChance = Math.min(0.35, 0.08 + wNum * 0.015);
+        for (const p of placements) {
+            if (p.x < 42 || p.x > W - 42 || p.y < 24 || p.y > H * 0.6) continue;
+            const e = makeEnemy(p.x, p.y, p.tier, hpBoost, p.mode, p.phase);
+            if (p.ringRadius !== undefined) {
+                e.ringRadius = p.ringRadius;
+                e.ringIdx = p.ringIdx;
+            }
+            if (rng() < eliteChance) {
+                e.elite = true;
+                e.hp = Math.round(e.hp * 1.8);
+                e.maxHp = e.hp;
+                e.w = 36;
+                e.h = 30;
+            }
+            enemies.push(e);
+        }
+
+        waveBannerText = `WAVE ${wNum} • ${formation.name}`;
+        waveBannerTimer = 110;
     }
 
     function makeEnemy(x, y, tier, hpBoost, mode, phase) {
@@ -582,6 +752,7 @@
             h: 26,
             mode,
             phase,
+            elite: false,
             flash: 0,
             diving: false,
             diveVx: 0,
@@ -999,7 +1170,7 @@
             // Egg / Plasma Drop
             e.fireCd -= turbo;
             if (e.fireCd <= 0) {
-                e.fireCd = Math.max(55, 195 - wave * 6) + Math.random() * 140;
+                e.fireCd = (Math.max(55, 195 - wave * 6) + Math.random() * 140) * (e.elite ? 0.65 : 1);
                 if (Math.random() < 0.45) {
                     enemyBullets.push({
                         x: e.x,
@@ -1020,12 +1191,12 @@
                     if (!b.plasma && !b.pierce) bullets.splice(j, 1);
                     else b.dmg = Math.max(1, b.dmg - 1);
                     if (e.hp <= 0) {
-                        const pts = (e.tier === 2 ? 250 : e.tier === 1 ? 150 : 100) + (wave - 1) * 10;
+                        const pts = (e.tier === 2 ? 250 : e.tier === 1 ? 150 : 100) + (wave - 1) * 10 + (e.elite ? 300 : 0);
                         if (state === 'playing') {
                             addScore(pts);
-                            addPopup(e.x, e.y, `+${pts}`, '#fde047');
+                            addPopup(e.x, e.y, `+${pts}`, e.elite ? '#fbbf24' : '#fde047');
                             sfx.cluck();
-                            maybeDropPickup(e.x, e.y, e.tier);
+                            maybeDropPickup(e.x, e.y, e.elite ? 2 : e.tier);
                         }
                         const col = e.tier === 2 ? '#fb7185' : e.tier === 1 ? '#c084fc' : '#22d3ee';
                         spawnFeathers(e.x, e.y, col, e.tier === 2 ? 12 : 8);
@@ -1234,51 +1405,232 @@
         }
     }
 
-    function drawChicken(x, y, tier, flash, scale = 1) {
+    function drawChicken(x, y, tier, flash, scale = 1, opts = {}) {
+        const elite = !!opts.elite;
+        const hpRatio = opts.hpRatio === undefined ? 1 : opts.hpRatio;
+        const t = tickCount;
+        const flap = Math.sin(t * 0.25 + x * 0.05);
+        const bob = Math.sin(t * 0.12 + x * 0.03) * 0.7;
+
+        const base = tier === 2 ? '#fb7185' : tier === 1 ? '#c084fc' : '#22d3ee';
+        const wing = tier === 2 ? '#f43f5e' : tier === 1 ? '#a855f7' : '#0ea5e9';
+        const dark = tier === 2 ? '#7f1d1d' : tier === 1 ? '#4c1d95' : '#0e7490';
+        const eyeCol = tier === 2 ? '#fde047' : tier === 1 ? '#f0abfc' : '#67e8f9';
+        const bodyCol = flash > 0 ? '#ffffff' : base;
+        const wingCol = flash > 0 ? '#ffffff' : wing;
+
         ctx.save();
         ctx.translate(x, y);
         ctx.scale(scale, scale);
-        const flap = Math.sin(tickCount * 0.22 + x * 0.05) * 4;
 
-        const bodyCol = flash > 0 ? '#ffffff' : (tier === 2 ? '#fb7185' : tier === 1 ? '#c084fc' : '#22d3ee');
-        const wingCol = flash > 0 ? '#ffffff' : (tier === 2 ? '#f43f5e' : tier === 1 ? '#a855f7' : '#0ea5e9');
+        // Elite aura
+        if (elite) {
+            const pulse = 0.5 + 0.5 * Math.sin(t * 0.15);
+            ctx.strokeStyle = `rgba(253, 224, 71, ${0.3 + pulse * 0.4})`;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(0, 1, 23 + pulse * 2.5, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(253, 224, 71, 0.25)';
+            ctx.beginPath();
+            ctx.arc(0, 1, 19, t * 0.06, t * 0.06 + Math.PI * 1.4);
+            ctx.stroke();
+        }
 
-        // Wings
-        ctx.fillStyle = wingCol;
+        // Tail feathers
+        ctx.fillStyle = dark;
         ctx.beginPath();
-        ctx.ellipse(-14, -1 + flap * 0.4, 8, 5, -0.35, 0, Math.PI * 2);
-        ctx.ellipse(14, -1 + flap * 0.4, 8, 5, 0.35, 0, Math.PI * 2);
+        ctx.moveTo(-5, 5);
+        ctx.lineTo(-20, 1 + flap * 1.2);
+        ctx.lineTo(-15, 7);
+        ctx.lineTo(-21, 12 + flap * 1.2);
+        ctx.lineTo(-5, 11);
+        ctx.closePath();
         ctx.fill();
+
+        // Wings (animated flap)
+        [-1, 1].forEach(side => {
+            ctx.save();
+            ctx.translate(side * 9, -1 + bob);
+            ctx.rotate(side * (0.3 + flap * 0.3));
+            ctx.fillStyle = wingCol;
+            ctx.beginPath();
+            ctx.ellipse(side * 5.5, 1, 8.5, 4.5, side * 0.35, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = dark;
+            ctx.lineWidth = 0.8;
+            for (let f = 1; f <= 2; f++) {
+                ctx.beginPath();
+                ctx.moveTo(side * 3, 1 + f * 1.4);
+                ctx.lineTo(side * (8 + f * 1.6), 1 + f * 1.6);
+                ctx.stroke();
+            }
+            ctx.restore();
+        });
 
         // Body
         ctx.fillStyle = bodyCol;
         ctx.beginPath();
-        ctx.ellipse(0, 1, 11, 12, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 2 + bob, 10.5, 11.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(-3, -1 + bob, 4.8, 6.5, -0.35, 0, Math.PI * 2);
         ctx.fill();
 
-        // Crest (Mohawk)
-        ctx.fillStyle = '#fde047';
+        // Tier gear
+        if (tier === 1) {
+            // Armored chest plate + rivets
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.6)';
+            ctx.beginPath();
+            ctx.ellipse(0, 5 + bob, 7.5, 6.5, 0, 0, Math.PI);
+            ctx.fill();
+            ctx.fillStyle = '#e2e8f0';
+            [-4, 0, 4].forEach(ox => {
+                ctx.beginPath();
+                ctx.arc(ox, 6 + bob, 0.9, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        } else if (tier === 2) {
+            // Jetpack + exhaust flame
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(-4.5, 9 + bob, 9, 5);
+            const flick = 4 + Math.random() * 5;
+            ctx.fillStyle = '#fb923c';
+            ctx.beginPath();
+            ctx.moveTo(-3, 14 + bob);
+            ctx.lineTo(3, 14 + bob);
+            ctx.lineTo(0, 14 + bob + flick);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.moveTo(-1.4, 14 + bob);
+            ctx.lineTo(1.4, 14 + bob);
+            ctx.lineTo(0, 14 + bob + flick * 0.55);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        // Head
+        ctx.fillStyle = bodyCol;
         ctx.beginPath();
-        ctx.moveTo(-4, -10);
-        ctx.lineTo(0, -16);
-        ctx.lineTo(4, -10);
+        ctx.arc(0, -10 + bob, 7, 0, Math.PI * 2);
         ctx.fill();
 
-        // Cyber Visor
-        ctx.fillStyle = '#090d16';
-        ctx.fillRect(-7, -4, 14, 4);
-        ctx.fillStyle = tier === 2 ? '#fde047' : '#67e8f9';
-        ctx.fillRect(-5, -3, 4, 2);
-        ctx.fillRect(1, -3, 4, 2);
-
-        // Beak
-        ctx.fillStyle = '#fb923c';
+        // Comb
+        ctx.fillStyle = flash > 0 ? '#ffffff' : '#fde047';
         ctx.beginPath();
-        ctx.moveTo(-3, 2);
-        ctx.lineTo(3, 2);
-        ctx.lineTo(0, 6);
+        ctx.moveTo(-4, -16 + bob);
+        ctx.lineTo(-2, -21 + bob);
+        ctx.lineTo(0, -17 + bob);
+        ctx.lineTo(2, -22 + bob);
+        ctx.lineTo(4, -16 + bob);
         ctx.closePath();
         ctx.fill();
+
+        // Elite crown
+        if (elite) {
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath();
+            ctx.moveTo(-7, -22 + bob);
+            ctx.lineTo(-5, -29 + bob);
+            ctx.lineTo(-2, -23 + bob);
+            ctx.lineTo(1, -30 + bob);
+            ctx.lineTo(4, -23 + bob);
+            ctx.lineTo(7, -29 + bob);
+            ctx.lineTo(7, -21 + bob);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        // Tier helmets / horns
+        if (tier === 1) {
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(0, -11 + bob, 8, Math.PI * 1.15, Math.PI * 1.85);
+            ctx.stroke();
+            ctx.strokeStyle = '#a855f7';
+            ctx.beginPath();
+            ctx.moveTo(0, -18 + bob);
+            ctx.lineTo(0, -23 + bob);
+            ctx.stroke();
+            ctx.fillStyle = Math.sin(t * 0.3) > 0 ? '#f0abfc' : 'rgba(240, 171, 252, 0.3)';
+            ctx.beginPath();
+            ctx.arc(0, -24 + bob, 1.6, 0, Math.PI * 2);
+            ctx.fill();
+        } else if (tier === 2) {
+            ctx.fillStyle = dark;
+            ctx.beginPath();
+            ctx.moveTo(-6, -14 + bob);
+            ctx.lineTo(-11, -20 + bob);
+            ctx.lineTo(-4, -16 + bob);
+            ctx.closePath();
+            ctx.moveTo(6, -14 + bob);
+            ctx.lineTo(11, -20 + bob);
+            ctx.lineTo(4, -16 + bob);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        // Visor with pupils that track the player
+        const pAng = Math.atan2(player.y - y, player.x - x);
+        const pupilX = Math.cos(pAng) * 0.9;
+        const pupilY = Math.sin(pAng) * 0.5;
+        ctx.fillStyle = '#090d16';
+        ctx.fillRect(-6.5, -12 + bob, 13, 4.5);
+        ctx.fillStyle = eyeCol;
+        [-3.2, 3.2].forEach(ox => {
+            ctx.beginPath();
+            ctx.arc(ox, -9.8 + bob, 1.7, 0, Math.PI * 2);
+            ctx.fill();
+        });
+        ctx.fillStyle = '#090d16';
+        [-3.2, 3.2].forEach(ox => {
+            ctx.beginPath();
+            ctx.arc(ox + pupilX, -9.8 + bob + pupilY, 0.7, 0, Math.PI * 2);
+            ctx.fill();
+        });
+
+        // Beak (opens with the flap)
+        const open = 1 + Math.max(0, flap) * 1.2;
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(-3, -5 + bob);
+        ctx.lineTo(3, -5 + bob);
+        ctx.lineTo(0, -5 + bob + 3 * open);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ea580c';
+        ctx.beginPath();
+        ctx.moveTo(-2.2, -4.5 + bob);
+        ctx.lineTo(2.2, -4.5 + bob);
+        ctx.lineTo(0, -3 + bob + 1.5 * open);
+        ctx.closePath();
+        ctx.fill();
+
+        // Feet
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 1.2;
+        [-3, 3].forEach(ox => {
+            ctx.beginPath();
+            ctx.moveTo(ox, 13 + bob);
+            ctx.lineTo(ox, 16 + bob);
+            ctx.stroke();
+        });
+
+        // Damage cracks once below half health
+        if (hpRatio < 0.5 && flash === 0 && !elite) {
+            ctx.strokeStyle = 'rgba(2, 6, 23, 0.65)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(-4, 0 + bob);
+            ctx.lineTo(-1, 5 + bob);
+            ctx.lineTo(-5, 8 + bob);
+            ctx.stroke();
+        }
+
         ctx.restore();
     }
 
@@ -1531,7 +1883,7 @@
         });
 
         // Enemies
-        enemies.forEach(e => drawChicken(e.x, e.y, e.tier, e.flash, 1));
+        enemies.forEach(e => drawChicken(e.x, e.y, e.tier, e.flash, 1, { elite: e.elite, hpRatio: e.hp / e.maxHp }));
 
         // Boss
         if (boss) {
