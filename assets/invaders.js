@@ -141,6 +141,9 @@
         bossWarn() {
             this.tone(160, 260, 0.24, 'sawtooth', 'sirens', 0.85);
         },
+        warp() {
+            this.tone(140, 880, 0.55, 'sawtooth', 'sirens', 0.45);
+        },
     };
 
     // Game State
@@ -164,6 +167,14 @@
     let pointerTarget = null;
     let pointerDown = false;
 
+    // Weapon families (Path B): each has its own firing pattern and color.
+    const WEAPON_DEFS = {
+        blaster: { name: 'ION BLASTER', color: '#38bdf8' },
+        laser: { name: 'LASER CANNON', color: '#a78bfa' },
+        lightning: { name: 'LIGHTNING FRYER', color: '#fde047' },
+    };
+    let satelliteAngle = 0;
+
     // Player
     const player = {
         x: W / 2,
@@ -173,7 +184,11 @@
         w: 34,
         h: 32,
         weaponLevel: 1, // 1..5
-        plasma: false,
+        weapon: 'blaster', // 'blaster' | 'laser' | 'lightning'
+        plasma: false, // overdrive on top of the current weapon
+        satellites: 0, // 0..2 orbiting helpers
+        missiles: 0, // remaining homing missiles
+        missileCd: 0,
         shield: false,
         heat: 0, // 0..100
         overheated: false,
@@ -204,6 +219,115 @@
     });
     // Static background gradient, created once instead of every frame.
     let bgGrad = null;
+
+    // --- Path A visual layers ---
+    let nebulaCanvas = null;
+    let planets = [];
+    let comets = [];
+    let splats = [];
+    let warpPending = false;
+    let warpTimer = 0;
+    const WARP_LEN = 80;
+    const hullGrads = new Map();
+    let flameGrad = null;
+    let cockpitGrad = null;
+
+    function buildNebula() {
+        const cv = document.createElement('canvas');
+        cv.width = W;
+        cv.height = H;
+        const g = cv.getContext('2d');
+        const blobs = [
+            { x: W * 0.18, y: H * 0.22, r: 280, c: 'rgba(99, 102, 241, 0.11)' },
+            { x: W * 0.82, y: H * 0.12, r: 230, c: 'rgba(34, 211, 238, 0.075)' },
+            { x: W * 0.58, y: H * 0.68, r: 320, c: 'rgba(236, 72, 153, 0.055)' },
+            { x: W * 0.04, y: H * 0.86, r: 250, c: 'rgba(56, 189, 248, 0.06)' },
+        ];
+        for (const b of blobs) {
+            const rg = g.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+            rg.addColorStop(0, b.c);
+            rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            g.fillStyle = rg;
+            g.fillRect(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+        }
+        // Faint dust band across the sky
+        const band = g.createLinearGradient(0, H * 0.1, W, H * 0.9);
+        band.addColorStop(0, 'rgba(148, 163, 184, 0)');
+        band.addColorStop(0.5, 'rgba(148, 163, 184, 0.045)');
+        band.addColorStop(1, 'rgba(148, 163, 184, 0)');
+        g.fillStyle = band;
+        g.fillRect(0, 0, W, H);
+        return cv;
+    }
+
+    function spawnPlanet(initial) {
+        const r = 26 + Math.random() * 54;
+        planets.push({
+            x: Math.random() * W,
+            y: initial ? Math.random() * H : -r - 20,
+            r,
+            sp: 0.05 + Math.random() * 0.12,
+            hue: Math.floor(Math.random() * 360),
+            ring: Math.random() < 0.4,
+            rot: (Math.random() - 0.5) * 0.5,
+        });
+    }
+
+    function drawPlanet(p) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.globalAlpha = 0.5;
+        const g = ctx.createRadialGradient(-p.r * 0.35, -p.r * 0.35, p.r * 0.1, 0, 0, p.r);
+        g.addColorStop(0, `hsla(${p.hue}, 70%, 72%, 0.9)`);
+        g.addColorStop(0.55, `hsla(${p.hue}, 65%, 45%, 0.75)`);
+        g.addColorStop(1, `hsla(${p.hue}, 60%, 16%, 0.85)`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        // Night-side shading
+        const shade = ctx.createLinearGradient(p.r * 0.2, 0, p.r, 0);
+        shade.addColorStop(0, 'rgba(2, 6, 23, 0)');
+        shade.addColorStop(1, 'rgba(2, 6, 23, 0.55)');
+        ctx.fillStyle = shade;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        if (p.ring) {
+            ctx.strokeStyle = `hsla(${(p.hue + 40) % 360}, 80%, 70%, 0.5)`;
+            ctx.lineWidth = Math.max(1.5, p.r * 0.08);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, p.r * 1.7, p.r * 0.5, -0.35, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    function drawComet(c) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, c.life * 1.6) * 0.8;
+        const tailX = c.x - c.vx * 10;
+        const tailY = c.y - c.vy * 10;
+        const g = ctx.createLinearGradient(c.x, c.y, tailX, tailY);
+        g.addColorStop(0, 'rgba(224, 242, 254, 0.95)');
+        g.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.strokeStyle = g;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(c.x, c.y);
+        ctx.stroke();
+        ctx.fillStyle = '#e0f2fe';
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    nebulaCanvas = buildNebula();
+    spawnPlanet(true);
 
     function getTurboMult() {
         const m = window.__pacbrowseGetAudioMixer ? window.__pacbrowseGetAudioMixer() : null;
@@ -325,6 +449,42 @@
         popups.push({ x, y, text, color, life: 1 });
     }
 
+    function spawnFeathers(x, y, color, count = 9) {
+        for (let i = 0; i < count; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const sp = 1 + Math.random() * 2.4;
+            particles.push({
+                x, y,
+                vx: Math.cos(ang) * sp,
+                vy: Math.sin(ang) * sp - 0.5,
+                life: 1,
+                decay: 0.011 + Math.random() * 0.013,
+                r: 2.2 + Math.random() * 2.6,
+                color,
+                kind: 'feather',
+                rot: Math.random() * Math.PI * 2,
+                vr: (Math.random() - 0.5) * 0.24,
+                sway: Math.random() * Math.PI * 2,
+            });
+        }
+    }
+
+    function addSplat(x) {
+        splats.push({
+            x: Math.max(12, Math.min(W - 12, x)),
+            y: H - 4,
+            r: 7 + Math.random() * 9,
+            life: 1,
+            rot: (Math.random() - 0.5) * 0.4,
+            drips: Array.from({ length: 3 }, () => ({
+                dx: (Math.random() - 0.5) * 18,
+                dy: -2 - Math.random() * 5,
+                r: 1.4 + Math.random() * 2.2,
+            })),
+        });
+        if (splats.length > 14) splats.shift();
+    }
+
     function spawnWave(wNum) {
         enemies = [];
         boss = null;
@@ -346,6 +506,7 @@
                 flash: 0,
                 fireTimer: 55,
                 phase: 0,
+                enterT: 110,
             };
             waveBannerText = `⚠ BOSS WAVE ${wNum}: CYBER-HEN DREADNOUGHT!`;
             waveBannerTimer = 140;
@@ -440,12 +601,19 @@
         pickups = [];
         particles = [];
         popups = [];
+        splats = [];
+        warpPending = false;
+        warpTimer = 0;
         player.x = W / 2;
         player.y = H - 56;
         player.vx = 0;
         player.vy = 0;
         player.weaponLevel = 1;
+        player.weapon = 'blaster';
         player.plasma = false;
+        player.satellites = 0;
+        player.missiles = 0;
+        player.missileCd = 0;
         player.shield = false;
         player.heat = 0;
         player.overheated = false;
@@ -500,13 +668,40 @@
         const lvl = player.weaponLevel;
         const speed = player.plasma ? -11.5 : -9.5;
         const dmg = player.plasma ? 2 : 1;
-        const col = player.plasma ? '#f472b6' : '#38bdf8';
+        const def = WEAPON_DEFS[player.weapon] || WEAPON_DEFS.blaster;
+        const col = player.plasma ? '#f472b6' : def.color;
 
-        const addBolt = (ox, oy, vx, vy) => {
-            bullets.push({ x: player.x + ox, y: player.y + oy, vx, vy, dmg, col, plasma: player.plasma });
+        const addBolt = (ox, oy, vx, vy, opts = {}) => {
+            bullets.push({
+                x: player.x + ox,
+                y: player.y + oy,
+                vx, vy, dmg, col,
+                plasma: player.plasma,
+                kind: player.weapon,
+                ...opts,
+            });
         };
 
-        if (lvl === 1) {
+        if (player.weapon === 'laser') {
+            // Focused piercing beams: narrow but hits through multiple targets.
+            if (lvl <= 3) {
+                addBolt(0, -16, 0, speed * 1.25, { pierce: true });
+            } else if (lvl === 4) {
+                addBolt(-7, -14, 0, speed * 1.25, { pierce: true });
+                addBolt(7, -14, 0, speed * 1.25, { pierce: true });
+            } else {
+                addBolt(0, -18, 0, speed * 1.3, { pierce: true, dmg: dmg + 1 });
+                addBolt(-9, -12, 0, speed * 1.25, { pierce: true });
+                addBolt(9, -12, 0, speed * 1.25, { pierce: true });
+            }
+        } else if (player.weapon === 'lightning') {
+            // Jagged bolts fanning out; count grows with level.
+            const n = Math.min(5, lvl);
+            for (let i = 0; i < n; i++) {
+                const spread = (i - (n - 1) / 2) * 1.2;
+                addBolt(spread * 6, -12, spread, speed * 0.95, { zig: i * 2.1 });
+            }
+        } else if (lvl === 1) {
             addBolt(0, -16, 0, speed);
         } else if (lvl === 2) {
             addBolt(-9, -12, 0, speed);
@@ -566,7 +761,13 @@
     function maybeDropPickup(x, y, tier) {
         const r = Math.random();
         if (r < (tier === 2 ? 0.24 : 0.12)) {
-            const types = ['weapon', 'weapon', 'plasma', 'shield', 'drumstick', 'star'];
+            const types = [
+                'weapon', 'weapon',
+                'laser', 'lightning',
+                'plasma', 'shield',
+                'star', 'drumstick',
+                'satellite', 'missile',
+            ];
             const type = types[Math.floor(Math.random() * types.length)];
             pickups.push({ x, y, vy: 1.85, type, bob: Math.random() * 6 });
         } else if (r < 0.34) {
@@ -591,14 +792,38 @@
         if (screenShake > 0) screenShake *= 0.86;
         if (waveBannerTimer > 0) waveBannerTimer--;
 
-        // Starfield
+        // Starfield (warps into hyperspace streaks between waves)
+        const starBoost = warpPending ? 6 : 1;
         stars.forEach(s => {
-            s.y += s.sp * turbo;
+            s.y += s.sp * turbo * starBoost;
             if (s.y > H) {
                 s.y = -4;
                 s.x = Math.random() * W;
             }
         });
+
+        // Parallax planets & comets
+        planets.forEach(p => { p.y += p.sp * turbo; });
+        for (let i = planets.length - 1; i >= 0; i--) {
+            if (planets[i].y - planets[i].r > H + 40) planets.splice(i, 1);
+        }
+        if (planets.length < 2 && Math.random() < 0.002) spawnPlanet(false);
+        if (comets.length < 2 && Math.random() < 0.005) {
+            comets.push({
+                x: Math.random() * W * 0.8,
+                y: -10 + Math.random() * H * 0.3,
+                vx: 3.2 + Math.random() * 2.4,
+                vy: 1.8 + Math.random() * 1.2,
+                life: 1,
+            });
+        }
+        for (let i = comets.length - 1; i >= 0; i--) {
+            const c = comets[i];
+            c.x += c.vx;
+            c.y += c.vy;
+            c.life -= 0.012;
+            if (c.life <= 0) comets.splice(i, 1);
+        }
 
         if (state === 'paused' || state === 'gameover') return;
 
@@ -661,12 +886,70 @@
             if (player.heat <= 15) player.overheated = false;
         }
 
+        // Satellite helpers: orbit and fire alongside the main weapon
+        satelliteAngle += 0.05 * turbo;
+        if (state === 'playing' && player.satellites > 0 && tickCount % 24 === 0 && (enemies.length > 0 || boss)) {
+            for (let s = 0; s < player.satellites; s++) {
+                const ang = satelliteAngle + s * Math.PI;
+                bullets.push({
+                    x: player.x + Math.cos(ang) * 34,
+                    y: player.y + Math.sin(ang) * 16,
+                    vx: 0,
+                    vy: -8.5,
+                    dmg: 1,
+                    col: '#fbbf24',
+                    plasma: false,
+                    kind: 'satellite',
+                });
+            }
+        }
+
+        // Homing missiles
+        if (state === 'playing' && player.missiles > 0) {
+            player.missileCd -= turbo;
+            if (player.missileCd <= 0 && (enemies.length > 0 || boss)) {
+                player.missiles--;
+                player.missileCd = 40;
+                bullets.push({
+                    x: player.x,
+                    y: player.y - 10,
+                    vx: (Math.random() - 0.5) * 2,
+                    vy: -6,
+                    dmg: 3,
+                    col: '#fb923c',
+                    plasma: false,
+                    kind: 'missile',
+                    homing: true,
+                });
+            }
+        }
+
         // Bullets
         for (let i = bullets.length - 1; i >= 0; i--) {
             const b = bullets[i];
+            if (b.homing) {
+                // Steer toward the nearest enemy (or the boss).
+                let target = boss;
+                let best = target ? Math.hypot(target.x - b.x, target.y - b.y) : Infinity;
+                for (const e of enemies) {
+                    const d = Math.hypot(e.x - b.x, e.y - b.y);
+                    if (d < best) { best = d; target = e; }
+                }
+                if (target) {
+                    const ang = Math.atan2(target.y - b.y, target.x - b.x);
+                    b.vx += Math.cos(ang) * 0.4 * turbo;
+                    b.vy += Math.sin(ang) * 0.4 * turbo;
+                    const sp = Math.hypot(b.vx, b.vy);
+                    const maxSp = 9.5;
+                    if (sp > maxSp) {
+                        b.vx = b.vx / sp * maxSp;
+                        b.vy = b.vy / sp * maxSp;
+                    }
+                }
+            }
             b.x += b.vx * turbo;
             b.y += b.vy * turbo;
-            if (b.y < -20 || b.x < -20 || b.x > W + 20) {
+            if (b.y < -20 || b.x < -20 || b.x > W + 20 || b.y > H + 20) {
                 bullets.splice(i, 1);
             }
         }
@@ -734,7 +1017,7 @@
                 if (Math.abs(b.x - e.x) < 18 && Math.abs(b.y - e.y) < 16) {
                     e.hp -= b.dmg;
                     e.flash = 6;
-                    if (!b.plasma) bullets.splice(j, 1);
+                    if (!b.plasma && !b.pierce) bullets.splice(j, 1);
                     else b.dmg = Math.max(1, b.dmg - 1);
                     if (e.hp <= 0) {
                         const pts = (e.tier === 2 ? 250 : e.tier === 1 ? 150 : 100) + (wave - 1) * 10;
@@ -745,7 +1028,8 @@
                             maybeDropPickup(e.x, e.y, e.tier);
                         }
                         const col = e.tier === 2 ? '#fb7185' : e.tier === 1 ? '#c084fc' : '#22d3ee';
-                        spawnParticles(e.x, e.y, col, 14, 3.6);
+                        spawnFeathers(e.x, e.y, col, e.tier === 2 ? 12 : 8);
+                        spawnParticles(e.x, e.y, '#ffffff', 4, 2.4);
                         enemies.splice(i, 1);
                         break;
                     } else {
@@ -764,7 +1048,12 @@
         }
 
         // Boss Logic
-        if (boss) {
+        if (boss && boss.enterT > 0) {
+            // Dramatic entrance: ease into position, invulnerable, no fire.
+            boss.enterT--;
+            boss.y += (boss.targetY - boss.y) * 0.045;
+            if (boss.enterT === 0) boss.y = boss.targetY;
+        } else if (boss) {
             if (boss.flash > 0) boss.flash--;
             if (boss.y < boss.targetY) {
                 boss.y += 1.8 * turbo;
@@ -800,7 +1089,8 @@
                 if (Math.abs(b.x - boss.x) < boss.w * 0.5 && Math.abs(b.y - boss.y) < boss.h * 0.5) {
                     boss.hp -= b.dmg;
                     boss.flash = 5;
-                    bullets.splice(j, 1);
+                    if (!b.pierce) bullets.splice(j, 1);
+                    else b.dmg = Math.max(1, b.dmg - 1);
                     spawnParticles(b.x, b.y, '#fde047', 4, 2.2);
                     if (boss.hp <= 0) {
                         const pts = 2500 + wave * 250;
@@ -814,6 +1104,7 @@
                         screenShake = 18;
                         spawnParticles(boss.x, boss.y, '#fb7185', 45, 5.5);
                         spawnParticles(boss.x, boss.y, '#ffd700', 30, 4.2);
+                        spawnFeathers(boss.x, boss.y, '#fb7185', 24);
                         boss = null;
                         break;
                     }
@@ -827,6 +1118,7 @@
             eb.x += eb.vx * turbo;
             eb.y += eb.vy * turbo;
             if (eb.y > H + 20 || eb.x < -20 || eb.x > W + 20) {
+                if (eb.egg && eb.y > H + 20) addSplat(eb.x);
                 enemyBullets.splice(i, 1);
                 continue;
             }
@@ -852,6 +1144,22 @@
                         player.weaponLevel = Math.min(5, player.weaponLevel + 1);
                         addScore(150);
                         addPopup(p.x, p.y, `WEAPON LVL ${player.weaponLevel}!`, '#38bdf8');
+                    } else if (p.type === 'laser') {
+                        player.weapon = 'laser';
+                        addScore(200);
+                        addPopup(p.x, p.y, 'LASER CANNON!', '#a78bfa');
+                    } else if (p.type === 'lightning') {
+                        player.weapon = 'lightning';
+                        addScore(200);
+                        addPopup(p.x, p.y, 'LIGHTNING FRYER!', '#fde047');
+                    } else if (p.type === 'satellite') {
+                        player.satellites = Math.min(2, player.satellites + 1);
+                        addScore(200);
+                        addPopup(p.x, p.y, `SATELLITE x${player.satellites}!`, '#fbbf24');
+                    } else if (p.type === 'missile') {
+                        player.missiles = Math.min(6, player.missiles + 3);
+                        addScore(150);
+                        addPopup(p.x, p.y, 'MISSILES +3!', '#fb923c');
                     } else if (p.type === 'plasma') {
                         player.plasma = true;
                         addScore(200);
@@ -876,8 +1184,18 @@
         // Particles & Popups
         for (let i = particles.length - 1; i >= 0; i--) {
             const pt = particles[i];
-            pt.x += pt.vx;
-            pt.y += pt.vy;
+            if (pt.kind === 'feather') {
+                // Feathers flutter: drag, light gravity and a gentle sway.
+                pt.vx *= 0.985;
+                pt.vy = pt.vy * 0.985 + 0.012;
+                pt.sway += 0.08;
+                pt.x += pt.vx + Math.sin(pt.sway) * 0.35;
+                pt.y += pt.vy;
+                pt.rot += pt.vr;
+            } else {
+                pt.x += pt.vx;
+                pt.y += pt.vy;
+            }
             pt.life -= pt.decay;
             if (pt.life <= 0) particles.splice(i, 1);
         }
@@ -888,17 +1206,31 @@
             if (pp.life <= 0) popups.splice(i, 1);
         }
 
-        // Next Wave
-        if (enemies.length === 0 && !boss) {
-            wave++;
+        // Egg splats fade on the "glass"
+        for (let i = splats.length - 1; i >= 0; i--) {
+            splats[i].life -= 0.004;
+            if (splats[i].life <= 0) splats.splice(i, 1);
+        }
+
+        // Next Wave (with warp transition)
+        if (enemies.length === 0 && !boss && !warpPending) {
+            warpPending = true;
+            warpTimer = WARP_LEN;
             if (state === 'playing') {
                 sfx.waveClear();
+                sfx.warp();
                 addScore(300);
-            } else if (wave > 6) {
-                wave = 1;
             }
-            spawnWave(wave);
-            updateHUD();
+        }
+        if (warpPending) {
+            warpTimer--;
+            if (warpTimer <= 0) {
+                warpPending = false;
+                wave++;
+                if (state !== 'playing' && wave > 6) wave = 1;
+                spawnWave(wave);
+                updateHUD();
+            }
         }
     }
 
@@ -953,24 +1285,42 @@
     function drawPlayer() {
         if (player.invuln > 0 && Math.floor(tickCount / 4) % 2 === 0) return;
         const col = getPlayerColor();
+
+        // Engine glow behind the ship (cached sprite, no shadowBlur)
+        drawGlow(player.x, player.y + 18, col, 9, 16);
+
         ctx.save();
         ctx.translate(player.x, player.y);
         ctx.rotate(player.tilt);
 
-        // Thruster flame
-        const flameH = 9 + Math.random() * 7;
-        ctx.fillStyle = '#fb923c';
-        ctx.beginPath();
-        ctx.moveTo(-6, 13);
-        ctx.lineTo(6, 13);
-        ctx.lineTo(0, 13 + flameH);
-        ctx.closePath();
-        ctx.fill();
+        // Twin thruster flames
+        const flameH = 10 + Math.random() * 8;
+        if (!flameGrad) {
+            flameGrad = ctx.createLinearGradient(0, 13, 0, 32);
+            flameGrad.addColorStop(0, '#fef08a');
+            flameGrad.addColorStop(0.5, '#fb923c');
+            flameGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        }
+        ctx.fillStyle = flameGrad;
+        [-5, 5].forEach(ox => {
+            ctx.beginPath();
+            ctx.moveTo(ox - 3, 13);
+            ctx.lineTo(ox + 3, 13);
+            ctx.lineTo(ox, 13 + flameH * (0.8 + Math.random() * 0.35));
+            ctx.closePath();
+            ctx.fill();
+        });
 
-        // Ship hull
-        ctx.shadowColor = col;
-        ctx.shadowBlur = 12;
-        ctx.fillStyle = col;
+        // Hull with cached per-color gradient
+        let hull = hullGrads.get(col);
+        if (!hull) {
+            hull = ctx.createLinearGradient(0, -18, 0, 14);
+            hull.addColorStop(0, '#e0f2fe');
+            hull.addColorStop(0.4, col);
+            hull.addColorStop(1, '#0b1624');
+            hullGrads.set(col, hull);
+        }
+        ctx.fillStyle = hull;
         ctx.beginPath();
         ctx.moveTo(0, -18);
         ctx.lineTo(16, 12);
@@ -981,20 +1331,49 @@
         ctx.closePath();
         ctx.fill();
 
-        // Cockpit
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = '#e0f2fe';
+        // Wing edge highlights
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.75)';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.ellipse(0, -2, 4, 7, 0, 0, Math.PI * 2);
+        ctx.moveTo(-16, 12);
+        ctx.lineTo(-6, 9);
+        ctx.moveTo(16, 12);
+        ctx.lineTo(6, 9);
+        ctx.stroke();
+
+        // Cockpit
+        if (!cockpitGrad) {
+            cockpitGrad = ctx.createRadialGradient(-1, -5, 1, 0, -2, 8);
+            cockpitGrad.addColorStop(0, '#ffffff');
+            cockpitGrad.addColorStop(0.4, '#bae6fd');
+            cockpitGrad.addColorStop(1, 'rgba(14, 116, 144, 0.85)');
+        }
+        ctx.fillStyle = cockpitGrad;
+        ctx.beginPath();
+        ctx.ellipse(0, -2, 4, 7.5, 0, 0, Math.PI * 2);
         ctx.fill();
+
+        // Engine nacelle lights
+        const blink = Math.sin(tickCount * 0.5) > 0.2;
+        ctx.fillStyle = blink ? '#fef08a' : 'rgba(254, 240, 138, 0.25)';
+        ctx.fillRect(-15, 13, 3, 2);
+        ctx.fillRect(12, 13, 3, 2);
 
         // Energy Shield
         if (player.shield) {
-            ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+            const sh = 0.6 + 0.4 * Math.sin(tickCount * 0.2);
+            ctx.strokeStyle = `rgba(34, 211, 238, ${sh})`;
             ctx.lineWidth = 2.2;
             ctx.beginPath();
-            ctx.arc(0, 0, 24, 0, Math.PI * 2);
+            ctx.arc(0, 0, 24 + Math.sin(tickCount * 0.3) * 1.5, 0, Math.PI * 2);
             ctx.stroke();
+            ctx.strokeStyle = 'rgba(224, 242, 254, 0.5)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 6]);
+            ctx.beginPath();
+            ctx.arc(0, 0, 20, tickCount * 0.08, tickCount * 0.08 + Math.PI * 1.5);
+            ctx.stroke();
+            ctx.setLineDash([]);
         }
         ctx.restore();
     }
@@ -1045,6 +1424,10 @@
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, W, H);
 
+        // Nebula & distant planets (parallax layer)
+        if (nebulaCanvas) ctx.drawImage(nebulaCanvas, 0, 0, W, H);
+        planets.forEach(drawPlanet);
+
         // Subtle perspective grid lines (single batched path)
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
         ctx.lineWidth = 1;
@@ -1061,13 +1444,42 @@
             ctx.fillRect(s.x, s.y, s.s, s.s);
         });
 
+        // Comets
+        comets.forEach(drawComet);
+
+        // Warp transition between waves: radial speed lines + final flash
+        if (warpPending) {
+            const p = 1 - warpTimer / WARP_LEN;
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, p * 1.6) * 0.85;
+            ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+            ctx.lineWidth = 1.4;
+            for (let i = 0; i < 28; i++) {
+                const ang = (i / 28) * Math.PI * 2 + tickCount * 0.015;
+                const r0 = 30 + p * 140;
+                const r1 = r0 + 50 + p * 300;
+                ctx.beginPath();
+                ctx.moveTo(W / 2 + Math.cos(ang) * r0, H / 2 + Math.sin(ang) * r0 * 0.72);
+                ctx.lineTo(W / 2 + Math.cos(ang) * r1, H / 2 + Math.sin(ang) * r1 * 0.72);
+                ctx.stroke();
+            }
+            ctx.globalAlpha = Math.max(0, (p - 0.8) / 0.2);
+            ctx.fillStyle = '#e0f2fe';
+            ctx.fillRect(0, 0, W, H);
+            ctx.restore();
+        }
+
         // Pickups (no per-pickup save/restore: style set once, position offset inline)
         if (pickups.length) {
             ctx.font = '18px sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             pickups.forEach(p => {
-                const icon = p.type === 'weapon' ? '⚡'
+                const icon = p.type === 'weapon' ? '💠'
+                    : p.type === 'laser' ? '🔫'
+                    : p.type === 'lightning' ? '🌩️'
+                    : p.type === 'satellite' ? '🛰️'
+                    : p.type === 'missile' ? '🚀'
                     : p.type === 'plasma' ? '🔥'
                     : p.type === 'shield' ? '🛡️'
                     : p.type === 'star' ? '⭐'
@@ -1079,9 +1491,35 @@
 
         // Player Bullets (cached glow sprite instead of per-bullet shadowBlur)
         bullets.forEach(b => {
-            drawGlow(b.x, b.y - 1, b.col, b.plasma ? 4 : 3, 8);
-            ctx.fillStyle = b.col;
-            ctx.fillRect(b.x - (b.plasma ? 3 : 2), b.y - 8, b.plasma ? 6 : 4, 14);
+            if (b.kind === 'laser') {
+                drawGlow(b.x, b.y, b.col, 3, 10);
+                ctx.fillStyle = b.col;
+                ctx.fillRect(b.x - 1.5, b.y - 11, 3, 22);
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(b.x - 0.5, b.y - 9, 1, 18);
+            } else if (b.kind === 'lightning') {
+                ctx.strokeStyle = b.col;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(b.x, b.y + 8);
+                ctx.lineTo(b.x + Math.sin(tickCount * 0.8 + b.zig) * 4, b.y);
+                ctx.lineTo(b.x + Math.sin(tickCount * 0.8 + b.zig + 2) * 4, b.y - 8);
+                ctx.stroke();
+            } else if (b.kind === 'missile') {
+                drawGlow(b.x, b.y + 6, '#fb923c', 3, 8);
+                ctx.fillStyle = b.col;
+                ctx.beginPath();
+                ctx.moveTo(b.x, b.y - 7);
+                ctx.lineTo(b.x + 3, b.y + 3);
+                ctx.lineTo(b.x, b.y + 1);
+                ctx.lineTo(b.x - 3, b.y + 3);
+                ctx.closePath();
+                ctx.fill();
+            } else {
+                drawGlow(b.x, b.y - 1, b.col, b.plasma ? 4 : 3, 8);
+                ctx.fillStyle = b.col;
+                ctx.fillRect(b.x - (b.plasma ? 3 : 2), b.y - 8, b.plasma ? 6 : 4, 14);
+            }
         });
 
         // Enemy Bullets (Eggs / Plasma)
@@ -1097,7 +1535,21 @@
 
         // Boss
         if (boss) {
-            drawChicken(boss.x, boss.y, 2, boss.flash, 2.8);
+            const entering = boss.enterT > 0;
+            const pulse = entering ? 1 + Math.sin(tickCount * 0.3) * 0.06 : 1;
+            ctx.save();
+            if (entering) ctx.globalAlpha = 0.7 + 0.3 * Math.sin(tickCount * 0.45);
+            drawChicken(boss.x, boss.y, 2, boss.flash, 2.8 * pulse);
+            ctx.restore();
+            if (entering) {
+                ctx.save();
+                ctx.globalAlpha = 0.5 + 0.5 * Math.sin(tickCount * 0.3);
+                ctx.fillStyle = '#ef4444';
+                ctx.font = '900 18px Cascadia Mono, Consolas, monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('⚠ WARNING ⚠', W / 2, H / 2);
+                ctx.restore();
+            }
             const barW = 280;
             const bx = (W - barW) / 2;
             ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
@@ -1113,15 +1565,72 @@
         // Player
         drawPlayer();
 
-        // Particles
+        // Orbiting satellite helpers
+        if (player.satellites > 0) {
+            for (let s = 0; s < player.satellites; s++) {
+                const ang = satelliteAngle + s * Math.PI;
+                const sx = player.x + Math.cos(ang) * 34;
+                const sy = player.y + Math.sin(ang) * 16;
+                drawGlow(sx, sy, '#fbbf24', 4, 8);
+                ctx.fillStyle = '#fbbf24';
+                ctx.beginPath();
+                ctx.arc(sx, sy, 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#0f172a';
+                ctx.beginPath();
+                ctx.arc(sx, sy, 1.6, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Particles (sparks + fluttering feathers)
         particles.forEach(pt => {
             ctx.globalAlpha = Math.max(0, pt.life);
-            ctx.fillStyle = pt.color;
-            ctx.beginPath();
-            ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
-            ctx.fill();
+            if (pt.kind === 'feather') {
+                ctx.save();
+                ctx.translate(pt.x, pt.y);
+                ctx.rotate(pt.rot);
+                ctx.fillStyle = pt.color;
+                ctx.beginPath();
+                ctx.ellipse(0, 0, pt.r * 0.5, pt.r, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(2, 6, 23, 0.45)';
+                ctx.lineWidth = 0.8;
+                ctx.beginPath();
+                ctx.moveTo(0, -pt.r);
+                ctx.lineTo(0, pt.r);
+                ctx.stroke();
+                ctx.restore();
+            } else {
+                ctx.fillStyle = pt.color;
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
         });
         ctx.globalAlpha = 1;
+
+        // Egg splats on the "glass"
+        splats.forEach(s => {
+            ctx.save();
+            ctx.translate(s.x, s.y);
+            ctx.rotate(s.rot);
+            ctx.globalAlpha = Math.min(1, s.life * 1.4) * 0.75;
+            ctx.fillStyle = '#facc15';
+            ctx.beginPath();
+            ctx.ellipse(0, 0, s.r, s.r * 0.3, 0, 0, Math.PI * 2);
+            ctx.fill();
+            s.drips.forEach(d => {
+                ctx.beginPath();
+                ctx.arc(d.dx, d.dy, d.r, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.fillStyle = 'rgba(254, 240, 138, 0.85)';
+            ctx.beginPath();
+            ctx.ellipse(-s.r * 0.2, -1, s.r * 0.4, s.r * 0.12, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
 
         // Popups
         popups.forEach(pp => {
@@ -1143,6 +1652,55 @@
             ctx.fillStyle = player.overheated ? '#fca5a5' : '#94a3b8';
             ctx.textAlign = 'left';
             ctx.fillText(player.overheated ? 'OVERHEAT!' : `HEAT • LVL ${player.weaponLevel}`, 16, H - 29);
+
+            // Weapon icon + power pips + support pips
+            const wx = 152;
+            const wy = H - 19;
+            const wdef = WEAPON_DEFS[player.weapon] || WEAPON_DEFS.blaster;
+            const wcol = player.plasma ? '#f472b6' : wdef.color;
+            ctx.fillStyle = wcol;
+            if (player.weapon === 'laser') {
+                ctx.beginPath();
+                ctx.moveTo(wx, wy - 8);
+                ctx.lineTo(wx + 5, wy);
+                ctx.lineTo(wx, wy + 6);
+                ctx.lineTo(wx - 5, wy);
+                ctx.closePath();
+                ctx.fill();
+            } else if (player.weapon === 'lightning') {
+                ctx.beginPath();
+                ctx.moveTo(wx + 2, wy - 8);
+                ctx.lineTo(wx - 4, wy);
+                ctx.lineTo(wx + 1, wy);
+                ctx.lineTo(wx - 2, wy + 6);
+                ctx.lineTo(wx + 5, wy - 2);
+                ctx.lineTo(wx, wy - 2);
+                ctx.closePath();
+                ctx.fill();
+            } else {
+                ctx.beginPath();
+                ctx.moveTo(wx, wy - 8);
+                ctx.lineTo(wx + 6, wy + 5);
+                ctx.lineTo(wx, wy + 2);
+                ctx.lineTo(wx - 6, wy + 5);
+                ctx.closePath();
+                ctx.fill();
+            }
+            for (let i = 0; i < 5; i++) {
+                ctx.fillStyle = i < player.weaponLevel ? wcol : 'rgba(148, 163, 184, 0.28)';
+                ctx.fillRect(wx + 10 + i * 7, wy - 1, 5, 3);
+            }
+            // Satellite / missile indicators
+            for (let i = 0; i < player.satellites; i++) {
+                ctx.fillStyle = '#fbbf24';
+                ctx.beginPath();
+                ctx.arc(wx + 12 + i * 9, wy + 7, 2.6, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            if (player.missiles > 0) {
+                ctx.fillStyle = '#fb923c';
+                ctx.fillRect(wx + 12 + player.satellites * 9, wy + 5, 8, 4);
+            }
         }
 
         // Wave Banner
