@@ -119,15 +119,15 @@
             osc.stop(now + dur + 0.01);
         },
         shoot(lvl) {
-            if (playSample('shoot', { rate: 1 + Math.min(0.15, (lvl - 1) * 0.03), vol: 0.8 })) return;
+            if (playSample('shoot', { rate: 1 + Math.min(0.15, (lvl - 1) * 0.03), vol: 0.45, maxDur: 0.18, maxVoices: 2 })) return;
             this.tone(720 + lvl * 45, 220, 0.08, 'sawtooth', 'sfx', 0.45);
         },
         cluck() {
-            if (playSample('invaderkilled', { vol: 0.8 })) return;
+            if (playSample('invaderkilled', { vol: 0.5, maxVoices: 3 })) return;
             this.tone(420 + Math.random() * 160, 180, 0.11, 'triangle', 'sfx', 0.7);
         },
         hit() {
-            if (playSample('shoot', { rate: 1.25, vol: 0.4 })) return;
+            if (playSample('shoot', { rate: 1.25, vol: 0.22, maxDur: 0.1, maxVoices: 2 })) return;
             this.tone(240, 110, 0.06, 'square', 'sfx', 0.5);
         },
         powerup() {
@@ -136,7 +136,7 @@
             setTimeout(() => this.tone(780, 1320, 0.14, 'triangle', 'jingles', 0.7), 65);
         },
         playerHit() {
-            if (playSample('explosion', { vol: 0.9 })) return;
+            if (playSample('explosion', { vol: 0.9, maxVoices: 2 })) return;
             this.tone(180, 42, 0.34, 'sawtooth', 'sfx', 1.0);
         },
         waveClear() {
@@ -153,7 +153,7 @@
             this.tone(140, 880, 0.55, 'sawtooth', 'sirens', 0.45);
         },
         secondary() {
-            if (playSample('shoot', { rate: 0.55, vol: 1 })) return;
+            if (playSample('shoot', { rate: 0.55, vol: 0.6, maxVoices: 1 })) return;
             this.tone(300, 70, 0.22, 'sawtooth', 'sfx', 0.8);
         },
     };
@@ -189,6 +189,9 @@
         SAMPLE_NAMES.forEach(loadSample);
     }
 
+    // One active-source list per sample so rapid fire cannot pile up.
+    const sampleVoices = Object.create(null);
+
     // Returns false when the sample is not ready, so callers can fall back to
     // the synth tone instead of going silent.
     function playSample(name, opts = {}) {
@@ -207,7 +210,8 @@
             const level = sfx.getGain(opts.channel || 'sfx') * (opts.vol == null ? 1 : opts.vol);
             const gain = c.createGain();
             const now = c.currentTime;
-            const dur = buf.duration / rate;
+            // Optional tail trim keeps long samples from overlapping.
+            const dur = Math.min(buf.duration / rate, opts.maxDur || Infinity);
             // Tiny attack/release envelope: removes edge clicks without
             // changing the character of the sample.
             gain.gain.setValueAtTime(0.0001, now);
@@ -216,7 +220,23 @@
             gain.gain.linearRampToValueAtTime(0.0001, now + dur);
             src.connect(gain);
             gain.connect(c.destination);
+
+            const voices = sampleVoices[name] || (sampleVoices[name] = []);
+            const maxVoices = opts.maxVoices || 3;
+            while (voices.length >= maxVoices) {
+                const old = voices.shift();
+                try { old.stop(); } catch (_) {}
+            }
+            voices.push(src);
+            src.onended = () => {
+                const idx = voices.indexOf(src);
+                if (idx >= 0) voices.splice(idx, 1);
+            };
+
             src.start();
+            if (opts.maxDur) {
+                try { src.stop(now + dur); } catch (_) {}
+            }
         } catch (_) {
             return false;
         }
@@ -1220,7 +1240,7 @@
             if (++marchTick >= interval) {
                 marchTick = 0;
                 marchStep = (marchStep + 1) % 4;
-                playSample('fastinvader' + (marchStep + 1), { channel: 'sirens', vol: 0.4 });
+                playSample('fastinvader' + (marchStep + 1), { channel: 'sirens', vol: 0.32, maxVoices: 1 });
             }
         } else {
             marchTick = 0;
