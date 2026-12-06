@@ -23,11 +23,13 @@ function cleanUsername(raw) {
 
 function cleanGame(raw) {
   const g = String(raw || "pacman").trim().toLowerCase();
-  return g === "invaders" ? "invaders" : "pacman";
+  return g === "invaders" || g === "chess" ? g : "pacman";
 }
 
 function kvKeyForGame(game) {
-  return game === "invaders" ? "leaderboard_invaders_v1" : "leaderboard_v1";
+  if (game === "invaders") return "leaderboard_invaders_v1";
+  if (game === "chess") return "leaderboard_chess_v1";
+  return "leaderboard_v1";
 }
 
 export default {
@@ -38,7 +40,7 @@ export default {
 
     const url = new URL(request.url);
 
-    // GET /leaderboard?game=pacman|invaders -> top 20 worldwide scores
+    // GET /leaderboard?game=pacman|invaders|chess -> top 20 worldwide scores
     if (request.method === "GET" && url.pathname === "/leaderboard") {
       const game = cleanGame(url.searchParams.get("game"));
       const raw = await env.PACBROWSE_KV.get(kvKeyForGame(game));

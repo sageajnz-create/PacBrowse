@@ -77,6 +77,11 @@ object PageRenderer {
                 "icon.png" -> return openBinaryAsset(assets, "icon.png", "image/png")
                 "arcade-bg.jpg" -> return openBinaryAsset(assets, "arcade-bg.jpg", "image/jpeg")
                 "favicon.ico" -> return openBinaryAsset(assets, "icon.png", "image/png")
+                "chess-backdrop.jpg",
+                "chess-emblem.jpg",
+                "chess-divider.jpg",
+                "chess-victory.jpg" ->
+                    return openBinaryAsset(assets, "art/$path", "image/jpeg")
                 "zone-1-cyan-nebula.webp",
                 "zone-2-solar-forge.webp",
                 "zone-3-emerald-expanse.webp",
@@ -160,6 +165,7 @@ object PageRenderer {
                 val pacCss = readAsset("pacman.css")
                 val pacJs = readAsset("pacman.js")
                 val invadersJs = readAsset("invaders.js")
+                val chessJs = readAsset("chess.js")
                 val bmsJson = JSONArray().apply {
                     data.bookmarks.forEach { put(it.toJson()) }
                 }.toString()
@@ -173,12 +179,21 @@ object PageRenderer {
                 val pacJson = data.toPacJson()
                 val endpointJson = JSONObject.quote(data.settings.leaderboardEndpoint)
                 val themeJson = data.toThemeJson(arcadeOnly = arcadeOnly)
+                val chessArtJson = JSONObject()
+                    .put("backdrop", "/chess-backdrop.jpg")
+                    .put("emblem", "/chess-emblem.jpg")
+                    .put("divider", "/chess-divider.jpg")
+                    .put("victory", "/chess-victory.jpg")
+                    .toString()
 
                 readAsset("newtab.html")
                     .replace("/*PACMAN_CSS*/", pacCss)
                     .replace("/*PACMAN_JS*/", pacJs)
                     .replace("/*INVADERS_JS*/", invadersJs)
+                    .replace("/*CHESS_JS*/", chessJs)
                     .replace("/*INVADERS_STATS_JSON*/{}", data.toInvadersJson())
+                    .replace("/*CHESS_STATS_JSON*/{}", data.toChessJson())
+                    .replace("/*CHESS_ART_JSON*/{}", chessArtJson)
                     .replace("/*ICON_DATA_URI*/", "/icon.png")
                     .replace("/*ARCADE_BG_DATA_URI*/", "/arcade-bg.jpg")
                     .replace("pacbrowse://icon.png", "/icon.png")

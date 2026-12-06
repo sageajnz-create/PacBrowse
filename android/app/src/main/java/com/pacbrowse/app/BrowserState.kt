@@ -304,7 +304,8 @@ class BrowserData(
     val customRules: MutableList<String> = mutableListOf(),
     var totalAdsBlocked: Long = 0L,
     val pacman: PacManStats = PacManStats(),
-    val invaders: GameStats = GameStats()
+    val invaders: GameStats = GameStats(),
+    val chess: GameStats = GameStats()
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("settings", settings.toJson())
@@ -316,10 +317,13 @@ class BrowserData(
         .put("total_ads_blocked", totalAdsBlocked)
         .put("pacman", pacman.toJson())
         .put("invaders", invaders.toJson())
+        .put("chess", chess.toJson())
 
     fun toPacJson(): String = pacman.toJson().toString()
 
     fun toInvadersJson(): String = invaders.toJson().toString()
+
+    fun toChessJson(): String = chess.toJson().toString()
 
     fun toThemeJson(arcadeOnly: Boolean = false): String = JSONObject()
         .put("theme_accent", settings.themeAccent)
@@ -338,6 +342,7 @@ class BrowserData(
         .put("exported_at", nowTimestamp())
         .put("pacman", pacman.toJson())
         .put("invaders", invaders.toJson())
+        .put("chess", chess.toJson())
         .put("bookmarks", JSONArray().apply { bookmarks.forEach { put(it.toJson()) } })
         .put("settings", settings.toJson())
         .put("whitelist", JSONArray().apply { whitelist.forEach { put(it) } })
@@ -366,6 +371,14 @@ class BrowserData(
                 invaders.bestLevel = parsed.bestLevel
                 invaders.recentScores.clear()
                 invaders.recentScores.addAll(parsed.recentScores)
+            }
+            obj.optJSONObject("chess")?.let { ch ->
+                val parsed = GameStats.fromJson(ch)
+                chess.highScore = parsed.highScore
+                chess.gamesPlayed = parsed.gamesPlayed
+                chess.bestLevel = parsed.bestLevel
+                chess.recentScores.clear()
+                chess.recentScores.addAll(parsed.recentScores)
             }
             obj.optJSONObject("settings")?.let { s ->
                 val parsed = Settings.fromJson(s)
@@ -454,6 +467,26 @@ class BrowserData(
         }
     }
 
+    fun recordChessScore(score: Long, level: Int) {
+        chess.gamesPlayed += 1
+        if (score > chess.highScore) chess.highScore = score
+        if (level > chess.bestLevel) chess.bestLevel = level
+        if (score > 0) {
+            chess.recentScores.add(
+                0,
+                PacScoreEntry(
+                    score = score,
+                    level = level,
+                    date = nowDateOnly(),
+                    username = pacman.username
+                )
+            )
+            if (chess.recentScores.size > 15) {
+                chess.recentScores.subList(15, chess.recentScores.size).clear()
+            }
+        }
+    }
+
     fun isBookmarked(url: String): Boolean = bookmarks.any { it.url == url }
 
     fun toggleBookmark(title: String, url: String): Boolean {
@@ -529,6 +562,7 @@ class BrowserData(
                 val totalAdsBlocked = obj.optLong("total_ads_blocked", 0L)
                 val pacman = PacManStats.fromJson(obj.optJSONObject("pacman"))
                 val invaders = GameStats.fromJson(obj.optJSONObject("invaders"))
+                val chess = GameStats.fromJson(obj.optJSONObject("chess"))
                 BrowserData(
                     settings = settings,
                     bookmarks = if (bookmarks.isEmpty()) defaultBookmarks() else bookmarks,
@@ -538,7 +572,8 @@ class BrowserData(
                     customRules = customRules,
                     totalAdsBlocked = totalAdsBlocked,
                     pacman = pacman,
-                    invaders = invaders
+                    invaders = invaders,
+                    chess = chess
                 )
             } catch (_: Exception) {
                 BrowserData()

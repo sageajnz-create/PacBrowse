@@ -70,6 +70,7 @@ const INTERNAL_HTML: &str = include_str!("../assets/internal.html");
 const PACMAN_CSS: &str = include_str!("../assets/pacman.css");
 const PACMAN_JS: &str = include_str!("../assets/pacman.js");
 const INVADERS_JS: &str = include_str!("../assets/invaders.js");
+const CHESS_JS: &str = include_str!("../assets/chess.js");
 const CONTROLLER_JS: &str = include_str!("../assets/controller.js");
 const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
@@ -79,6 +80,10 @@ const ZONE_2_WEBP: &[u8] = include_bytes!("../assets/art/zone-2-solar-forge.webp
 const ZONE_3_WEBP: &[u8] = include_bytes!("../assets/art/zone-3-emerald-expanse.webp");
 const ZONE_4_WEBP: &[u8] = include_bytes!("../assets/art/zone-4-crimson-void.webp");
 const ZONE_5_WEBP: &[u8] = include_bytes!("../assets/art/zone-5-frostbite-belt.webp");
+const CHESS_BACKDROP_JPG: &[u8] = include_bytes!("../assets/art/chess-backdrop.jpg");
+const CHESS_EMBLEM_JPG: &[u8] = include_bytes!("../assets/art/chess-emblem.jpg");
+const CHESS_DIVIDER_JPG: &[u8] = include_bytes!("../assets/art/chess-divider.jpg");
+const CHESS_VICTORY_JPG: &[u8] = include_bytes!("../assets/art/chess-victory.jpg");
 
 const SHORTCUT_INIT_SCRIPT: &str = r#"
 (function() {
@@ -298,6 +303,7 @@ enum IpcMsg {
     FindText { query: String, backwards: bool },
     PacmanScore { score: u32, level: u32 },
     InvadersScore { score: u32, level: u32 },
+    ChessScore { score: u32, level: u32 },
     ClaimUsername { username: String },
     SaveToDocuments,
     LoadFromDocuments,
@@ -526,6 +532,22 @@ fn arcade_bg_data_uri() -> &'static str {
     CELL.get_or_init(|| format!("data:image/jpeg;base64,{}", to_base64(ARCADE_BG_JPG)))
 }
 
+/// Optional painted chess art, injected into `assets/chess.js` as data URIs.
+/// Every drawing in the game falls back to its procedural look when a key is
+/// missing, so the art stays purely cosmetic.
+fn chess_art_json() -> &'static str {
+    static CELL: OnceLock<String> = OnceLock::new();
+    CELL.get_or_init(|| {
+        serde_json::json!({
+            "backdrop": format!("data:image/jpeg;base64,{}", to_base64(CHESS_BACKDROP_JPG)),
+            "emblem": format!("data:image/jpeg;base64,{}", to_base64(CHESS_EMBLEM_JPG)),
+            "divider": format!("data:image/jpeg;base64,{}", to_base64(CHESS_DIVIDER_JPG)),
+            "victory": format!("data:image/jpeg;base64,{}", to_base64(CHESS_VICTORY_JPG)),
+        })
+        .to_string()
+    })
+}
+
 fn to_webview_url(url: &str) -> String {
     #[cfg(target_os = "windows")]
     if let Some(rest) = url.strip_prefix("pacbrowse://") {
@@ -586,6 +608,7 @@ fn prebaked_newtab_base() -> &'static str {
             .replace("/*PACMAN_CSS*/", PACMAN_CSS)
             .replace("/*PACMAN_JS*/", PACMAN_JS)
             .replace("/*INVADERS_JS*/", INVADERS_JS)
+            .replace("/*CHESS_JS*/", CHESS_JS)
             .replace("/*ICON_DATA_URI*/", icon_data_uri())
             .replace("/*ARCADE_BG_DATA_URI*/", arcade_bg_data_uri())
     })
@@ -707,6 +730,7 @@ fn render_custom_page(
             .to_string();
             let pac_json = serde_json::to_string(&data.pacman).unwrap_or_else(|_| "{}".to_string());
             let invaders_json = serde_json::to_string(&data.invaders).unwrap_or_else(|_| "{}".to_string());
+            let chess_json = serde_json::to_string(&data.chess).unwrap_or_else(|_| "{}".to_string());
             let endpoint_json = serde_json::to_string(&data.settings.leaderboard_endpoint)
                 .unwrap_or_else(|_| "\"\"".to_string());
             let theme_json = serde_json::json!({
@@ -731,6 +755,8 @@ fn render_custom_page(
                 .replace("/*HIGH_SCORE*/0", &data.pacman.high_score.to_string())
                 .replace("/*PACMAN_STATS_JSON*/{}", &pac_json)
                 .replace("/*INVADERS_STATS_JSON*/{}", &invaders_json)
+                .replace("/*CHESS_STATS_JSON*/{}", &chess_json)
+                .replace("/*CHESS_ART_JSON*/{}", chess_art_json())
                 .replace("/*LEADERBOARD_ENDPOINT_JSON*/\"\"", &endpoint_json)
                 .replace("/*THEME_JSON*/{}", &theme_json)
                 .replace("/*RESTORE_SESSION_JSON*/[]", &restore_json)
@@ -2522,6 +2548,31 @@ fn main() {
                             let inv_json = serde_json::to_string(&g.invaders).unwrap_or_else(|_| "{}".to_string());
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                 let js = format!("window.__onInvadersProfileUpdated && window.__onInvadersProfileUpdated({});", inv_json);
+                                let _ = t.webview.evaluate_script(&js);
+                            }
+                        }
+                        IpcMsg::ChessScore { score, level } => {
+                            let mut g = data.write().unwrap();
+                            if score > g.chess.high_score {
+                                g.chess.high_score = score;
+                            }
+                            if level > g.chess.best_level {
+                                g.chess.best_level = level;
+                            }
+                            g.chess.games_played += 1;
+                            if score >= 500 {
+                                g.chess.leaderboard.push(LeaderboardEntry {
+                                    score,
+                                    level,
+                                    achieved_at: Utc::now(),
+                                });
+                                g.chess.leaderboard.sort_by_key(|a| std::cmp::Reverse(a.score));
+                                g.chess.leaderboard.truncate(5);
+                            }
+                            g.save();
+                            let chess_json = serde_json::to_string(&g.chess).unwrap_or_else(|_| "{}".to_string());
+                            if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
+                                let js = format!("window.__onChessProfileUpdated && window.__onChessProfileUpdated({});", chess_json);
                                 let _ = t.webview.evaluate_script(&js);
                             }
                         }

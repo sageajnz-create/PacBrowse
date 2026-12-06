@@ -45,6 +45,8 @@ class PageRendererTest {
         assertFalse(newtab.contains("/*PACMAN_JS*/"))
         assertFalse(newtab.contains("/*PACMAN_CSS*/"))
         assertFalse(newtab.contains("/*PACMAN_STATS_JSON*/{}"))
+        assertFalse(newtab.contains("/*CHESS_JS*/"))
+        assertFalse(newtab.contains("/*CHESS_STATS_JSON*/{}"))
         assertTrue(newtab.contains("\"arcade_only\":false"))
 
         val arcade = PageRenderer.renderFromLoader("arcade", data, "", loader)
@@ -53,6 +55,11 @@ class PageRendererTest {
         assertFalse(arcade.contains("/*ARCADE_BG_DATA_URI*/"))
         assertFalse(arcade.contains("/*PACMAN_JS*/"))
         assertFalse(arcade.contains("/*PACMAN_CSS*/"))
+        assertFalse(arcade.contains("/*CHESS_JS*/"))
+        assertFalse(arcade.contains("/*CHESS_STATS_JSON*/{}"))
+        assertFalse(arcade.contains("/*CHESS_ART_JSON*/{}"))
+        assertTrue(File(assetsRoot, "art/chess-backdrop.jpg").exists())
+        assertTrue(File(assetsRoot, "art/chess-emblem.jpg").exists())
         assertTrue(arcade.contains("\"arcade_only\":true"))
         assertTrue(arcade.contains("\"work_mode\":false"))
 

@@ -75,7 +75,8 @@ body.invaders-active .pacman-stage-wrap.crt .pacman-canvas-frame::after {
 }
 
 #pacman-canvas,
-#invaders-canvas {
+#invaders-canvas,
+#chess-canvas {
     display: block;
 }
 
@@ -121,6 +122,36 @@ body.invaders-active .pacman-stage-wrap.crt .pacman-canvas-frame::after {
     color: #38bdf8;
     border-color: rgba(56, 189, 248, 0.5);
     box-shadow: 0 0 14px rgba(56, 189, 248, 0.25);
+}
+.arcade-game-tab.active[data-game="chess"] {
+    background: linear-gradient(135deg, rgba(255, 209, 102, 0.24), rgba(76, 201, 240, 0.18));
+    color: #ffd166;
+    border-color: rgba(255, 209, 102, 0.52);
+    box-shadow: 0 0 14px rgba(255, 209, 102, 0.25);
+}
+
+/* Chess is turn-based: the analog game sticks have nothing to drive. */
+body.arcade-game-chess .arcade-joystick {
+    display: none !important;
+}
+
+/* Chess is a precision game: keep the CRT to a whisper so pieces stay crisp. */
+body.chess-active .pacman-stage-wrap.crt .pacman-canvas-frame::after {
+    background:
+        repeating-linear-gradient(
+            to bottom,
+            rgba(0, 0, 0, calc(0.1 * var(--crt-strength, 1))) 0px,
+            rgba(0, 0, 0, calc(0.1 * var(--crt-strength, 1))) 2px,
+            rgba(180, 225, 255, calc(0.022 * var(--crt-strength, 1))) 2px,
+            rgba(180, 225, 255, calc(0.022 * var(--crt-strength, 1))) 4px
+        );
+    box-shadow: inset 0 0 calc(26px * var(--crt-strength, 1)) rgba(0, 0, 0, calc(0.38 * var(--crt-strength, 1)));
+}
+body.chess-active .pacman-canvas-frame {
+    border-color: rgba(216, 180, 106, 0.5);
+    box-shadow:
+        0 24px 72px rgba(0, 0, 0, 0.75),
+        0 0 48px rgba(216, 180, 106, 0.18);
 }
 .ov-game-tabs {
     margin-top: 2px;

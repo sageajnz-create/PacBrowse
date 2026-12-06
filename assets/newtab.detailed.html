@@ -1107,6 +1107,7 @@
             <div class="arcade-game-tabs" id="arcade-game-tabs" role="tablist" aria-label="Arcade Game">
                 <button type="button" class="arcade-game-tab active" data-game="pacman" role="tab" aria-selected="true">🟡 Pac-Man</button>
                 <button type="button" class="arcade-game-tab" data-game="invaders" role="tab" aria-selected="false">🚀 Neon Invaders</button>
+                <button type="button" class="arcade-game-tab" data-game="chess" role="tab" aria-selected="false">♟ Chess</button>
             </div>
 
             <button class="play-prompt-btn" id="launch-pacman-btn" type="button">
@@ -1137,6 +1138,7 @@
             <div class="pacman-canvas-frame" id="pacman-frame">
                 <canvas id="pacman-canvas"></canvas>
                 <canvas id="invaders-canvas" style="display:none"></canvas>
+                <canvas id="chess-canvas" style="display:none"></canvas>
                 <div class="pacman-overlay hidden" id="pacman-overlay">
                     <div class="pac-ov-shell">
                         <div class="pac-ov-main">
@@ -1155,6 +1157,7 @@
                             <div class="arcade-game-tabs ov-game-tabs" id="ov-arcade-game-tabs" role="tablist" aria-label="Switch Arcade Game">
                                 <button type="button" class="arcade-game-tab active" data-game="pacman" role="tab" aria-selected="true">🟡 Pac-Man</button>
                                 <button type="button" class="arcade-game-tab" data-game="invaders" role="tab" aria-selected="false">🚀 Neon Invaders</button>
+                                <button type="button" class="arcade-game-tab" data-game="chess" role="tab" aria-selected="false">♟ Chess</button>
                             </div>
                             <div class="pac-ov-sliders" id="pac-ov-sliders">
                                 <div class="pac-mixer-row">
@@ -1263,6 +1266,7 @@
     window.__PACBROWSE_HIGH_SCORE = /*HIGH_SCORE*/0;
     let initPacStats = /*PACMAN_STATS_JSON*/{};
     let initInvadersStats = /*INVADERS_STATS_JSON*/{};
+    let initChessStats = /*CHESS_STATS_JSON*/{};
     const LB_ENDPOINT = /*LEADERBOARD_ENDPOINT_JSON*/"";
     const initTheme = /*THEME_JSON*/{};
     const initRestoreSession = /*RESTORE_SESSION_JSON*/[];
@@ -1292,9 +1296,12 @@
     window.__PACBROWSE_LB_ENDPOINT = LB_ENDPOINT;
     window.__PACBROWSE_PLAYER = initPacStats;
     window.__PACBROWSE_INVADERS_HIGH = initInvadersStats.high_score || 0;
+    window.__PACBROWSE_CHESS_HIGH = initChessStats.high_score || 0;
     window.__PACBROWSE_ACTIVE_GAME = (() => {
-        try { return localStorage.getItem('pacbrowse_arcade_game') === 'invaders' ? 'invaders' : 'pacman'; }
-        catch (_) { return 'pacman'; }
+        try {
+            const saved = localStorage.getItem('pacbrowse_arcade_game');
+            return saved === 'invaders' || saved === 'chess' ? saved : 'pacman';
+        } catch (_) { return 'pacman'; }
     })();
     function resolveColorMode(mode) {
         if (mode === 'system') {
@@ -1593,7 +1600,7 @@
     const initAdblock = /*ADBLOCK_JSON*/{ enabled: true, totalBlocked: 0 };
 
     // Render Unified Arcade Scoreboard (Personal Summary + Global Rankings with Local Fallback)
-    const cachedGlobalByGame = { pacman: null, invaders: null };
+    const cachedGlobalByGame = { pacman: null, invaders: null, chess: null };
     const sumEl = document.getElementById('scoreboard-summary');
     const listEl = document.getElementById('lb-list');
     const claimArea = document.getElementById('claim-area');
@@ -1601,10 +1608,13 @@
     const scoreboardTitleEl = document.getElementById('scoreboard-title');
 
     function getActiveGame() {
-        return window.__PACBROWSE_ACTIVE_GAME === 'invaders' ? 'invaders' : 'pacman';
+        const g = window.__PACBROWSE_ACTIVE_GAME;
+        return g === 'invaders' || g === 'chess' ? g : 'pacman';
     }
     function getStatsForGame(game) {
-        return game === 'invaders' ? (initInvadersStats || {}) : (initPacStats || {});
+        return game === 'invaders' ? (initInvadersStats || {})
+            : game === 'chess' ? (initChessStats || {})
+            : (initPacStats || {});
     }
 
     function renderPacSvg(style, size = 18) {
@@ -1751,7 +1761,7 @@
         const hi = st.high_score || 0;
         const lvl = st.best_level || 1;
         const games = st.games_played || 0;
-        const lvlLabel = game === 'invaders' ? 'Wave' : 'Lvl';
+        const lvlLabel = game === 'invaders' ? 'Wave' : game === 'chess' ? 'AI' : 'Lvl';
         const html = `<span>Best: <strong>${hi}</strong></span><span>${lvlLabel}: <strong>${lvl}</strong></span><span>Runs: <strong>${games}</strong></span>`;
         if (sumEl) sumEl.innerHTML = html;
         const ovSum = document.getElementById('pac-ov-lb-sum');
@@ -1759,12 +1769,14 @@
         if (scoreboardTitleEl) {
             scoreboardTitleEl.textContent = game === 'invaders'
                 ? '🚀 Neon Invaders Scoreboard'
+                : game === 'chess' ? '♟ Chess Scoreboard'
                 : '🏆 Pac-Man Scoreboard';
         }
         const ovTitleText = document.getElementById('pac-ov-lb-title-text');
         if (ovTitleText) {
             ovTitleText.textContent = game === 'invaders'
                 ? '🚀 Invaders Leaderboard'
+                : game === 'chess' ? '♟ Chess Leaderboard'
                 : '🏆 Pac-Man Leaderboard';
         }
     }
@@ -1797,7 +1809,7 @@
             `;
             row.querySelector('.lb-score').textContent = String(entry.score ?? 0);
             row.querySelector('.lb-name').textContent = playerName;
-            const lvlPrefix = getActiveGame() === 'invaders' ? 'Wave' : 'Lvl';
+            const lvlPrefix = getActiveGame() === 'invaders' ? 'Wave' : getActiveGame() === 'chess' ? 'AI' : 'Lvl';
             row.querySelector('.lb-meta').textContent = `${lvlPrefix} ${entry.level || 1}${when}`;
             container.appendChild(row);
         });
@@ -1841,7 +1853,7 @@
         const game = getActiveGame();
         const st = getStatsForGame(game);
         const localEntries = Array.isArray(st.leaderboard) ? st.leaderboard : [];
-        const minGlobalScore = game === 'invaders' ? 500 : 2000;
+        const minGlobalScore = game === 'invaders' ? 500 : game === 'chess' ? 500 : 2000;
         if (!LB_ENDPOINT) {
             cachedGlobalByGame[game] = null;
             renderLeaderboardRows(localEntries, { isLocal: true });
@@ -1945,11 +1957,23 @@
         }
     };
 
+    window.__onChessProfileUpdated = (updatedChessStats) => {
+        initChessStats = updatedChessStats || {};
+        window.__PACBROWSE_CHESS_HIGH = initChessStats.high_score || 0;
+        refreshVisibleBoard();
+        if (LB_ENDPOINT && getActiveGame() === 'chess') {
+            renderScoreboard();
+        }
+    };
+
     function syncArcadeGameUI(game) {
         const pacCanvas = document.getElementById('pacman-canvas');
         const invCanvas = document.getElementById('invaders-canvas');
+        const chCanvas = document.getElementById('chess-canvas');
         if (pacCanvas) pacCanvas.style.display = game === 'pacman' ? 'block' : 'none';
         if (invCanvas) invCanvas.style.display = game === 'invaders' ? 'block' : 'none';
+        if (chCanvas) chCanvas.style.display = game === 'chess' ? 'block' : 'none';
+        document.body.classList.toggle('arcade-game-chess', game === 'chess');
         document.querySelectorAll('.arcade-game-tab').forEach(btn => {
             const isSel = btn.getAttribute('data-game') === game;
             btn.classList.toggle('active', isSel);
@@ -1961,13 +1985,15 @@
             if (span) {
                 span.textContent = game === 'invaders'
                     ? '▶ Click Background or Press Space / Enter to Play Neon Invaders'
-                    : '▶ Click Background or Press Arrow Keys to Play Pac-Man';
+                    : game === 'chess'
+                        ? '▶ Click Background or Press Enter to Play Chess'
+                        : '▶ Click Background or Press Arrow Keys to Play Pac-Man';
             }
         }
     }
 
     window.__setArcadeGame = (game, autoStart = false) => {
-        const next = game === 'invaders' ? 'invaders' : 'pacman';
+        const next = game === 'invaders' || game === 'chess' ? game : 'pacman';
         const prev = getActiveGame();
         window.__PACBROWSE_ACTIVE_GAME = next;
         try { localStorage.setItem('pacbrowse_arcade_game', next); } catch (_) {}
@@ -1976,6 +2002,8 @@
                 window.__pacbrowsePacApi.stopForSwitch();
             } else if (prev === 'invaders' && window.__pacbrowseInvadersApi) {
                 window.__pacbrowseInvadersApi.stopForSwitch();
+            } else if (prev === 'chess' && window.__pacbrowseChessApi) {
+                window.__pacbrowseChessApi.stopForSwitch();
             }
         }
         syncArcadeGameUI(next);
@@ -1985,6 +2013,9 @@
         } else if (next === 'invaders' && window.__pacbrowseInvadersApi) {
             window.__pacbrowseInvadersApi.activate();
             if (autoStart) window.__pacbrowseInvadersApi.startNewGame();
+        } else if (next === 'chess' && window.__pacbrowseChessApi) {
+            window.__pacbrowseChessApi.activate();
+            if (autoStart) window.__pacbrowseChessApi.startNewGame();
         }
         renderScoreboard();
     };
@@ -2533,5 +2564,6 @@
 </script>
 <script>/*PACMAN_JS*/</script>
 <script>/*INVADERS_JS*/</script>
+<script>/*CHESS_JS*/</script>
 </body>
 </html>

@@ -1754,6 +1754,10 @@ class MainActivity : AppCompatActivity() {
                     "window.__onInvadersProfileUpdated && window.__onInvadersProfileUpdated(${data.toInvadersJson()});",
                     null
                 )
+                view?.evaluateJavascript(
+                    "window.__onChessProfileUpdated && window.__onChessProfileUpdated(${data.toChessJson()});",
+                    null
+                )
                 view?.evaluateJavascript(controllerScript, null)
                 if (isTvDevice()) {
                     view?.evaluateJavascript("window.__setTvMode && window.__setTvMode(true);", null)
@@ -2565,6 +2569,12 @@ class MainActivity : AppCompatActivity() {
         arcadeWebView?.evaluateJavascript(js, null)
     }
 
+    private fun pushChessToPages() {
+        val js = "window.__onChessProfileUpdated && window.__onChessProfileUpdated(${data.toChessJson()});"
+        tabs.forEach { if (PageRenderer.isInternalUrl(it.url)) it.webView.evaluateJavascript(js, null) }
+        arcadeWebView?.evaluateJavascript(js, null)
+    }
+
     private fun pushAdblockToPages() {
         val js = "window.__onAdblockUpdated && window.__onAdblockUpdated(${data.settings.adblockEnabled}, ${data.totalAdsBlocked});"
         tabs.forEach { if (PageRenderer.isInternalUrl(it.url)) it.webView.evaluateJavascript(js, null) }
@@ -2697,6 +2707,13 @@ class MainActivity : AppCompatActivity() {
                 data.recordInvadersScore(score, level)
                 saveData()
                 pushInvadersToPages()
+            }
+            "chess_score" -> {
+                val score = obj.optLong("score", 0L)
+                val level = obj.optInt("level", 1)
+                data.recordChessScore(score, level)
+                saveData()
+                pushChessToPages()
             }
             "claim_username" -> {
                 val name = obj.optString("username").trim().take(20)

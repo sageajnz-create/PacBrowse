@@ -158,6 +158,8 @@ pub struct PacBrowseSave {
     #[serde(default)]
     pub invaders: GameStats,
     #[serde(default)]
+    pub chess: GameStats,
+    #[serde(default)]
     pub bookmarks: Vec<Bookmark>,
 }
 
@@ -179,6 +181,7 @@ pub struct BrowserData {
     pub downloads: Vec<DownloadEntry>,
     pub pacman: PacManStats,
     pub invaders: GameStats,
+    pub chess: GameStats,
     pub total_ads_blocked: u64,
     pub saved_credentials: Vec<SavedCredential>,
     /// URLs from the last desktop session, offered for restore on next launch.
@@ -399,6 +402,7 @@ impl BrowserData {
             exported_at: Utc::now(),
             pacman: self.pacman.clone(),
             invaders: self.invaders.clone(),
+            chess: self.chess.clone(),
             bookmarks: self.bookmarks.clone(),
         };
         serde_json::to_string_pretty(&save).unwrap_or_else(|_| "{}".to_string())
@@ -413,6 +417,7 @@ impl BrowserData {
         }
         self.pacman = save.pacman;
         self.invaders = save.invaders;
+        self.chess = save.chess;
         if !save.bookmarks.is_empty() {
             for bm in save.bookmarks {
                 if !self.bookmarks.iter().any(|existing| existing.url == bm.url) {
@@ -913,6 +918,9 @@ mod tests {
         d1.invaders.high_score = 9800;
         d1.invaders.best_level = 7;
         d1.invaders.games_played = 3;
+        d1.chess.high_score = 3600;
+        d1.chess.best_level = 3;
+        d1.chess.games_played = 2;
         let json = d1.export_save_json();
 
         let mut d2 = BrowserData::default();
@@ -924,6 +932,9 @@ mod tests {
         assert_eq!(d2.invaders.high_score, 9800);
         assert_eq!(d2.invaders.best_level, 7);
         assert_eq!(d2.invaders.games_played, 3);
+        assert_eq!(d2.chess.high_score, 3600);
+        assert_eq!(d2.chess.best_level, 3);
+        assert_eq!(d2.chess.games_played, 2);
     }
 
     #[test]

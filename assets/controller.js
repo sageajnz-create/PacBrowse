@@ -352,9 +352,11 @@
     function isPacGameplayActive() {
         if (!document.body.classList.contains('game-active')) return false;
         // Game-aware canvas: Pac-Man uses #pacman-canvas, Space Invaders uses
-        // #invaders-canvas. Both share #pacman-overlay / #pac-modal-backdrop.
+        // #invaders-canvas, Chess uses #chess-canvas. All share
+        // #pacman-overlay / #pac-modal-backdrop.
+        const game = getActiveArcadeGame();
         const canvas = document.getElementById(
-            getActiveArcadeGame() === 'invaders' ? 'invaders-canvas' : 'pacman-canvas'
+            game === 'invaders' ? 'invaders-canvas' : game === 'chess' ? 'chess-canvas' : 'pacman-canvas'
         );
         if (!canvas) return false;
         const overlay = document.getElementById('pacman-overlay');
@@ -378,13 +380,16 @@
     }
 
     function getActiveArcadeGame() {
-        return window.__PACBROWSE_ACTIVE_GAME === 'invaders' ? 'invaders' : 'pacman';
+        const g = window.__PACBROWSE_ACTIVE_GAME;
+        return g === 'invaders' || g === 'chess' ? g : 'pacman';
     }
 
     function toggleArcadePause() {
         const game = getActiveArcadeGame();
         if (game === 'invaders' && window.__pacbrowseInvadersApi && typeof window.__pacbrowseInvadersApi.togglePause === 'function') {
             window.__pacbrowseInvadersApi.togglePause();
+        } else if (game === 'chess' && window.__pacbrowseChessApi && typeof window.__pacbrowseChessApi.togglePause === 'function') {
+            window.__pacbrowseChessApi.togglePause();
         } else if (game === 'pacman' && window.__pacbrowsePacApi && typeof window.__pacbrowsePacApi.togglePause === 'function') {
             window.__pacbrowsePacApi.togglePause();
         } else {
@@ -667,6 +672,17 @@
                 if (!repeat || !pressed) {
                     sendGameKey(' ', !!pressed);
                 }
+                return;
+            }
+            if (game === 'chess') {
+                // A = select / move, B = back, Start = pause menu,
+                // Y = hint, X = undo.
+                if (!pressed || repeat) return;
+                if (button === 'a') { sendGameKey('Enter'); return; }
+                if (button === 'b') { sendGameKey('Escape'); return; }
+                if (button === 'start') { toggleArcadePause(); return; }
+                if (button === 'y') { sendGameKey('h'); return; }
+                if (button === 'x') { sendGameKey('u'); return; }
                 return;
             }
             if (!pressed || repeat) return;
