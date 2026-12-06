@@ -2077,7 +2077,7 @@ dependencies = [
 
 [[package]]
 name = "pacbrowse"
-version = "0.1.66"
+version = "0.1.67"
 dependencies = [
  "aes",
  "base64 0.22.1",
