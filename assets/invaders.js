@@ -68,6 +68,8 @@
             canvasFrame.style.width = `${cssW}px`;
             canvasFrame.style.height = `${cssH}px`;
         }
+        // Backing store changed: drop art pre-scaled for the old size.
+        zoneArtCache.clear();
     }
 
     if (typeof ResizeObserver !== 'undefined' && stageWrap) {
@@ -413,20 +415,27 @@
         return ZONES[Math.max(0, zoneIdx)];
     }
 
-    // Packaged zone paintings. Each is pre-scaled once to the canvas size so
-    // the per-frame cost is a single drawImage.
+    // Packaged zone paintings. Each is pre-scaled once to the canvas
+    // backing-store size so the per-frame cost is a single 1:1 drawImage.
     const zoneArtCache = new Map();
     function getZoneArt(zone) {
         if (!zone.art) return null;
-        let entry = zoneArtCache.get(zone.art);
+        // Key on the backing size too: a window resize must rebuild it.
+        const key = `${zone.art}|${canvas.width}x${canvas.height}`;
+        let entry = zoneArtCache.get(key);
         if (!entry) {
             const img = new Image();
             entry = { canvas: null };
             img.onload = () => {
                 const cv = document.createElement('canvas');
-                cv.width = W;
-                cv.height = H;
-                cv.getContext('2d').drawImage(img, 0, 0, W, H);
+                cv.width = canvas.width;
+                cv.height = canvas.height;
+                const g = cv.getContext('2d');
+                // One high-quality resample straight to device resolution
+                // avoids the moire from downscale-then-upscale.
+                g.imageSmoothingEnabled = true;
+                g.imageSmoothingQuality = 'high';
+                g.drawImage(img, 0, 0, cv.width, cv.height);
                 entry.canvas = cv;
             };
             // Root-relative: resolves against the internal page origin on
@@ -434,7 +443,7 @@
             // Android (https://pacbrowse.app). A pacbrowse:// subresource URL
             // does not load reliably in the WebView.
             img.src = `/${zone.art}`;
-            zoneArtCache.set(zone.art, entry);
+            zoneArtCache.set(key, entry);
         }
         return entry.canvas;
     }
@@ -2092,7 +2101,11 @@
         // procedural nebula + planets.
         const zoneArt = getZoneArt(currentZone());
         if (zoneArt) {
+            // Already at device resolution: blit 1:1 in device space.
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
             ctx.drawImage(zoneArt, 0, 0);
+            ctx.restore();
         } else {
             if (nebulaCanvas) ctx.drawImage(nebulaCanvas, 0, 0, W, H);
             planets.forEach(drawPlanet);
