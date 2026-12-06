@@ -221,6 +221,91 @@
     // Static background gradient, created once instead of every frame.
     let bgGrad = null;
 
+    // --- Environment zones: one theme per boss cycle (every 5 waves) ---
+    const ZONES = [
+        {
+            name: 'CYAN NEBULA',
+            sky: ['#030614', '#091128'],
+            grid: 'rgba(56, 189, 248, 0.06)',
+            star: '226, 232, 240',
+            accent: '#38bdf8',
+            nebula: [
+                { x: 0.18, y: 0.22, r: 280, c: 'rgba(99, 102, 241, 0.11)' },
+                { x: 0.82, y: 0.12, r: 230, c: 'rgba(34, 211, 238, 0.075)' },
+                { x: 0.58, y: 0.68, r: 320, c: 'rgba(236, 72, 153, 0.055)' },
+                { x: 0.04, y: 0.86, r: 250, c: 'rgba(56, 189, 248, 0.06)' },
+            ],
+            planetHues: [165, 225],
+            mote: { kind: 'dust', color: 'rgba(125, 211, 252, 0.5)', count: 40, speed: 0.35 },
+        },
+        {
+            name: 'SOLAR FORGE',
+            sky: ['#120402', '#2e0c03'],
+            grid: 'rgba(251, 146, 60, 0.08)',
+            star: '254, 215, 170',
+            accent: '#fb923c',
+            nebula: [
+                { x: 0.5, y: 0.92, r: 420, c: 'rgba(251, 146, 60, 0.16)' },
+                { x: 0.2, y: 0.3, r: 240, c: 'rgba(239, 68, 68, 0.08)' },
+                { x: 0.85, y: 0.6, r: 260, c: 'rgba(253, 224, 71, 0.05)' },
+            ],
+            planetHues: [15, 45],
+            mote: { kind: 'ember', color: '#fb923c', count: 46, speed: 0.9 },
+        },
+        {
+            name: 'EMERALD EXPANSE',
+            sky: ['#02120c', '#062018'],
+            grid: 'rgba(52, 211, 153, 0.07)',
+            star: '209, 250, 229',
+            accent: '#34d399',
+            nebula: [
+                { x: 0.25, y: 0.2, r: 300, c: 'rgba(16, 185, 129, 0.12)' },
+                { x: 0.8, y: 0.35, r: 240, c: 'rgba(45, 212, 191, 0.08)' },
+                { x: 0.5, y: 0.85, r: 340, c: 'rgba(132, 204, 22, 0.05)' },
+            ],
+            planetHues: [120, 175],
+            mote: { kind: 'spore', color: 'rgba(110, 231, 183, 0.6)', count: 34, speed: 0.28 },
+        },
+        {
+            name: 'CRIMSON VOID',
+            sky: ['#0d0208', '#22040f'],
+            grid: 'rgba(244, 114, 182, 0.07)',
+            star: '251, 207, 232',
+            accent: '#f472b6',
+            nebula: [
+                { x: 0.7, y: 0.25, r: 320, c: 'rgba(219, 39, 119, 0.12)' },
+                { x: 0.15, y: 0.6, r: 280, c: 'rgba(168, 85, 247, 0.08)' },
+                { x: 0.55, y: 0.9, r: 260, c: 'rgba(244, 63, 94, 0.06)' },
+            ],
+            planetHues: [300, 350],
+            mote: { kind: 'dust', color: 'rgba(244, 114, 182, 0.45)', count: 40, speed: 0.4 },
+        },
+        {
+            name: 'FROSTBITE BELT',
+            sky: ['#030918', '#0b2242'],
+            grid: 'rgba(186, 230, 253, 0.08)',
+            star: '240, 249, 255',
+            accent: '#bae6fd',
+            nebula: [
+                { x: 0.3, y: 0.15, r: 300, c: 'rgba(186, 230, 253, 0.10)' },
+                { x: 0.75, y: 0.5, r: 280, c: 'rgba(165, 180, 252, 0.08)' },
+                { x: 0.4, y: 0.85, r: 320, c: 'rgba(125, 211, 252, 0.07)' },
+            ],
+            planetHues: [190, 255],
+            mote: { kind: 'snow', color: 'rgba(240, 249, 255, 0.7)', count: 50, speed: 0.55 },
+        },
+    ];
+    let zoneIdx = -1;
+    let zoneMotes = [];
+    let zoneBannerTimer = 0;
+    let zoneBannerText = '';
+    function zoneForWave(n) {
+        return Math.floor((n - 1) / 5) % ZONES.length;
+    }
+    function currentZone() {
+        return ZONES[Math.max(0, zoneIdx)];
+    }
+
     // --- Path A visual layers ---
     let nebulaCanvas = null;
     let planets = [];
@@ -233,23 +318,20 @@
     let flameGrad = null;
     let cockpitGrad = null;
 
-    function buildNebula() {
+    function buildNebula(zone) {
+        const z = zone || ZONES[0];
         const cv = document.createElement('canvas');
         cv.width = W;
         cv.height = H;
         const g = cv.getContext('2d');
-        const blobs = [
-            { x: W * 0.18, y: H * 0.22, r: 280, c: 'rgba(99, 102, 241, 0.11)' },
-            { x: W * 0.82, y: H * 0.12, r: 230, c: 'rgba(34, 211, 238, 0.075)' },
-            { x: W * 0.58, y: H * 0.68, r: 320, c: 'rgba(236, 72, 153, 0.055)' },
-            { x: W * 0.04, y: H * 0.86, r: 250, c: 'rgba(56, 189, 248, 0.06)' },
-        ];
-        for (const b of blobs) {
-            const rg = g.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+        for (const b of z.nebula) {
+            const bx = W * b.x;
+            const by = H * b.y;
+            const rg = g.createRadialGradient(bx, by, 0, bx, by, b.r);
             rg.addColorStop(0, b.c);
             rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
             g.fillStyle = rg;
-            g.fillRect(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+            g.fillRect(bx - b.r, by - b.r, b.r * 2, b.r * 2);
         }
         // Faint dust band across the sky
         const band = g.createLinearGradient(0, H * 0.1, W, H * 0.9);
@@ -261,14 +343,41 @@
         return cv;
     }
 
+    // Applies the zone for a wave, rebuilding cached background layers only
+    // when the zone actually changes (once per boss cycle).
+    function applyZone(wNum, announce) {
+        const idx = zoneForWave(wNum);
+        if (idx === zoneIdx) return;
+        zoneIdx = idx;
+        const z = ZONES[idx];
+        bgGrad = null;
+        nebulaCanvas = buildNebula(z);
+        stars.forEach(s => { s.col = `rgba(${z.star}, ${s.a})`; });
+        planets = [];
+        spawnPlanet(true);
+        zoneMotes = Array.from({ length: z.mote.count }, () => ({
+            x: Math.random() * W,
+            y: Math.random() * H,
+            r: 0.6 + Math.random() * 2.2,
+            sp: z.mote.speed * (0.5 + Math.random()),
+            phase: Math.random() * Math.PI * 2,
+            a: 0.3 + Math.random() * 0.7,
+        }));
+        if (announce) {
+            zoneBannerText = `ZONE ${idx + 1} • ${z.name}`;
+            zoneBannerTimer = 180;
+        }
+    }
+
     function spawnPlanet(initial) {
         const r = 26 + Math.random() * 54;
+        const hues = currentZone().planetHues;
         planets.push({
             x: Math.random() * W,
             y: initial ? Math.random() * H : -r - 20,
             r,
             sp: 0.05 + Math.random() * 0.12,
-            hue: Math.floor(Math.random() * 360),
+            hue: hues[0] + Math.random() * (hues[1] - hues[0]),
             ring: Math.random() < 0.4,
             rot: (Math.random() - 0.5) * 0.5,
         });
@@ -641,7 +750,7 @@
                     const t = i / 13;
                     out.push({
                         x: headX + Math.sin(t * 4) * 64 - t * 26,
-                        y: 55 + i * 26,
+                        y: 50 + i * 20,
                         tier: i < 2 ? 2 : i < 5 ? 1 : 0,
                         mode: 'sine', phase: i * 0.4,
                     });
@@ -681,6 +790,8 @@
         enemies = [];
         boss = null;
         enemyBullets = [];
+        // One environment zone per boss cycle (waves 1-5, 6-10, ...).
+        applyZone(wNum, wNum > 1 && state === 'playing');
         const pattern = wNum % 5;
 
         if (pattern === 0) {
@@ -699,6 +810,7 @@
                 fireTimer: 55,
                 phase: 0,
                 enterT: 110,
+                accent: currentZone().accent,
             };
             waveBannerText = `⚠ BOSS WAVE ${wNum}: CYBER-HEN DREADNOUGHT!`;
             waveBannerTimer = 140;
@@ -964,6 +1076,7 @@
         tickCount++;
         if (screenShake > 0) screenShake *= 0.86;
         if (waveBannerTimer > 0) waveBannerTimer--;
+        if (zoneBannerTimer > 0) zoneBannerTimer--;
 
         // Starfield (warps into hyperspace streaks between waves)
         const starBoost = warpPending ? 6 : 1;
@@ -996,6 +1109,22 @@
             c.y += c.vy;
             c.life -= 0.012;
             if (c.life <= 0) comets.splice(i, 1);
+        }
+
+        // Zone ambient motes (embers rise, snow falls, spores/dust drift)
+        {
+            const zm = currentZone().mote;
+            for (const m of zoneMotes) {
+                if (zm.kind === 'ember') {
+                    m.y -= m.sp;
+                    m.x += Math.sin(tickCount * 0.02 + m.phase) * 0.3;
+                } else {
+                    m.y += m.sp * (zm.kind === 'spore' ? 0.5 : 1);
+                    m.x += Math.cos(tickCount * 0.012 + m.phase) * 0.22;
+                }
+                if (m.y < -8) { m.y = H + 8; m.x = Math.random() * W; }
+                if (m.y > H + 8) { m.y = -8; m.x = Math.random() * W; }
+            }
         }
 
         if (state === 'paused' || state === 'gameover') return;
@@ -1773,9 +1902,10 @@
 
         // Deep Space Gradient (cached: it never changes)
         if (!bgGrad) {
+            const sky = currentZone().sky;
             bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-            bgGrad.addColorStop(0, '#030614');
-            bgGrad.addColorStop(1, '#091128');
+            bgGrad.addColorStop(0, sky[0]);
+            bgGrad.addColorStop(1, sky[1]);
         }
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, W, H);
@@ -1785,7 +1915,7 @@
         planets.forEach(drawPlanet);
 
         // Subtle perspective grid lines (single batched path)
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+        ctx.strokeStyle = currentZone().grid;
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (let x = 0; x <= W; x += 48) {
@@ -1802,6 +1932,22 @@
 
         // Comets
         comets.forEach(drawComet);
+
+        // Zone ambient motes
+        {
+            const z = currentZone();
+            ctx.save();
+            for (const m of zoneMotes) {
+                ctx.globalAlpha = m.a * (z.mote.kind === 'ember'
+                    ? 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(tickCount * 0.1 + m.phase))
+                    : 0.75);
+                ctx.fillStyle = z.mote.color;
+                ctx.beginPath();
+                ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
 
         // Warp transition between waves: radial speed lines + final flash
         if (warpPending) {
@@ -1910,7 +2056,7 @@
             const bx = (W - barW) / 2;
             ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
             ctx.fillRect(bx - 2, 16, barW + 4, 12);
-            ctx.fillStyle = '#fb7185';
+            ctx.fillStyle = boss.accent || '#fb7185';
             ctx.fillRect(bx, 18, barW * Math.max(0, boss.hp / boss.maxHp), 8);
             ctx.font = 'bold 10px Cascadia Mono, Consolas, monospace';
             ctx.fillStyle = '#f8fafc';
@@ -2069,6 +2215,21 @@
             ctx.shadowColor = 'rgba(253, 224, 71, 0.5)';
             ctx.shadowBlur = 14;
             ctx.fillText(waveBannerText, W / 2, H / 2 - 20);
+            ctx.restore();
+        }
+
+        // Zone announcement (new sector every boss cycle)
+        if (zoneBannerTimer > 0) {
+            const z = currentZone();
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, zoneBannerTimer / 40);
+            ctx.textAlign = 'center';
+            ctx.font = '900 16px Cascadia Mono, Consolas, monospace';
+            ctx.fillStyle = z.accent;
+            ctx.fillText(zoneBannerText, W / 2, H / 2 + 18);
+            ctx.font = 'bold 10px Cascadia Mono, Consolas, monospace';
+            ctx.fillStyle = 'rgba(226, 232, 240, 0.7)';
+            ctx.fillText('ENTERING NEW SECTOR', W / 2, H / 2 + 34);
             ctx.restore();
         }
 
