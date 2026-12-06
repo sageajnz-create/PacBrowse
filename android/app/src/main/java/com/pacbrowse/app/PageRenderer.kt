@@ -57,10 +57,9 @@ object PageRenderer {
 
         return try {
             if (path.startsWith("sfx/") && path.endsWith(".wav")) {
-                val fileName = path.removePrefix("sfx/")
-                if (fileName.contains("..") || fileName.contains('/')) return null
+                if (path.contains("..")) return null
                 return try {
-                    val stream = assets.open("sfx/$fileName")
+                    val stream = assets.open(path)
                     WebResourceResponse(
                         "audio/wav",
                         null,

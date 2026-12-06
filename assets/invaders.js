@@ -119,35 +119,100 @@
             osc.stop(now + dur + 0.01);
         },
         shoot(lvl) {
+            if (playSample('shoot', { rate: 1 + Math.min(0.35, (lvl - 1) * 0.05), vol: 0.8 })) return;
             this.tone(720 + lvl * 45, 220, 0.08, 'sawtooth', 'sfx', 0.45);
         },
         cluck() {
+            if (playSample('invaderkilled', { vol: 0.8 })) return;
             this.tone(420 + Math.random() * 160, 180, 0.11, 'triangle', 'sfx', 0.7);
         },
         hit() {
+            if (playSample('shoot', { rate: 1.5, vol: 0.4 })) return;
             this.tone(240, 110, 0.06, 'square', 'sfx', 0.5);
         },
         powerup() {
+            if (playSample('ufo_highpitch', { channel: 'jingles', vol: 0.7 })) return;
             this.tone(520, 1040, 0.16, 'sine', 'jingles', 0.85);
             setTimeout(() => this.tone(780, 1320, 0.14, 'triangle', 'jingles', 0.7), 65);
         },
         playerHit() {
+            if (playSample('explosion', { vol: 0.9 })) return;
             this.tone(180, 42, 0.34, 'sawtooth', 'sfx', 1.0);
         },
         waveClear() {
+            if (playSample('invaderkilled', { rate: 1.15, vol: 0.6 })) return;
             this.tone(440, 660, 0.14, 'triangle', 'jingles', 0.8);
             setTimeout(() => this.tone(660, 990, 0.2, 'triangle', 'jingles', 0.85), 110);
         },
         bossWarn() {
+            if (playSample('ufo_lowpitch', { channel: 'sirens', vol: 0.75 })) return;
             this.tone(160, 260, 0.24, 'sawtooth', 'sirens', 0.85);
         },
         warp() {
+            if (playSample('ufo_highpitch', { rate: 1.4, channel: 'sirens', vol: 0.6 })) return;
             this.tone(140, 880, 0.55, 'sawtooth', 'sirens', 0.45);
         },
         secondary() {
+            if (playSample('shoot', { rate: 0.55, vol: 1 })) return;
             this.tone(300, 70, 0.22, 'sawtooth', 'sfx', 0.8);
         },
     };
+
+    // --- Arcade samples served from /sfx/invaders/*.wav ---
+    const SAMPLE_NAMES = [
+        'shoot', 'invaderkilled', 'explosion',
+        'fastinvader1', 'fastinvader2', 'fastinvader3', 'fastinvader4',
+        'ufo_highpitch', 'ufo_lowpitch',
+    ];
+    const samples = Object.create(null);
+    const sampleLoading = Object.create(null);
+
+    function loadSample(name) {
+        if (samples[name] || sampleLoading[name]) return;
+        const c = sfx.ensureCtx();
+        if (!c) return;
+        sampleLoading[name] = true;
+        fetch(`/sfx/invaders/${name}.wav`)
+            .then(r => {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.arrayBuffer();
+            })
+            .then(buf => new Promise((resolve, reject) => {
+                c.decodeAudioData(buf, resolve, reject);
+            }))
+            .then(decoded => { samples[name] = decoded; })
+            .catch(() => {})
+            .finally(() => { sampleLoading[name] = false; });
+    }
+
+    function preloadSamples() {
+        SAMPLE_NAMES.forEach(loadSample);
+    }
+
+    // Returns false when the sample is not ready, so callers can fall back to
+    // the synth tone instead of going silent.
+    function playSample(name, opts = {}) {
+        const c = sfx.ensureCtx();
+        if (!c) return false;
+        const buf = samples[name];
+        if (!buf) {
+            loadSample(name);
+            return false;
+        }
+        try {
+            const src = c.createBufferSource();
+            src.buffer = buf;
+            src.playbackRate.value = opts.rate || 1;
+            const gain = c.createGain();
+            gain.gain.value = sfx.getGain(opts.channel || 'sfx') * (opts.vol == null ? 1 : opts.vol);
+            src.connect(gain);
+            gain.connect(c.destination);
+            src.start();
+        } catch (_) {
+            return false;
+        }
+        return true;
+    }
 
     // Game State
     let state = 'attract'; // 'attract' | 'playing' | 'paused' | 'gameover'
@@ -162,6 +227,8 @@
     let rafId = null;
     let lastTime = 0;
     let accumulator = 0;
+    let marchTick = 0;
+    let marchStep = 0;
 
     // Input state
     const keys = new Set();
@@ -949,6 +1016,7 @@
     function startNewGame() {
         if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return;
         sfx.ensureCtx();
+        preloadSamples();
         document.body.classList.add('game-active');
         hideOverlay();
         resetGame('playing');
@@ -1135,6 +1203,20 @@
     function stepGame() {
         const turbo = getTurboMult();
         tickCount++;
+
+        // Marching beat: the classic four-note loop, quicker as the swarm thins.
+        if (state === 'playing' && (enemies.length > 0 || boss)) {
+            const remaining = enemies.length + (boss ? 8 : 0);
+            const interval = Math.max(7, Math.min(40, 6 + remaining * 1.5));
+            if (++marchTick >= interval) {
+                marchTick = 0;
+                marchStep = (marchStep + 1) % 4;
+                playSample('fastinvader' + (marchStep + 1), { channel: 'sirens', vol: 0.5 });
+            }
+        } else {
+            marchTick = 0;
+        }
+
         if (screenShake > 0) screenShake *= 0.86;
         if (waveBannerTimer > 0) waveBannerTimer--;
         if (zoneBannerTimer > 0) zoneBannerTimer--;

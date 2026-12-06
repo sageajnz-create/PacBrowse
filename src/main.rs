@@ -618,6 +618,16 @@ fn lookup_sfx_wav(path: &str) -> Option<&'static [u8]> {
         "siren4.wav" => include_bytes!("../assets/sfx/siren4.wav"),
         "siren4_firstloop.wav" => include_bytes!("../assets/sfx/siren4_firstloop.wav"),
         "start.wav" => include_bytes!("../assets/sfx/start.wav"),
+        // Neon Invaders arcade samples
+        "invaders/shoot.wav" => include_bytes!("../assets/sfx/invaders/shoot.wav"),
+        "invaders/invaderkilled.wav" => include_bytes!("../assets/sfx/invaders/invaderkilled.wav"),
+        "invaders/explosion.wav" => include_bytes!("../assets/sfx/invaders/explosion.wav"),
+        "invaders/fastinvader1.wav" => include_bytes!("../assets/sfx/invaders/fastinvader1.wav"),
+        "invaders/fastinvader2.wav" => include_bytes!("../assets/sfx/invaders/fastinvader2.wav"),
+        "invaders/fastinvader3.wav" => include_bytes!("../assets/sfx/invaders/fastinvader3.wav"),
+        "invaders/fastinvader4.wav" => include_bytes!("../assets/sfx/invaders/fastinvader4.wav"),
+        "invaders/ufo_highpitch.wav" => include_bytes!("../assets/sfx/invaders/ufo_highpitch.wav"),
+        "invaders/ufo_lowpitch.wav" => include_bytes!("../assets/sfx/invaders/ufo_lowpitch.wav"),
         _ => return None,
     })
 }
