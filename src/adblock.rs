@@ -434,6 +434,14 @@ impl AdBlocker {
                 #player-ads,
                 .ytp-ad-overlay-container,
                 .ytp-ad-text-overlay,
+                .ytp-ad-module,
+                .ytp-ad-player-overlay,
+                .ytp-ad-player-overlay-layout,
+                .ytp-ad-image-overlay,
+                .ytp-ad-progress-list,
+                .ytp-ad-survey,
+                .ytp-ad-action-interstitial,
+                .ytp-ad-companion-slot,
                 .ad-container[data-ad-slot],
                 [data-ad-region],
                 .taboola-widget,
@@ -471,6 +479,7 @@ impl AdBlocker {
                         }
                     });
                 };
+                let savedMuted = null;
                 const skipYtAds = () => {
                     hideYtFeedAds();
                     const player = document.querySelector('.html5-video-player');
@@ -481,31 +490,45 @@ impl AdBlocker {
                         const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, button[class*="skip-button"]');
                         if (skipBtn) skipBtn.click();
                         if (video) {
+                            if (savedMuted === null) savedMuted = video.muted;
                             video.muted = true;
                             const src = video.currentSrc || video.src || '';
                             const now = Date.now();
-                            if (video.readyState >= 2 && Number.isFinite(video.duration) && video.duration > 0.5) {
-                                if ((src && src !== lastAdSeekSrc) || (now - lastAdSeekMs > 900)) {
-                                    lastAdSeekSrc = src;
-                                    lastAdSeekMs = now;
-                                    video.currentTime = Math.max(0, video.duration - 0.05);
-                                }
-                            } else {
-                                video.playbackRate = 16;
+                            const canSeek = Number.isFinite(video.duration) && video.duration > 0.5 && video.readyState >= 1;
+                            if (canSeek && ((src && src !== lastAdSeekSrc) || now - lastAdSeekMs > 400)) {
+                                lastAdSeekSrc = src;
+                                lastAdSeekMs = now;
+                                try { video.currentTime = Math.max(0, video.duration - 0.05); } catch (_) {}
+                            }
+                            // Fallback for ads that refuse seeking: run them out fast.
+                            if (video.playbackRate !== 16) {
+                                try { video.playbackRate = 16; } catch (_) {}
                             }
                         }
-                    } else if (wasAd && video) {
+                    } else if (wasAd) {
                         wasAd = false;
                         lastAdSeekSrc = '';
-                        video.playbackRate = 1;
-                        video.muted = false;
+                        if (video) {
+                            try { video.playbackRate = 1; } catch (_) {}
+                            if (savedMuted !== null) {
+                                video.muted = savedMuted;
+                                savedMuted = null;
+                            }
+                        }
                     }
                 };
                 hideYtFeedAds();
-                setInterval(skipYtAds, 250);
+                setInterval(skipYtAds, 150);
+                // React as soon as the player toggles into an ad, instead of
+                // waiting for the next interval tick.
+                let pendingSkip = null;
+                const scheduleSkip = () => {
+                    if (pendingSkip) return;
+                    pendingSkip = setTimeout(() => { pendingSkip = null; skipYtAds(); }, 60);
+                };
                 try {
-                    const obs = new MutationObserver(() => hideYtFeedAds());
-                    obs.observe(document.documentElement, { childList: true, subtree: true });
+                    const obs = new MutationObserver(scheduleSkip);
+                    obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
                 } catch (_) {}
             }
         })();
