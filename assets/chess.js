@@ -1635,7 +1635,7 @@
         ctx.shadowBlur = 0;
         ctx.font = `600 ${Math.max(7, p.w * 0.042)}px 'Segoe UI', system-ui, sans-serif`;
         ctx.fillStyle = 'rgba(160, 190, 230, 0.7)';
-        drawSpacedText('PACBROWSE ARCADE', cx, y + 18, Math.max(1, p.w * 0.012));
+        drawSpacedText('GRIDCADE ARCADE', cx, y + 18, Math.max(1, p.w * 0.012));
         ctx.restore();
         y += 36;
 

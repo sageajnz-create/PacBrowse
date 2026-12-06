@@ -5,7 +5,7 @@ REPO="sageajnz-create/PacBrowse"
 SETUP_URL="https://github.com/${REPO}/releases/latest/download/PacBrowseSetup-linux-x86_64"
 TAR_URL="https://github.com/${REPO}/releases/latest/download/PacBrowse-linux-x86_64.tar.gz"
 
-echo "=== PacBrowse One-Step Installer (Linux / Bazzite) ==="
+echo "=== GridCade One-Step Installer (Linux / Bazzite) ==="
 
 ensure_runtime_deps() {
     local bin_path="$1"
@@ -47,20 +47,20 @@ INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/PacBrowse"
 
 if [ -f "$INSTALL_DIR/profiles/browser_data.json" ] && [ -f "$INSTALL_DIR/pacbrowse" ]; then
     TMP_TAR="/tmp/PacBrowse-linux-x86_64.tar.gz"
-    echo "Existing PacBrowse install detected at $INSTALL_DIR — updating in-place (preserving profiles/)..."
+    echo "Existing GridCade install detected at $INSTALL_DIR — updating in-place (preserving profiles/)..."
     curl -fL --progress-bar "$TAR_URL" -o "$TMP_TAR"
     tar -xzf "$TMP_TAR" -C "$INSTALL_DIR" ./pacbrowse ./icon.png 2>/dev/null || tar -xzf "$TMP_TAR" -C "$INSTALL_DIR" pacbrowse icon.png
     chmod +x "$INSTALL_DIR/pacbrowse"
     rm -f "$TMP_TAR"
     ensure_runtime_deps "$INSTALL_DIR/pacbrowse"
-    echo "Updated PacBrowse! Your claimed profile and bookmarks were preserved."
+    echo "Updated GridCade! Your claimed profile and bookmarks were preserved."
 elif [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
     TMP_SETUP="/tmp/PacBrowseSetup-linux-x86_64"
-    echo "Downloading PacBrowse Setup..."
+    echo "Downloading GridCade Setup..."
     curl -fL --progress-bar "$SETUP_URL" -o "$TMP_SETUP"
     chmod +x "$TMP_SETUP"
     ensure_runtime_deps "$TMP_SETUP"
-    echo "Launching PacBrowse Setup..."
+    echo "Launching GridCade Setup..."
     exec "$TMP_SETUP"
 else
     INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/PacBrowse"
@@ -78,11 +78,11 @@ else
     cat > "$APP_DIR/pacbrowse.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=PacBrowse
+Name=GridCade
 Exec=$INSTALL_DIR/pacbrowse
 Icon=$INSTALL_DIR/icon.png
 Categories=Network;WebBrowser;
 Terminal=false
 EOF
-    echo "Installed PacBrowse to $INSTALL_DIR"
+    echo "Installed GridCade to $INSTALL_DIR"
 fi

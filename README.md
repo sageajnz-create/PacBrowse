@@ -1,12 +1,17 @@
-# PacBrowse
+# GridCade
 
 <p align="center">
-  <img src="assets/icon.png" alt="PacBrowse Icon" width="96" />
+  <img src="assets/icon.png" alt="GridCade Icon" width="96" />
 </p>
 
 <p align="center">
-  <strong>Blazingly fast, lightweight native web browser built with Rust</strong><br>
-  Edge WebView2 on Windows &bull; Native Wayland/X11 GTK3 + WebKit2GTK 4.1 on Linux/Bazzite
+  <strong>Blazingly fast, lightweight native web browser with built-in Pac-Man, Neon Invaders, Chess &amp; Ghost-Shield AdBlock</strong><br>
+  <em>(formerly PacBrowse — internal IDs, <code>pacbrowse://</code> URLs, and <code>.pacbrowse</code> saves remain 100% compatible)</em><br>
+  Edge WebView2 on Windows &bull; Native Wayland/X11 GTK3 + WebKit2GTK 4.1 on Linux/Bazzite &bull; Android &amp; Android TV
+</p>
+
+<p align="center">
+  <img src="docs/showcase.jpg" alt="GridCade Showcase — Pac-Man, Chess, and Neon Invaders" width="720" />
 </p>
 
 🌐 **Landing Page & Downloads**: https://sageajnz-create.github.io/PacBrowse/  
@@ -29,7 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/sageajnz-create/PacBrowse/main/inst
 Or download [`PacBrowseSetup-linux-x86_64`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowseSetup-linux-x86_64) or [`PacBrowse-linux-x86_64.tar.gz`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-linux-x86_64.tar.gz) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest).
 
 ### Android (APK)
-Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-android.apk) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest) and install it on Android 8.0+ (API 26+), phones, tablets, or **Android TV**. Includes full multi-tab browsing, Ghost-Shield AdBlock, Chrome-style Downloads, touch + D-Pad/controller controls for Pac-Man, Neon Invaders and Chess, 4-channel Sound Mixer, and `.pacbrowse` save import/export.
+Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-android.apk) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest) and install it on Android 8.0+ (API 26+), phones, tablets, or **Android TV**. Includes full multi-tab browsing, Ghost-Shield AdBlock, Chrome-style Downloads, touch + D-Pad/controller controls for Pac-Man, Neon Invaders and Chess, 4-channel Sound Mixer, and `.pacbrowse` save import/export (display name **GridCade**, package ID `com.pacbrowse.app` preserved for seamless updates).
 
 ---
 

@@ -166,12 +166,12 @@ const WEBSTORE_INSTALL_SCRIPT: &str = r#"
             const btn = document.createElement('button');
             btn.id = 'pb-cws-install-btn';
             btn.type = 'button';
-            btn.textContent = '🧩 Add to PacBrowse';
+            btn.textContent = '🧩 Add to GridCade';
             btn.style.cssText = 'background:linear-gradient(135deg,#38bdf8,#2563eb);color:#fff;border:none;border-radius:9px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;';
             const msg = document.createElement('span');
             msg.id = 'pb-cws-status';
             msg.style.cssText = 'max-width:280px;font-size:12px;color:#94a3b8;line-height:1.3;';
-            msg.textContent = 'Install directly via PacBrowse';
+            msg.textContent = 'Install directly via GridCade';
             btn.addEventListener('click', () => {
                 if (installing) return;
                 installing = true;
@@ -195,7 +195,7 @@ const WEBSTORE_INSTALL_SCRIPT: &str = r#"
                 b.dataset.pbCwsAttached = '1';
                 const inlineBtn = document.createElement('button');
                 inlineBtn.type = 'button';
-                inlineBtn.textContent = '🧩 Add to PacBrowse';
+                inlineBtn.textContent = '🧩 Add to GridCade';
                 inlineBtn.style.cssText = 'margin-left:10px;background:linear-gradient(135deg,#38bdf8,#2563eb);color:#fff;border:none;border-radius:999px;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 6px 20px rgba(37,99,235,0.35);';
                 inlineBtn.addEventListener('click', (e) => {
                     e.preventDefault();
@@ -215,7 +215,7 @@ const WEBSTORE_INSTALL_SCRIPT: &str = r#"
         const msg = document.getElementById('pb-cws-status');
         if (btn) {
             btn.disabled = false;
-            btn.textContent = ok ? '✓ Installed in PacBrowse' : '🧩 Retry Install';
+            btn.textContent = ok ? '✓ Installed in GridCade' : '🧩 Retry Install';
         }
         if (msg) {
             msg.style.color = ok ? '#6ee7b7' : '#fda4af';
@@ -1348,7 +1348,7 @@ fn publish_self_window(ipc_port: Option<u16>, tabs: &[Tab], active_tab_id: u64) 
             .iter()
             .find(|t| t.id == active_tab_id)
             .map(|t| t.title.as_str())
-            .unwrap_or("PacBrowse");
+            .unwrap_or("GridCade");
         window_ipc::publish_self(port, title, tabs.len());
     }
 }
@@ -1532,7 +1532,7 @@ fn main() {
     gamepad::start_gamepad_thread(proxy.clone());
 
     let window_builder = WindowBuilder::new()
-        .with_title("PacBrowse")
+        .with_title("GridCade")
         .with_decorations(false)
         .with_visible(false)
         .with_maximized(true)
@@ -2648,9 +2648,9 @@ fn main() {
                         IpcMsg::LoadFromDocuments => {
                             let dir = BrowserData::saves_dir_path();
                             let picked = rfd::FileDialog::new()
-                                .set_title("Load PacBrowse Save")
+                                .set_title("Load GridCade Save")
                                 .set_directory(&dir)
-                                .add_filter("PacBrowse Save", &["pacbrowse", "json"])
+                                .add_filter("GridCade Save", &["pacbrowse", "json"])
                                 .pick_file();
                             if let Some(path) = picked {
                                 let res = match std::fs::read_to_string(&path) {

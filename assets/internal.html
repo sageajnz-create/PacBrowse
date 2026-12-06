@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>PacBrowse</title>
+<title>GridCade</title>
 <style>
     :root {
         --bg-page: #090d16;
@@ -433,16 +433,19 @@
     <aside class="sidebar">
         <div class="side-brand">
             <svg width="24" height="24" viewBox="0 0 38 38" fill="none">
-                <circle cx="19" cy="19" r="17" fill="#FFD700"/>
-                <path d="M19 19 L36 10 L36 28 Z" fill="#0D1322"/>
+                <rect x="2" y="2" width="34" height="34" rx="9" fill="#050e24" stroke="#38bdf8" stroke-width="2"/>
+                <polygon points="13.5,12.5 12.2,8.2 16,10.5 18.2,7.2 20.5,11 18.8,12.5" fill="#FFD700"/>
+                <path d="M20 19 L27 14.2 A9 9 0 0 0 18.5 11.5 C14.5 11.8 11.8 15 11.5 19 L14.8 20.4 L11.5 22.8 L13.2 26.5 L11.5 28.5 H23.5 L22 25.8 A9 9 0 0 0 27 23.8 Z" fill="#FFD700"/>
+                <path d="M27.3 14.8 A9 9 0 0 1 27.3 23.2" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round"/>
+                <circle cx="20.5" cy="14.5" r="1.7" fill="#38bdf8"/>
             </svg>
-            PacBrowse
+            GridCade
         </div>
         <button class="nav-item" data-page="settings">⚙ Settings & AdBlock</button>
         <button class="nav-item" data-page="bookmarks">★ Bookmarks</button>
         <button class="nav-item" data-page="history">🕒 History</button>
         <button class="nav-item" data-page="downloads">⬇ Downloads</button>
-        <button class="nav-item" data-page="newtab">🎮 Pac-Man Home</button>
+        <button class="nav-item" data-page="newtab">🎮 Arcade Home</button>
     </aside>
 
     <main class="main" id="content"></main>
@@ -501,7 +504,7 @@
         const rules = Array.isArray(s.custom_block_rules) ? s.custom_block_rules : [];
         content.innerHTML = `
             <h1>Settings & AdBlock</h1>
-            <p class="subtitle">Customize PacBrowse, search engine, and your built-in AdBlocker.</p>
+            <p class="subtitle">Customize GridCade, search engine, and your built-in AdBlocker.</p>
 
             <div class="card">
                 <div class="card-title">Built-in AdBlock <span class="stat-badge">${DATA.total_ads_blocked || 0} total blocked</span></div>
@@ -557,14 +560,14 @@
                 <div class="row">
                     <div>
                         <div class="row-label">CRT Scanlines</div>
-                        <div class="row-desc">Enable retro arcade scanlines over the Pac-Man game screen.</div>
+                        <div class="row-desc">Enable retro arcade scanlines over the built-in games screen.</div>
                     </div>
                     <label class="switch"><input type="checkbox" id="set-crt" ${s.crt_enabled !== false ? 'checked' : ''}><span class="slider"></span></label>
                 </div>
                 <div class="row">
                     <div>
                         <div class="row-label">Work Mode</div>
-                        <div class="row-desc">Turn off Pac-Man on New Tab and switch to a clean interactive theme-matched ASCII canvas home screen.</div>
+                        <div class="row-desc">Hide Pac-Man, Invaders &amp; Chess on New Tab and switch to a clean interactive theme-matched ASCII canvas home screen.</div>
                     </div>
                     <label class="switch"><input type="checkbox" id="set-workmode" ${s.work_mode ? 'checked' : ''}><span class="slider"></span></label>
                 </div>
@@ -590,7 +593,7 @@
                 <div class="row row-mobile-stack">
                     <div style="flex:1">
                         <div class="row-label">Global Leaderboard Server URL</div>
-                        <div class="row-desc">Optional Cloudflare Worker URL for the worldwide Pac-Man leaderboard.</div>
+                        <div class="row-desc">Optional Cloudflare Worker URL for worldwide Pac-Man, Invaders &amp; Chess leaderboards.</div>
                     </div>
                     <input type="text" class="settings-text-input" id="set-lb-endpoint" value="${esc(s.leaderboard_endpoint || '')}" placeholder="https://pacbrowse-lb.your-name.workers.dev">
                 </div>
@@ -639,7 +642,7 @@
                 <div class="row">
                     <div>
                         <div class="row-label">Install from Chrome Web Store, Archive, or Folder</div>
-                        <div class="row-desc">Paste a Chrome Web Store URL / ID, pick a <code>.crx</code> / <code>.zip</code> file, or load an unpacked folder (or click <strong>🧩 Add to PacBrowse</strong> directly on Chrome Web Store pages).</div>
+                        <div class="row-desc">Paste a Chrome Web Store URL / ID, pick a <code>.crx</code> / <code>.zip</code> file, or load an unpacked folder (or click <strong>🧩 Add to GridCade</strong> directly on Chrome Web Store pages).</div>
                     </div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap">
                         <button class="btn" id="ext-archive-btn">📦 Install .crx / .zip</button>
@@ -784,7 +787,7 @@
         const loginBrowsers = (DETECTED_BROWSERS || []).filter(b => b.has_logins).map(b => b.name);
         if (loginBrowsers.length > 0) {
             document.getElementById('cred-detected-desc').textContent =
-                `Detected login stores in: ${loginBrowsers.join(', ')}. OS keyrings encrypt external DBs, so export Passwords.csv from your browser and import it here — new logins in PacBrowse auto-save per user.`;
+                `Detected login stores in: ${loginBrowsers.join(', ')}. OS keyrings encrypt external DBs, so export Passwords.csv from your browser and import it here — new logins in GridCade auto-save per user.`;
         }
         window.__onPasswordImportResult = (added) => {
             const st = document.getElementById('cred-import-status');
@@ -978,7 +981,7 @@
                 if (added > 0 || addedCreds > 0) {
                     st.textContent = `Imported ${added} bookmarks and ${addedCreds} saved logins!`;
                 } else {
-                    st.textContent = 'All selected bookmarks and logins are already in PacBrowse.';
+                    st.textContent = 'All selected bookmarks and logins are already in GridCade.';
                 }
             }
             if (added > 0 || addedCreds > 0) setTimeout(() => location.reload(), 650);

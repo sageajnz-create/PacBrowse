@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>New Tab — PacBrowse</title>
+<title>New Tab — GridCade</title>
 <style>
     :root {
         --accent: #ffd700;
@@ -1089,10 +1089,10 @@
         <canvas id="work-bg-canvas"></canvas>
         <div class="landing-hub" id="landing-hub">
             <div class="brand-header">
-                <img class="brand-logo" src="/*ICON_DATA_URI*/" alt="PacBrowse" />
+                <img class="brand-logo" src="/*ICON_DATA_URI*/" alt="GridCade" />
                 <div class="brand-wordmark">
-                    <span class="brand-title"><span class="bt-pac">PAC</span><span class="bt-browse">BROWSE</span></span>
-                    <span class="brand-sub">ARCADE &bull; SHIELD &bull; PCB-NET</span>
+                    <span class="brand-title"><span class="bt-pac">GRID</span><span class="bt-browse">CADE</span></span>
+                    <span class="brand-sub">ARCADE &bull; CHESS &bull; SHIELD</span>
                 </div>
             </div>
 
@@ -2469,7 +2469,7 @@
     }
 
     function displayTitle(title, url) {
-        if (title && title !== 'New Tab' && title !== 'New Tab — PacBrowse') return title;
+        if (title && title !== 'New Tab' && title !== 'New Tab — GridCade' && title !== 'New Tab — PacBrowse') return title;
         try {
             const u = new URL(url);
             if (u.protocol === 'http:' || u.protocol === 'https:') {

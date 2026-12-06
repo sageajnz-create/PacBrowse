@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>PacBrowse Setup</title>
+<title>GridCade Setup</title>
 <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
     html, body {
@@ -168,10 +168,13 @@
     <div class="titlebar" id="titlebar">
         <div class="titlebar-left">
             <svg width="20" height="20" viewBox="0 0 38 38" fill="none">
-                <circle cx="19" cy="19" r="17" fill="#FFD700"/>
-                <path d="M19 19 L36 10 L36 28 Z" fill="#050811"/>
+                <rect x="2" y="2" width="34" height="34" rx="9" fill="#050e24" stroke="#38bdf8" stroke-width="2"/>
+                <polygon points="13.5,12.5 12.2,8.2 16,10.5 18.2,7.2 20.5,11 18.8,12.5" fill="#FFD700"/>
+                <path d="M20 19 L27 14.2 A9 9 0 0 0 18.5 11.5 C14.5 11.8 11.8 15 11.5 19 L14.8 20.4 L11.5 22.8 L13.2 26.5 L11.5 28.5 H23.5 L22 25.8 A9 9 0 0 0 27 23.8 Z" fill="#FFD700"/>
+                <path d="M27.3 14.8 A9 9 0 0 1 27.3 23.2" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round"/>
+                <circle cx="20.5" cy="14.5" r="1.7" fill="#38bdf8"/>
             </svg>
-            <span>PacBrowse Setup</span>
+            <span>GridCade Setup</span>
         </div>
         <button class="close-btn" id="btn-close" title="Cancel Setup">✕</button>
     </div>
@@ -187,8 +190,8 @@
 
             <!-- Step 1: Location & Shortcuts -->
             <div class="step-pane active" id="step-1">
-                <h1>Install PacBrowse</h1>
-                <p class="sub">Blazing-fast web browser with built-in AdBlock and classic Pac-Man.</p>
+                <h1>Install GridCade</h1>
+                <p class="sub">Blazing-fast native web browser with Ghost-Shield AdBlock, Pac-Man, Neon Invaders &amp; Chess.</p>
                 <div class="card">
                     <div style="font-size:12px;font-weight:700;color:#ffd700;text-transform:uppercase">Install Folder</div>
                     <div class="input-row">
@@ -204,7 +207,7 @@
             <div class="step-pane" id="step-2">
                 <h1>Choose Your Arcade Tag</h1>
                 <div class="callout">
-                    <strong>No accounts needed!</strong> There are no passwords, emails, or sign-ups. Your tag, customized Pac, and Pac-Man high scores are stored locally right inside your browser.
+                    <strong>No accounts needed!</strong> There are no passwords, emails, or sign-ups. Your tag, customized Pac, and Pac-Man, Invaders &amp; Chess scores are stored locally right inside your browser.
                 </div>
                 <div class="card">
                     <div style="font-size:12px;font-weight:700;color:#ffd700;text-transform:uppercase">Arcade Tag (Optional)</div>
@@ -218,19 +221,19 @@
             <!-- Step 3: Import Bookmarks -->
             <div class="step-pane" id="step-3">
                 <h1>Import Your Bookmarks</h1>
-                <p class="sub">PacBrowse detected these browsers on your PC. Select any you'd like to import compatible bookmarks from:</p>
+                <p class="sub">GridCade detected these browsers on your PC. Select any you'd like to import compatible bookmarks from:</p>
                 <div class="card" id="browsers-list">
                     <div class="sub">Scanning installed browsers...</div>
                 </div>
-                <div class="sub" style="font-size:11.5px">Note: Browsers lock saved passwords &amp; live login cookies with OS encryption, so they cannot be read directly. PacBrowse enables built-in password autosave so your logins are remembered once you sign in.</div>
+                <div class="sub" style="font-size:11.5px">Note: Browsers lock saved passwords &amp; live login cookies with OS encryption, so they cannot be read directly. GridCade enables built-in password autosave so your logins are remembered once you sign in.</div>
             </div>
 
             <!-- Step 4: Done -->
             <div class="step-pane" id="step-4">
-                <h1>PacBrowse is Ready!</h1>
+                <h1>GridCade is Ready!</h1>
                 <p class="sub" id="done-summary">Installation complete.</p>
                 <div class="card">
-                    <label class="check-row"><input type="checkbox" id="opt-launch" checked> Launch PacBrowse now</label>
+                    <label class="check-row"><input type="checkbox" id="opt-launch" checked> Launch GridCade now</label>
                 </div>
             </div>
         </div>

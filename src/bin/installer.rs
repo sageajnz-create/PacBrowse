@@ -101,7 +101,7 @@ fn main() {
     let proxy = event_loop.create_proxy();
 
     let mut wb = WindowBuilder::new()
-        .with_title("PacBrowse Setup")
+        .with_title("GridCade Setup")
         .with_inner_size(LogicalSize::new(560.0, 480.0))
         .with_resizable(false)
         .with_decorations(false);
@@ -161,7 +161,7 @@ fn main() {
                         }
                         SetupIpc::BrowseDir => {
                             if let Some(dir) = rfd::FileDialog::new()
-                                .set_title("Choose PacBrowse Install Folder")
+                                .set_title("Choose GridCade Install Folder")
                                 .set_directory(&default_dir)
                                 .pick_folder()
                             {
@@ -274,15 +274,15 @@ fn main() {
 
                                 if create_desktop && let Some(desk) = dirs::desktop_dir() {
                                     #[cfg(target_os = "windows")]
-                                    create_shortcut(&exe_path, &desk.join("PacBrowse.lnk"));
+                                    create_shortcut(&exe_path, &desk.join("GridCade.lnk"));
                                     #[cfg(not(target_os = "windows"))]
                                     {
                                         let desktop_entry = format!(
-                                            "[Desktop Entry]\nType=Application\nName=PacBrowse\nExec={}\nIcon={}\nCategories=Network;WebBrowser;\nTerminal=false\n",
+                                            "[Desktop Entry]\nType=Application\nName=GridCade\nExec={}\nIcon={}\nCategories=Network;WebBrowser;\nTerminal=false\n",
                                             exe_path.display(),
                                             target_dir.join("icon.png").display()
                                         );
-                                        let p = desk.join("PacBrowse.desktop");
+                                        let p = desk.join("GridCade.desktop");
                                         let _ = fs::write(&p, &desktop_entry);
                                         #[cfg(unix)]
                                         {
@@ -294,7 +294,7 @@ fn main() {
                                 if create_start_menu && let Some(roaming) = dirs::data_dir() {
                                     #[cfg(target_os = "windows")]
                                     {
-                                        let start_lnk = roaming.join(r"Microsoft\Windows\Start Menu\Programs\PacBrowse.lnk");
+                                        let start_lnk = roaming.join(r"Microsoft\Windows\Start Menu\Programs\GridCade.lnk");
                                         create_shortcut(&exe_path, &start_lnk);
                                     }
                                     #[cfg(not(target_os = "windows"))]
@@ -302,7 +302,7 @@ fn main() {
                                         let app_dir = roaming.join("applications");
                                         let _ = fs::create_dir_all(&app_dir);
                                         let desktop_entry = format!(
-                                            "[Desktop Entry]\nType=Application\nName=PacBrowse\nExec={}\nIcon={}\nCategories=Network;WebBrowser;\nTerminal=false\n",
+                                            "[Desktop Entry]\nType=Application\nName=GridCade\nExec={}\nIcon={}\nCategories=Network;WebBrowser;\nTerminal=false\n",
                                             exe_path.display(),
                                             target_dir.join("icon.png").display()
                                         );

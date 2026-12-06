@@ -85,7 +85,7 @@ pub fn install_tab_hooks(
                 && let Ok(resp) = env_ref.CreateWebResourceResponse(
                     None,
                     403,
-                    w!("Blocked by PacBrowse AdBlock"),
+                    w!("Blocked by GridCade AdBlock"),
                     w!("Content-Type: text/plain"),
                 )
             {

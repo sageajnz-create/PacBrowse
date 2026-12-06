@@ -870,7 +870,7 @@
     .omni-sugg-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
     .omni-sugg-url { font-size: 11px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
 
-    /* PacBrowse Main Browser Menu (Comet-style with left flyout submenus) */
+    /* GridCade Main Browser Menu (Comet-style with left flyout submenus) */
     /* Separate popup window for the settings menu: match original menu styling,
        only hide everything except the dropdown. Submenus use original .pm-submenu. */
     html.popup-settings { background: transparent; }
@@ -1660,12 +1660,13 @@
 <div class="chrome-root">
     <!-- Custom Frameless Titlebar & Tabs -->
     <div class="titlebar-row" id="titlebar-row">
-        <div class="brand-badge" id="brand-drag" title="PacBrowse">
+        <div class="brand-badge" id="brand-drag" title="GridCade">
             <svg width="22" height="22" viewBox="0 0 38 38" fill="none">
                 <rect x="2" y="2" width="34" height="34" rx="9" fill="#050e24" stroke="#38bdf8" stroke-width="2"/>
-                <path d="M17.5 19 L27 13.5 A10.5 10.5 0 1 0 27 24.5 Z" fill="#FFD700"/>
-                <circle cx="18.5" cy="13" r="1.6" fill="#04091a"/>
-                <circle cx="29.5" cy="19" r="2.6" fill="#7dd3fc" stroke="#ffd700" stroke-width="0.9"/>
+                <polygon points="13.5,12.5 12.2,8.2 16,10.5 18.2,7.2 20.5,11 18.8,12.5" fill="#FFD700"/>
+                <path d="M20 19 L27 14.2 A9 9 0 0 0 18.5 11.5 C14.5 11.8 11.8 15 11.5 19 L14.8 20.4 L11.5 22.8 L13.2 26.5 L11.5 28.5 H23.5 L22 25.8 A9 9 0 0 0 27 23.8 Z" fill="#FFD700"/>
+                <path d="M27.3 14.8 A9 9 0 0 1 27.3 23.2" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round"/>
+                <circle cx="20.5" cy="14.5" r="1.7" fill="#38bdf8"/>
             </svg>
         </div>
         <div class="tab-strip" id="tab-bar"></div>
@@ -1694,7 +1695,7 @@
         <button class="icon-btn" id="btn-reload" title="Reload (Ctrl+R)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
         </button>
-        <button class="icon-btn" id="btn-home" title="Home (Pac-Man New Tab)">
+        <button class="icon-btn" id="btn-home" title="Home (GridCade Arcade New Tab)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
         </button>
 
@@ -1802,7 +1803,7 @@
     <div class="ctrl-cmd-backdrop" id="ctrl-cmd-backdrop">
         <div class="ctrl-cmd-panel" role="dialog" aria-label="Controller Menu">
             <div class="ctrl-cmd-head">
-                <span>🎮 PacBrowse Controls</span>
+                <span>🎮 GridCade Controls</span>
                 <span class="ctrl-cmd-hints">[D-Pad] Move • [A] Select • [B/Start] Close</span>
             </div>
             <div class="ctrl-cmd-grid" id="ctrl-cmd-grid"></div>
@@ -1822,7 +1823,7 @@
         </div>
     </div>
 
-    <!-- PacBrowse Main Browser Menu -->
+    <!-- GridCade Main Browser Menu -->
     <div class="settings-dropdown" id="settings-dropdown">
         <div class="pm-item">
             <div class="pm-left">
@@ -1950,7 +1951,7 @@
                 </div>
                 <div class="pm-sep"></div>
                 <div class="pm-item"><span class="pm-label">CRT Scanlines</span><label class="sd-switch"><input type="checkbox" id="sd-crt" checked><span class="sd-slider"></span></label></div>
-                <div class="pm-item"><span class="pm-label">Work Mode (No Pac-Man)</span><label class="sd-switch"><input type="checkbox" id="sd-workmode"><span class="sd-slider"></span></label></div>
+                <div class="pm-item"><span class="pm-label">Work Mode (Hide Arcade)</span><label class="sd-switch"><input type="checkbox" id="sd-workmode"><span class="sd-slider"></span></label></div>
                 <div class="pm-item" id="pm-appearance-pac"><div class="pm-left"><span>🎨</span><span class="pm-label">Customize Your Pac</span></div></div>
             </div>
         </div>
@@ -1964,7 +1965,7 @@
             <div class="pm-submenu">
                 <div class="pm-item" id="pm-find"><div class="pm-left"><span class="pm-label">Find in page</span></div><div class="pm-right">Ctrl+F</div></div>
                 <div class="pm-item" id="pm-import-bm"><div class="pm-left"><span class="pm-label">Import bookmarks...</span></div></div>
-                <div class="pm-item" id="pm-pacman"><div class="pm-left"><span class="pm-label">Play Pac-Man</span></div></div>
+                <div class="pm-item" id="pm-pacman"><div class="pm-left"><span class="pm-label">Play Arcade &amp; Chess</span></div></div>
             </div>
         </div>
 
@@ -2733,7 +2734,7 @@
     }
 
     function displayTitle(title, url) {
-        if (title && title !== 'New Tab' && title !== 'New Tab — PacBrowse') return title;
+        if (title && title !== 'New Tab' && title !== 'New Tab — GridCade' && title !== 'New Tab — PacBrowse') return title;
         try {
             const u = new URL(url);
             if (u.protocol === 'http:' || u.protocol === 'https:') {
@@ -3169,7 +3170,7 @@
             wmBtn.classList.toggle('to-work', !isWork);
             wmBtn.textContent = isWork ? '🕹️ Arcade' : '💼 Work';
             wmBtn.title = isWork
-                ? 'Switch to Arcade Mode (interactive Pac-Man home)'
+                ? 'Switch to Arcade Mode (Pac-Man, Invaders & Chess home)'
                 : 'Switch to Work Mode (clean focus home screen)';
         }
         const uname = state.username || 'Guest';
@@ -4031,7 +4032,7 @@
                         work_mode: !!cachedSettings.work_mode,
                     });
                 }},
-                { icon: '🎮', label: 'Pac-Man', run: () => sendIpc({ type: 'navigate', url: 'pacbrowse://newtab' }) },
+                { icon: '🎮', label: 'Arcade Hub', run: () => sendIpc({ type: 'navigate', url: 'pacbrowse://newtab' }) },
                 { icon: '🔍', label: 'Find in Page', run: () => toggleFindBar(true) },
             ];
         }

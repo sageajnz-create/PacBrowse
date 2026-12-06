@@ -218,7 +218,7 @@ class MainActivity : AppCompatActivity() {
             if (!content.isNullOrBlank() && data.importSaveJson(content)) {
                 saveData()
                 refreshInternalPages()
-                toast("Imported PacBrowse save!")
+                toast("Imported GridCade save!")
             } else {
                 toast("Invalid .pacbrowse save file")
             }
@@ -235,7 +235,7 @@ class MainActivity : AppCompatActivity() {
             contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(data.toSaveJson().toByteArray())
             }
-            toast("Exported PacBrowse save!")
+            toast("Exported GridCade save!")
         } catch (e: Exception) {
             toast("Export failed: ${e.message}")
         }
@@ -1313,7 +1313,7 @@ class MainActivity : AppCompatActivity() {
         if (omniboxInput.hasFocus()) return
         omniboxInput.setText(url)
         omniboxLock.text = when {
-            url.startsWith("pacbrowse://") -> "🟡"
+            url.startsWith("pacbrowse://") -> "💠"
             url.startsWith("https://") -> "🔒"
             else -> "🌐"
         }
