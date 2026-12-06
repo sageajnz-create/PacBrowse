@@ -400,8 +400,20 @@ enum IpcMsg {
 
 fn collect_session_urls(tabs: &[Tab]) -> Vec<String> {
     tabs.iter()
-        .map(|t| t.url.clone())
-        .filter(|u| !u.is_empty())
+        .map(|t| {
+            // Prefer the live document URL: SPAs (YouTube, etc.) change the
+            // address through the History API, which never fires a navigation
+            // event, so `t.url` can be stale (e.g. the homepage instead of the
+            // video actually being watched).
+            let live = t.webview.url().unwrap_or_default();
+            let url = if live.is_empty() || live == "about:blank" {
+                t.url.clone()
+            } else {
+                live
+            };
+            normalize_display_url(&url)
+        })
+        .filter(|u| !u.is_empty() && u != "about:blank")
         .collect()
 }
 
