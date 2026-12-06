@@ -35,6 +35,35 @@ pub struct SharedBlockerState {
     pub saved_credentials: Vec<(String, String, String)>,
 }
 
+/// True for popups that belong to an OAuth / SSO flow. These must be opened as
+/// real popup windows (with `window.opener` preserved) instead of being turned
+/// into tabs, or the provider can never hand the token back to the opener.
+pub fn is_auth_popup_url(url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url) else {
+        return false;
+    };
+    let host = u.host_str().unwrap_or("").to_ascii_lowercase();
+    let path = u.path().to_ascii_lowercase();
+    let known_host = matches!(
+        host.as_str(),
+        "accounts.google.com"
+            | "accounts.youtube.com"
+            | "login.microsoftonline.com"
+            | "login.live.com"
+            | "appleid.apple.com"
+            | "id.twitch.tv"
+    ) || (host == "github.com" && path.starts_with("/login/oauth"))
+        || (host.ends_with("facebook.com") && path.contains("/oauth"))
+        || (host == "discord.com" && path.starts_with("/oauth"))
+        || (host == "twitter.com" && path.contains("/oauth"))
+        || host == "api.twitter.com"
+        || (host == "twitch.tv" && path.contains("/oauth"));
+    known_host
+        || path.contains("/oauth")
+        || path.contains("/gsi/")
+        || path.contains("/sso/")
+}
+
 pub fn install_tab_hooks(
     webview: &WebView,
     tab_id: u64,

@@ -3355,6 +3355,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_auth_popup_detection() {
+        // Google Identity Services / OAuth popups must stay real popups.
+        assert!(platform::is_auth_popup_url(
+            "https://accounts.google.com/gsi/select?client_id=x&ux_mode=popup"
+        ));
+        assert!(platform::is_auth_popup_url(
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id=x"
+        ));
+        assert!(platform::is_auth_popup_url(
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+        ));
+        assert!(platform::is_auth_popup_url("https://github.com/login/oauth/authorize"));
+        assert!(platform::is_auth_popup_url("https://example.com/oauth/callback"));
+        // Ordinary popups still become tabs.
+        assert!(!platform::is_auth_popup_url("https://example.com/article"));
+        assert!(!platform::is_auth_popup_url("https://github.com/sageajnz-create/PacBrowse"));
+        assert!(!platform::is_auth_popup_url("about:blank"));
+        assert!(!platform::is_auth_popup_url("not a url"));
+    }
+
+    #[test]
     fn test_same_origin_for_spa_url_updates() {
         // Same origin, different path/query: accepted (e.g. YouTube video).
         assert!(same_origin(

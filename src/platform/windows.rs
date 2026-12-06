@@ -173,6 +173,14 @@ pub fn install_tab_hooks(
                 return Ok(());
             }
             let target_url = take_pwstr(uri_ptr);
+
+            // OAuth / SSO popups need a real popup window: the opener script
+            // must receive a live WindowProxy, otherwise the token can never
+            // be handed back and sign-in silently dead-ends.
+            if crate::platform::is_auth_popup_url(&target_url) {
+                return Ok(());
+            }
+
             let _ = args.SetHandled(true);
 
             let (block_popups, adblock_on, wl, rules, page_url) = shared_pop
