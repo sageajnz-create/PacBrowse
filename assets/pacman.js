@@ -2150,6 +2150,39 @@
         }
     }
 
+    // Pac-Man is baked into one sprite (glow + body) so the mouth wedge stays
+    // transparent and the board shows through, instead of the glow disc filling
+    // it. Cached per color, radius, mouth-angle bucket and device pixel ratio.
+    const pacSprites = new Map();
+    function getPacSprite(bodyColor, glowColor, radius, mouth) {
+        const step = Math.PI / 48;
+        const bucket = Math.round(mouth / step);
+        const key = `${bodyColor}|${glowColor}|${radius}|${bucket}|${dpr}`;
+        let sprite = pacSprites.get(key);
+        if (sprite) return sprite;
+        const blur = 14;
+        const pad = blur * 2;
+        const size = Math.max(2, Math.ceil((radius + pad) * 2));
+        const cv = document.createElement('canvas');
+        cv.width = Math.ceil(size * dpr);
+        cv.height = Math.ceil(size * dpr);
+        const g = cv.getContext('2d');
+        g.scale(dpr, dpr);
+        g.translate(size / 2, size / 2);
+        const m = bucket * step;
+        g.fillStyle = bodyColor;
+        g.shadowColor = glowColor;
+        g.shadowBlur = blur;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.arc(0, 0, radius, m, Math.PI * 2 - m);
+        g.closePath();
+        g.fill();
+        sprite = { cv, size };
+        pacSprites.set(key, sprite);
+        return sprite;
+    }
+
     function drawPacman() {
         const pacStyle = getPacStyle();
         trail = trail.filter(t => t.life > 0);
@@ -2196,16 +2229,11 @@
         }
 
         const radius = TILE * 0.44;
-        drawGlow(pacman.x, pacman.y, hexToRgba(pacStyle.color, 0.7), radius, 14);
+        const pacSprite = getPacSprite(pacStyle.color, hexToRgba(pacStyle.color, 0.7), radius, pacman.mouth);
         ctx.save();
         ctx.translate(pacman.x, pacman.y);
         ctx.rotate(pacman.dir.angle);
-        ctx.fillStyle = pacStyle.color;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.arc(0, 0, radius, pacman.mouth, Math.PI * 2 - pacman.mouth);
-        ctx.closePath();
-        ctx.fill();
+        ctx.drawImage(pacSprite.cv, -pacSprite.size / 2, -pacSprite.size / 2, pacSprite.size, pacSprite.size);
         ctx.restore();
 
         if (pacman.dir.x !== 0) {
