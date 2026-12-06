@@ -74,11 +74,11 @@ const CONTROLLER_JS: &str = include_str!("../assets/controller.js");
 const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
 const ARCADE_BG_JPG: &[u8] = include_bytes!("../assets/arcade-bg.jpg");
-const ZONE_1_JPG: &[u8] = include_bytes!("../assets/art/zone-1-cyan-nebula.jpg");
-const ZONE_2_JPG: &[u8] = include_bytes!("../assets/art/zone-2-solar-forge.jpg");
-const ZONE_3_JPG: &[u8] = include_bytes!("../assets/art/zone-3-emerald-expanse.jpg");
-const ZONE_4_JPG: &[u8] = include_bytes!("../assets/art/zone-4-crimson-void.jpg");
-const ZONE_5_JPG: &[u8] = include_bytes!("../assets/art/zone-5-frostbite-belt.jpg");
+const ZONE_1_WEBP: &[u8] = include_bytes!("../assets/art/zone-1-cyan-nebula.webp");
+const ZONE_2_WEBP: &[u8] = include_bytes!("../assets/art/zone-2-solar-forge.webp");
+const ZONE_3_WEBP: &[u8] = include_bytes!("../assets/art/zone-3-emerald-expanse.webp");
+const ZONE_4_WEBP: &[u8] = include_bytes!("../assets/art/zone-4-crimson-void.webp");
+const ZONE_5_WEBP: &[u8] = include_bytes!("../assets/art/zone-5-frostbite-belt.webp");
 
 const SHORTCUT_INIT_SCRIPT: &str = r#"
 (function() {
@@ -626,11 +626,11 @@ fn lookup_sfx_wav(path: &str) -> Option<&'static [u8]> {
 fn lookup_art(name: &str) -> Option<(&'static [u8], &'static str)> {
     Some(match name {
         "arcade-bg.jpg" => (ARCADE_BG_JPG, "image/jpeg"),
-        "zone-1-cyan-nebula.jpg" => (ZONE_1_JPG, "image/jpeg"),
-        "zone-2-solar-forge.jpg" => (ZONE_2_JPG, "image/jpeg"),
-        "zone-3-emerald-expanse.jpg" => (ZONE_3_JPG, "image/jpeg"),
-        "zone-4-crimson-void.jpg" => (ZONE_4_JPG, "image/jpeg"),
-        "zone-5-frostbite-belt.jpg" => (ZONE_5_JPG, "image/jpeg"),
+        "zone-1-cyan-nebula.webp" => (ZONE_1_WEBP, "image/webp"),
+        "zone-2-solar-forge.webp" => (ZONE_2_WEBP, "image/webp"),
+        "zone-3-emerald-expanse.webp" => (ZONE_3_WEBP, "image/webp"),
+        "zone-4-crimson-void.webp" => (ZONE_4_WEBP, "image/webp"),
+        "zone-5-frostbite-belt.webp" => (ZONE_5_WEBP, "image/webp"),
         _ => return None,
     })
 }

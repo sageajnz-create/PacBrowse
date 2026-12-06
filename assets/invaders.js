@@ -231,7 +231,7 @@
     const ZONES = [
         {
             name: 'CYAN NEBULA',
-            art: 'pacbrowse://zone-1-cyan-nebula.jpg',
+            art: 'zone-1-cyan-nebula.webp',
             sky: ['#030614', '#091128'],
             grid: 'rgba(56, 189, 248, 0.06)',
             star: '226, 232, 240',
@@ -247,7 +247,7 @@
         },
         {
             name: 'SOLAR FORGE',
-            art: 'pacbrowse://zone-2-solar-forge.jpg',
+            art: 'zone-2-solar-forge.webp',
             sky: ['#120402', '#2e0c03'],
             grid: 'rgba(251, 146, 60, 0.08)',
             star: '254, 215, 170',
@@ -262,7 +262,7 @@
         },
         {
             name: 'EMERALD EXPANSE',
-            art: 'pacbrowse://zone-3-emerald-expanse.jpg',
+            art: 'zone-3-emerald-expanse.webp',
             sky: ['#02120c', '#062018'],
             grid: 'rgba(52, 211, 153, 0.07)',
             star: '209, 250, 229',
@@ -277,7 +277,7 @@
         },
         {
             name: 'CRIMSON VOID',
-            art: 'pacbrowse://zone-4-crimson-void.jpg',
+            art: 'zone-4-crimson-void.webp',
             sky: ['#0d0208', '#22040f'],
             grid: 'rgba(244, 114, 182, 0.07)',
             star: '251, 207, 232',
@@ -292,7 +292,7 @@
         },
         {
             name: 'FROSTBITE BELT',
-            art: 'pacbrowse://zone-5-frostbite-belt.jpg',
+            art: 'zone-5-frostbite-belt.webp',
             sky: ['#030918', '#0b2242'],
             grid: 'rgba(186, 230, 253, 0.08)',
             star: '240, 249, 255',
@@ -333,7 +333,11 @@
                 cv.getContext('2d').drawImage(img, 0, 0, W, H);
                 entry.canvas = cv;
             };
-            img.src = zone.art;
+            // Root-relative: resolves against the internal page origin on
+            // desktop (pacbrowse://newtab or http://pacbrowse.newtab) and on
+            // Android (https://pacbrowse.app). A pacbrowse:// subresource URL
+            // does not load reliably in the WebView.
+            img.src = `/${zone.art}`;
             zoneArtCache.set(zone.art, entry);
         }
         return entry.canvas;
