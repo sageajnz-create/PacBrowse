@@ -777,16 +777,12 @@ fn build_tab_webview(
                 .and_then(|m| m.get(&cur_id).or_else(|| m.get(&tab_id)).cloned())
                 .unwrap_or_else(|| "https://www.google.com".to_string());
             let exts = ext_proto.read().map(|g| g.clone()).unwrap_or_default();
-            let is_newtab_like = !matches!(page, "offline" | "settings" | "bookmarks" | "history" | "downloads");
-            let had_pending = is_newtab_like && !guard.pending_restore_session.is_empty();
             let resp = render_custom_page(page, &guard, &retry, &exts);
             drop(guard);
-            if had_pending
-                && let Ok(mut g) = data_proto.write()
-            {
-                g.pending_restore_session.clear();
-                g.save();
-            }
+            // Keep `pending_restore_session` in memory until the user clicks
+            // Restore or Dismiss: clearing it here made the Restore button a
+            // no-op. It is already cleared in the saved profile at startup, so
+            // it can't re-prompt after a relaunch.
             resp
         });
     }
