@@ -6,7 +6,7 @@ use std::path::PathBuf;
 #[derive(Debug, Clone)]
 pub enum UserEvent {
     ChromeIpc(String),
-    PageIpc(String),
+    PageIpc { tab_id: u64, raw: String },
     PageTitleChanged { tab_id: u64, title: String },
     PageUrlChanged { tab_id: u64, url: String },
     AdBlocked { tab_id: u64 },

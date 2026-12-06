@@ -247,6 +247,9 @@ enum IpcMsg {
     NavBack,
     NavForward,
     NavReload,
+    /// Sent by the injected history hook when an SPA changes the address
+    /// without a real navigation. The host validates the origin before use.
+    UrlChanged { url: String },
     NewTab { url: Option<String> },
     CloseTab { id: u64 },
     SwitchTab { id: u64 },
@@ -527,6 +530,15 @@ fn to_webview_url(url: &str) -> String {
         return format!("http://pacbrowse.{page}/{suffix}");
     }
     url.to_string()
+}
+
+/// True when both URLs share scheme, host and port. Used to accept SPA URL
+/// updates from a page only while it stays on the origin it actually loaded.
+fn same_origin(claimed: &str, current: &str) -> bool {
+    match (url::Url::parse(claimed), url::Url::parse(current)) {
+        (Ok(a), Ok(b)) => a.origin() == b.origin(),
+        _ => false,
+    }
 }
 
 fn normalize_display_url(raw: &str) -> String {
@@ -816,8 +828,39 @@ fn build_tab_webview(
                 let _ = proxy_url.send_event(UserEvent::PageUrlChanged { tab_id, url: clean });
             }
         })
+        .with_initialization_script(
+            r#"
+            (() => {
+                try {
+                    if (window.__pacUrlWatch) return;
+                    window.__pacUrlWatch = true;
+                    const ping = () => {
+                        try {
+                            if (window.ipc && typeof window.ipc.postMessage === 'function') {
+                                window.ipc.postMessage(JSON.stringify({ type: 'url_changed', url: location.href }));
+                            }
+                        } catch (_) {}
+                    };
+                    for (const m of ['pushState', 'replaceState']) {
+                        const orig = history[m];
+                        if (typeof orig !== 'function') continue;
+                        history[m] = function () {
+                            const r = orig.apply(this, arguments);
+                            ping();
+                            return r;
+                        };
+                    }
+                    window.addEventListener('popstate', ping);
+                    window.addEventListener('hashchange', ping);
+                } catch (_) {}
+            })();
+            "#,
+        )
         .with_ipc_handler(move |req| {
-            let _ = proxy_ipc.send_event(UserEvent::PageIpc(req.body().to_string()));
+            let _ = proxy_ipc.send_event(UserEvent::PageIpc {
+                tab_id,
+                raw: req.body().to_string(),
+            });
         });
     let webview = host.build(builder).expect("Failed to build tab WebView");
 
@@ -1977,11 +2020,42 @@ fn main() {
                         let _ = chrome_webview.evaluate_script(&js);
                     }
                 }
-                UserEvent::ChromeIpc(raw) | UserEvent::PageIpc(raw) => {
+                ue @ (UserEvent::ChromeIpc(_) | UserEvent::PageIpc { .. }) => {
+                    let (raw, page_tab_id) = match ue {
+                        UserEvent::ChromeIpc(raw) => (raw, None),
+                        UserEvent::PageIpc { tab_id, raw } => (raw, Some(tab_id)),
+                        _ => return,
+                    };
                     let Ok(msg) = serde_json::from_str::<IpcMsg>(&raw) else {
                         return;
                     };
+                    // SPA URL update: only trust it when it stays on the same
+                    // origin as the page actually loaded in that tab, so a page
+                    // can never spoof the address bar onto another site.
+                    if let Some(tid) = page_tab_id
+                        && let IpcMsg::UrlChanged { url } = &msg
+                    {
+                        let claimed = normalize_display_url(url);
+                        let mut accepted = false;
+                        if let Some(t) = tabs.iter_mut().find(|t| t.id == tid) {
+                            let current = t.webview.url().unwrap_or_else(|_| t.url.clone());
+                            if same_origin(&claimed, &current) && claimed != t.url {
+                                t.url = claimed.clone();
+                                accepted = true;
+                            }
+                        }
+                        if accepted {
+                            if let Ok(mut g) = shared_blocker.write() {
+                                g.tab_urls.insert(tid, claimed);
+                            }
+                            let g = data.read().unwrap();
+                            sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                        }
+                        return;
+                    }
                     match msg {
+                        // Handled above for page IPC (origin-checked); chrome IPC never sends it.
+                        IpcMsg::UrlChanged { .. } => {}
                         IpcMsg::Navigate { url } => {
                             let resolved = {
                                 let g = data.read().unwrap();
@@ -3279,6 +3353,21 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_same_origin_for_spa_url_updates() {
+        // Same origin, different path/query: accepted (e.g. YouTube video).
+        assert!(same_origin(
+            "https://www.youtube.com/watch?v=abc123",
+            "https://www.youtube.com/"
+        ));
+        assert!(same_origin("https://example.com/a", "https://example.com/b"));
+        // Cross-origin claims are rejected.
+        assert!(!same_origin("https://evil.com/", "https://example.com/"));
+        assert!(!same_origin("http://example.com/", "https://example.com/"));
+        assert!(!same_origin("https://sub.example.com/", "https://example.com/"));
+        assert!(!same_origin("not a url", "https://example.com/"));
+    }
 
     #[test]
     fn test_extract_pacbrowse_page() {
