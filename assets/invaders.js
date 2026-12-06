@@ -119,7 +119,7 @@
             osc.stop(now + dur + 0.01);
         },
         shoot(lvl) {
-            if (playSample('shoot', { rate: 1 + Math.min(0.35, (lvl - 1) * 0.05), vol: 0.8 })) return;
+            if (playSample('shoot', { rate: 1 + Math.min(0.15, (lvl - 1) * 0.03), vol: 0.8 })) return;
             this.tone(720 + lvl * 45, 220, 0.08, 'sawtooth', 'sfx', 0.45);
         },
         cluck() {
@@ -127,7 +127,7 @@
             this.tone(420 + Math.random() * 160, 180, 0.11, 'triangle', 'sfx', 0.7);
         },
         hit() {
-            if (playSample('shoot', { rate: 1.5, vol: 0.4 })) return;
+            if (playSample('shoot', { rate: 1.25, vol: 0.4 })) return;
             this.tone(240, 110, 0.06, 'square', 'sfx', 0.5);
         },
         powerup() {
@@ -149,7 +149,7 @@
             this.tone(160, 260, 0.24, 'sawtooth', 'sirens', 0.85);
         },
         warp() {
-            if (playSample('ufo_highpitch', { rate: 1.4, channel: 'sirens', vol: 0.6 })) return;
+            if (playSample('ufo_highpitch', { rate: 1.25, channel: 'sirens', vol: 0.6 })) return;
             this.tone(140, 880, 0.55, 'sawtooth', 'sirens', 0.45);
         },
         secondary() {
@@ -200,11 +200,20 @@
             return false;
         }
         try {
+            const rate = opts.rate || 1;
             const src = c.createBufferSource();
             src.buffer = buf;
-            src.playbackRate.value = opts.rate || 1;
+            src.playbackRate.value = rate;
+            const level = sfx.getGain(opts.channel || 'sfx') * (opts.vol == null ? 1 : opts.vol);
             const gain = c.createGain();
-            gain.gain.value = sfx.getGain(opts.channel || 'sfx') * (opts.vol == null ? 1 : opts.vol);
+            const now = c.currentTime;
+            const dur = buf.duration / rate;
+            // Tiny attack/release envelope: removes edge clicks without
+            // changing the character of the sample.
+            gain.gain.setValueAtTime(0.0001, now);
+            gain.gain.linearRampToValueAtTime(level, now + 0.003);
+            gain.gain.setValueAtTime(level, now + Math.max(0.01, dur - 0.012));
+            gain.gain.linearRampToValueAtTime(0.0001, now + dur);
             src.connect(gain);
             gain.connect(c.destination);
             src.start();
@@ -1211,7 +1220,7 @@
             if (++marchTick >= interval) {
                 marchTick = 0;
                 marchStep = (marchStep + 1) % 4;
-                playSample('fastinvader' + (marchStep + 1), { channel: 'sirens', vol: 0.5 });
+                playSample('fastinvader' + (marchStep + 1), { channel: 'sirens', vol: 0.4 });
             }
         } else {
             marchTick = 0;
