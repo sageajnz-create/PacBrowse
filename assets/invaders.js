@@ -144,6 +144,9 @@
         warp() {
             this.tone(140, 880, 0.55, 'sawtooth', 'sirens', 0.45);
         },
+        secondary() {
+            this.tone(300, 70, 0.22, 'sawtooth', 'sfx', 0.8);
+        },
     };
 
     // Game State
@@ -166,6 +169,8 @@
     let dpadVec = { x: 0, y: 0 };
     let pointerTarget = null;
     let pointerDown = false;
+    let pointerSecondary = false;
+    let pointerFromMouse = false;
 
     // Weapon families (Path B): each has its own firing pattern and color.
     const WEAPON_DEFS = {
@@ -193,6 +198,7 @@
         heat: 0, // 0..100
         overheated: false,
         fireCd: 0,
+        secondaryCd: 0,
         invuln: 0,
         tilt: 0,
     };
@@ -903,6 +909,7 @@
         player.heat = 0;
         player.overheated = false;
         player.fireCd = 0;
+        player.secondaryCd = 0;
         player.invuln = 60;
         spawnWave(1);
         updateHUD();
@@ -1015,6 +1022,29 @@
             addPopup(player.x, player.y - 26, 'OVERHEAT!', '#fb7185');
         }
         if (state === 'playing') sfx.shoot(lvl);
+    }
+
+    // Secondary weapon (right mouse button): slow, heavy, piercing plasma orb.
+    function fireSecondary() {
+        if (player.overheated || player.secondaryCd > 0) return;
+        player.secondaryCd = 42;
+        player.heat = Math.min(100, player.heat + 16);
+        if (player.heat >= 100) {
+            player.overheated = true;
+            addPopup(player.x, player.y - 26, 'OVERHEAT!', '#fb7185');
+        }
+        bullets.push({
+            x: player.x,
+            y: player.y - 22,
+            vx: 0,
+            vy: -7.4,
+            dmg: 4,
+            col: '#e879f9',
+            plasma: true,
+            kind: 'secondary',
+            pierce: true,
+        });
+        if (state === 'playing') sfx.secondary();
     }
 
     function damagePlayer() {
@@ -1156,7 +1186,10 @@
             if (mag > 1) { mx /= mag; my /= mag; }
 
             const speed = 5.4 * turbo;
-            if (pointerTarget && pointerDown) {
+            // Mouse steering: the ship follows the cursor automatically; any
+            // keyboard / stick input takes over while it is held.
+            const usePointer = pointerTarget && (pointerFromMouse || pointerDown) && mag < 0.15;
+            if (usePointer) {
                 const dx = pointerTarget.x - player.x;
                 const dy = pointerTarget.y - player.y;
                 player.x += Math.max(-speed * 1.4, Math.min(speed * 1.4, dx * 0.28));
@@ -1172,7 +1205,7 @@
             player.y = Math.max(H * 0.45, Math.min(H - 28, player.y));
 
             const tvAutoFire = !!(window.__PACBROWSE_TV_MODE && !player.overheated && player.heat < 74 && (enemies.length > 0 || boss));
-        const firing = keys.has(' ') || keys.has('z') || keys.has('Z') || pointerDown || gpFire || tvAutoFire;
+            const firing = keys.has(' ') || keys.has('z') || keys.has('Z') || pointerDown || gpFire || tvAutoFire;
             if (firing) {
                 firePlayerWeapon();
             } else {
@@ -1181,7 +1214,10 @@
             }
         }
 
+        if (pointerSecondary) fireSecondary();
+
         if (player.fireCd > 0) player.fireCd--;
+        if (player.secondaryCd > 0) player.secondaryCd--;
         if (player.invuln > 0) player.invuln--;
         if (player.overheated) {
             player.heat = Math.max(0, player.heat - 1.35);
@@ -2017,6 +2053,17 @@
                 ctx.lineTo(b.x - 3, b.y + 3);
                 ctx.closePath();
                 ctx.fill();
+            } else if (b.kind === 'secondary') {
+                drawGlow(b.x, b.y, b.col, 8, 14);
+                ctx.fillStyle = '#f5d0fe';
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, 5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = b.col;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, 8.5, tickCount * 0.2, tickCount * 0.2 + Math.PI * 1.5);
+                ctx.stroke();
             } else {
                 drawGlow(b.x, b.y - 1, b.col, b.plasma ? 4 : 3, 8);
                 ctx.fillStyle = b.col;
@@ -2150,6 +2197,11 @@
             ctx.fillRect(16, H - 24, 124, 10);
             ctx.fillStyle = player.overheated ? '#ef4444' : (player.heat > 70 ? '#f59e0b' : '#38bdf8');
             ctx.fillRect(18, H - 22, 120 * (player.heat / 100), 6);
+            const secReady = 1 - Math.min(1, player.secondaryCd / 42);
+            ctx.fillStyle = 'rgba(232, 121, 249, 0.22)';
+            ctx.fillRect(18, H - 12, 120, 3);
+            ctx.fillStyle = '#e879f9';
+            ctx.fillRect(18, H - 12, 120 * secReady, 3);
             ctx.font = 'bold 10px Cascadia Mono, Consolas, monospace';
             ctx.fillStyle = player.overheated ? '#fca5a5' : '#94a3b8';
             ctx.textAlign = 'left';
@@ -2331,26 +2383,54 @@
             if (isArcadeOnly() && e.target && e.target.closest && e.target.closest('.pacman-overlay')) return;
             if (state === 'attract' || state === 'gameover') startNewGame();
         });
+        const setPointerTarget = (e) => {
+            const rect = canvas.getBoundingClientRect();
+            pointerTarget = {
+                x: ((e.clientX - rect.left) / rect.width) * W,
+                y: ((e.clientY - rect.top) / rect.height) * H,
+            };
+        };
+        const overUi = (e) => !!(e.target && e.target.closest && e.target.closest('button, input, .arcade-joystick, .floating-dpad, .pacman-overlay'));
         stageWrap.addEventListener('pointerdown', (e) => {
             if (!isMyGame() || state !== 'playing') return;
-            if (e.target && e.target.closest && e.target.closest('button, input, .arcade-joystick, .floating-dpad, .pacman-overlay')) return;
-            const rect = canvas.getBoundingClientRect();
-            pointerDown = true;
-            pointerTarget = {
-                x: ((e.clientX - rect.left) / rect.width) * W,
-                y: ((e.clientY - rect.top) / rect.height) * H,
-            };
+            if (overUi(e)) return;
+            if (e.pointerType === 'mouse') {
+                pointerFromMouse = true;
+                setPointerTarget(e);
+                if (e.button === 2) pointerSecondary = true;
+                else if (e.button === 0) pointerDown = true;
+            } else {
+                pointerFromMouse = false;
+                setPointerTarget(e);
+                pointerDown = true;
+            }
         });
         stageWrap.addEventListener('pointermove', (e) => {
-            if (!isMyGame() || !pointerDown) return;
-            const rect = canvas.getBoundingClientRect();
-            pointerTarget = {
-                x: ((e.clientX - rect.left) / rect.width) * W,
-                y: ((e.clientY - rect.top) / rect.height) * H,
-            };
+            if (!isMyGame() || state !== 'playing') return;
+            if (overUi(e)) return;
+            if (e.pointerType === 'mouse') {
+                // Ship follows the mouse even without a button held.
+                pointerFromMouse = true;
+                setPointerTarget(e);
+            } else if (pointerDown) {
+                setPointerTarget(e);
+            }
         });
-        window.addEventListener('pointerup', () => { pointerDown = false; });
-        window.addEventListener('pointercancel', () => { pointerDown = false; });
+        stageWrap.addEventListener('pointerleave', () => {
+            if (pointerFromMouse) pointerTarget = null;
+        });
+        // Right-click is our secondary weapon, not a browser context menu.
+        stageWrap.addEventListener('contextmenu', (e) => {
+            if (isMyGame()) e.preventDefault();
+        });
+        window.addEventListener('pointerup', (e) => {
+            if (e.button === 2) pointerSecondary = false;
+            else pointerDown = false;
+        });
+        window.addEventListener('pointercancel', () => {
+            pointerDown = false;
+            pointerSecondary = false;
+        });
     }
 
     if (launchPlayBtn) {
