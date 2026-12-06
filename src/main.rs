@@ -778,6 +778,41 @@ fn build_tab_webview(
     {
         use wry::WebViewBuilderExtWindows;
         builder = builder.with_browser_extensions_enabled(true);
+        // wry installs its own NewWindowRequested handler that marks every
+        // popup as handled (killing window.opener) unless we provide one.
+        // This is the hook that decides Allow (real popup), Deny or tab.
+        let shared_pop = shared_blocker.clone();
+        let proxy_pop = proxy.clone();
+        builder = builder.with_new_window_req_handler(move |uri, _features| {
+            // OAuth / SSO popups must stay real popups so the provider can
+            // hand the token back to the opener script. `about:blank` is
+            // included because Google Identity Services opens a blank popup
+            // first and navigates it from the opener; WebView2 only raises
+            // this event after user activation.
+            if uri == "about:blank" || platform::is_auth_popup_url(&uri) {
+                return wry::NewWindowResponse::Allow;
+            }
+            let (block_popups, adblock_on, wl, rules, page_url) = shared_pop
+                .read()
+                .map(|g| {
+                    (
+                        g.block_popups,
+                        g.adblock_enabled,
+                        g.whitelisted_domains.clone(),
+                        g.custom_block_rules.clone(),
+                        g.tab_urls.get(&tab_id).cloned(),
+                    )
+                })
+                .unwrap_or((true, true, Default::default(), Vec::new(), None));
+            if block_popups
+                && adblock::AdBlocker::should_block(adblock_on, &uri, page_url.as_deref(), &wl, &rules)
+            {
+                let _ = proxy_pop.send_event(UserEvent::AdBlocked { tab_id });
+            } else {
+                let _ = proxy_pop.send_event(UserEvent::OpenNewTab { url: uri });
+            }
+            wry::NewWindowResponse::Deny
+        });
     }
     if register_pacbrowse_protocol {
         builder = builder.with_custom_protocol("pacbrowse".to_string(), move |_webview_id, request| {

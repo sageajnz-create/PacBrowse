@@ -8,7 +8,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     BrowserExtensionEnableCompletedHandler, BrowserExtensionRemoveCompletedHandler,
     BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
-    NavigationCompletedEventHandler, NewWindowRequestedEventHandler,
+    NavigationCompletedEventHandler,
     ProfileAddBrowserExtensionCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler,
     StateChangedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
 };
@@ -161,58 +161,8 @@ pub fn install_tab_hooks(
         let _ = core.add_NavigationCompleted(&handler, &mut token);
     }
 
-    // 3. NewWindowRequested -> open target="_blank" in a new PacBrowse tab (or block ad popups)
-    unsafe {
-        let mut token = 0i64;
-        let shared_pop = shared.clone();
-        let proxy_pop = proxy.clone();
-        let handler = NewWindowRequestedEventHandler::create(Box::new(move |_sender, args| {
-            let Some(args) = args else { return Ok(()) };
-            let mut uri_ptr = PWSTR::null();
-            if args.Uri(&mut uri_ptr).is_err() {
-                return Ok(());
-            }
-            let target_url = take_pwstr(uri_ptr);
-
-            // OAuth / SSO popups need a real popup window: the opener script
-            // must receive a live WindowProxy, otherwise the token can never
-            // be handed back and sign-in silently dead-ends.
-            if crate::platform::is_auth_popup_url(&target_url) {
-                return Ok(());
-            }
-
-            let _ = args.SetHandled(true);
-
-            let (block_popups, adblock_on, wl, rules, page_url) = shared_pop
-                .read()
-                .map(|g| {
-                    (
-                        g.block_popups,
-                        g.adblock_enabled,
-                        g.whitelisted_domains.clone(),
-                        g.custom_block_rules.clone(),
-                        g.tab_urls.get(&tab_id).cloned(),
-                    )
-                })
-                .unwrap_or((true, true, Default::default(), Vec::new(), None));
-
-            let is_ad = AdBlocker::should_block(
-                adblock_on,
-                &target_url,
-                page_url.as_deref(),
-                &wl,
-                &rules,
-            );
-            if block_popups && is_ad {
-                let _ = proxy_pop.send_event(UserEvent::AdBlocked { tab_id });
-                return Ok(());
-            }
-
-            let _ = proxy_pop.send_event(UserEvent::OpenNewTab { url: target_url });
-            Ok(())
-        }));
-        let _ = core.add_NewWindowRequested(&handler, &mut token);
-    }
+    // 3. New window requests are handled by wry's `with_new_window_req_handler`
+    //    (set in `build_tab_webview`), which can allow real popups for OAuth.
 
     // 4. DownloadStarting -> suppress default WebView2 UI & track downloads in PacBrowse
     unsafe {
