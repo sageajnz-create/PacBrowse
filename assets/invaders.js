@@ -685,7 +685,7 @@
 
         if (pattern === 0) {
             // Boss Wave every 5 waves!
-            const hp = 45 + wNum * 12;
+            const hp = 50 + wNum * 16;
             boss = {
                 x: W / 2,
                 y: -60,
@@ -706,7 +706,9 @@
             return;
         }
 
-        const hpBoost = Math.floor((wNum - 1) / 5);
+        // Steeper than the old one-level-every-five-waves: enemies gain a
+        // level of health every two waves instead of every five.
+        const hpBoost = Math.floor((wNum - 1) * 0.5);
         const rng = mulberry32(wNum * 2654435761 + 1013904223);
         let fIdx = Math.floor(rng() * FORMATIONS.length);
         if (fIdx === lastFormationIdx && FORMATIONS.length > 1) {
@@ -717,7 +719,7 @@
         const placements = formation.build(rng, wNum);
 
         // Elite chance grows with the wave: tougher, faster, gold-crowned birds.
-        const eliteChance = Math.min(0.35, 0.08 + wNum * 0.015);
+        const eliteChance = Math.min(0.5, 0.08 + wNum * 0.022);
         for (const p of placements) {
             if (p.x < 42 || p.x > W - 42 || p.y < 24 || p.y > H * 0.6) continue;
             const e = makeEnemy(p.x, p.y, p.tier, hpBoost, p.mode, p.phase);
@@ -1160,7 +1162,7 @@
             }
 
             // Occasional dive bomber
-            if (state === 'playing' && !e.diving && e.tier === 2 && Math.random() < 0.0012 * (1 + wave * 0.08)) {
+            if (state === 'playing' && !e.diving && e.tier === 2 && Math.random() < 0.0015 * (1 + wave * 0.18)) {
                 e.diving = true;
                 const ang = Math.atan2(player.y - e.y, player.x - e.x);
                 e.diveVx = Math.cos(ang) * 2.5;
@@ -1170,13 +1172,13 @@
             // Egg / Plasma Drop
             e.fireCd -= turbo;
             if (e.fireCd <= 0) {
-                e.fireCd = (Math.max(55, 195 - wave * 6) + Math.random() * 140) * (e.elite ? 0.65 : 1);
-                if (Math.random() < 0.45) {
+                e.fireCd = (Math.max(28, 150 - wave * 5) + Math.random() * Math.max(45, 130 - wave * 4)) * (e.elite ? 0.65 : 1);
+                if (Math.random() < Math.min(0.85, 0.4 + wave * 0.03)) {
                     enemyBullets.push({
                         x: e.x,
                         y: e.y + 12,
                         vx: (e.tier === 2 ? (player.x - e.x) * 0.004 : 0),
-                        vy: 2.7 + Math.min(2.2, wave * 0.14),
+                        vy: 2.7 + Math.min(3.6, wave * 0.18),
                         egg: true,
                     });
                 }
@@ -1232,26 +1234,28 @@
                 boss.x += boss.vx * turbo;
                 if (boss.x < 75 || boss.x > W - 75) boss.vx *= -1;
             }
+            // Bosses also speed up as the waves climb.
+            const bossRate = Math.max(0.55, 1 - wave * 0.02);
             boss.fireTimer -= turbo;
             if (boss.fireTimer <= 0) {
                 boss.phase = (boss.phase + 1) % 3;
                 if (boss.phase === 0) {
                     for (let a = -2; a <= 2; a++) {
-                        enemyBullets.push({ x: boss.x + a * 18, y: boss.y + 34, vx: a * 0.75, vy: 3.3, egg: true });
+                        enemyBullets.push({ x: boss.x + a * 18, y: boss.y + 34, vx: a * 0.75, vy: 3.6, egg: true });
                     }
-                    boss.fireTimer = 50;
+                    boss.fireTimer = 50 * bossRate;
                 } else if (boss.phase === 1) {
                     const ang = Math.atan2(player.y - boss.y, player.x - boss.x);
-                    for (let k = -1; k <= 1; k++) {
-                        const a = ang + k * 0.22;
-                        enemyBullets.push({ x: boss.x, y: boss.y + 30, vx: Math.cos(a) * 3.8, vy: Math.sin(a) * 3.8, egg: false });
+                    for (let k = -2; k <= 2; k++) {
+                        const a = ang + k * 0.18;
+                        enemyBullets.push({ x: boss.x, y: boss.y + 30, vx: Math.cos(a) * 4.2, vy: Math.sin(a) * 4.2, egg: false });
                     }
-                    boss.fireTimer = 42;
+                    boss.fireTimer = 42 * bossRate;
                 } else {
                     for (let a = -3; a <= 3; a++) {
-                        enemyBullets.push({ x: boss.x, y: boss.y + 26, vx: a * 1.1, vy: 3.0, egg: false });
+                        enemyBullets.push({ x: boss.x, y: boss.y + 26, vx: a * 1.2, vy: 3.3, egg: false });
                     }
-                    boss.fireTimer = 65;
+                    boss.fireTimer = 65 * bossRate;
                 }
             }
 
