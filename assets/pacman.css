@@ -60,6 +60,20 @@ body.game-active .pacman-canvas-frame {
     z-index: 4;
 }
 
+/* Invaders has detailed painted backdrops: a soft CRT instead of the full
+   scanline weight, so the lines do not beat against the art. */
+body.invaders-active .pacman-stage-wrap.crt .pacman-canvas-frame::after {
+    background:
+        repeating-linear-gradient(
+            to bottom,
+            rgba(0, 0, 0, calc(0.18 * var(--crt-strength, 1))) 0px,
+            rgba(0, 0, 0, calc(0.18 * var(--crt-strength, 1))) 2px,
+            rgba(180, 225, 255, calc(0.03 * var(--crt-strength, 1))) 2px,
+            rgba(180, 225, 255, calc(0.03 * var(--crt-strength, 1))) 4px
+        );
+    box-shadow: inset 0 0 calc(30px * var(--crt-strength, 1)) rgba(0, 0, 0, calc(0.42 * var(--crt-strength, 1)));
+}
+
 #pacman-canvas,
 #invaders-canvas {
     display: block;

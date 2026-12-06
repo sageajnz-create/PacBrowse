@@ -1077,6 +1077,7 @@
     }
 
     function exitToLanding() {
+        document.body.classList.remove('invaders-active');
         if (isArcadeOnly()) {
             if (state === 'playing' || state === 'paused') submitFinalScore();
             if (window.ipc && typeof window.ipc.postMessage === 'function') {
@@ -2698,6 +2699,7 @@
         resizeCanvas,
         updateHUD,
         stopForSwitch() {
+            document.body.classList.remove('invaders-active');
             if (state === 'playing' || state === 'paused') submitFinalScore();
             resetGame('attract');
             hideOverlay();
@@ -2708,6 +2710,8 @@
             }
         },
         activate() {
+            // Lighter CRT for the painted backdrops (see pacman.css).
+            document.body.classList.add('invaders-active');
             resizeCanvas();
             updateHUD();
             if (isArcadeOnly()) {
