@@ -78,6 +78,12 @@ object PageRenderer {
                 "icon.png" -> return openBinaryAsset(assets, "icon.png", "image/png")
                 "arcade-bg.jpg" -> return openBinaryAsset(assets, "arcade-bg.jpg", "image/jpeg")
                 "favicon.ico" -> return openBinaryAsset(assets, "icon.png", "image/png")
+                "zone-1-cyan-nebula.jpg",
+                "zone-2-solar-forge.jpg",
+                "zone-3-emerald-expanse.jpg",
+                "zone-4-crimson-void.jpg",
+                "zone-5-frostbite-belt.jpg" ->
+                    return openBinaryAsset(assets, "art/$path", "image/jpeg")
             }
 
             val html = renderFromLoader(path.ifEmpty { "newtab" }, data, retryUrl) { name ->
@@ -178,6 +184,7 @@ object PageRenderer {
                     .replace("/*ARCADE_BG_DATA_URI*/", "/arcade-bg.jpg")
                     .replace("pacbrowse://icon.png", "/icon.png")
                     .replace("pacbrowse://arcade-bg.jpg", "/arcade-bg.jpg")
+                    .replace("pacbrowse://zone-", "/zone-")
                     .replace("/*HIGH_SCORE*/0", data.pacman.highScore.toString())
                     .replace("/*PACMAN_STATS_JSON*/{}", pacJson)
                     .replace("/*LEADERBOARD_ENDPOINT_JSON*/\"\"", endpointJson)

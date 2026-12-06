@@ -231,6 +231,7 @@
     const ZONES = [
         {
             name: 'CYAN NEBULA',
+            art: 'pacbrowse://zone-1-cyan-nebula.jpg',
             sky: ['#030614', '#091128'],
             grid: 'rgba(56, 189, 248, 0.06)',
             star: '226, 232, 240',
@@ -246,6 +247,7 @@
         },
         {
             name: 'SOLAR FORGE',
+            art: 'pacbrowse://zone-2-solar-forge.jpg',
             sky: ['#120402', '#2e0c03'],
             grid: 'rgba(251, 146, 60, 0.08)',
             star: '254, 215, 170',
@@ -260,6 +262,7 @@
         },
         {
             name: 'EMERALD EXPANSE',
+            art: 'pacbrowse://zone-3-emerald-expanse.jpg',
             sky: ['#02120c', '#062018'],
             grid: 'rgba(52, 211, 153, 0.07)',
             star: '209, 250, 229',
@@ -274,6 +277,7 @@
         },
         {
             name: 'CRIMSON VOID',
+            art: 'pacbrowse://zone-4-crimson-void.jpg',
             sky: ['#0d0208', '#22040f'],
             grid: 'rgba(244, 114, 182, 0.07)',
             star: '251, 207, 232',
@@ -288,6 +292,7 @@
         },
         {
             name: 'FROSTBITE BELT',
+            art: 'pacbrowse://zone-5-frostbite-belt.jpg',
             sky: ['#030918', '#0b2242'],
             grid: 'rgba(186, 230, 253, 0.08)',
             star: '240, 249, 255',
@@ -310,6 +315,28 @@
     }
     function currentZone() {
         return ZONES[Math.max(0, zoneIdx)];
+    }
+
+    // Packaged zone paintings. Each is pre-scaled once to the canvas size so
+    // the per-frame cost is a single drawImage.
+    const zoneArtCache = new Map();
+    function getZoneArt(zone) {
+        if (!zone.art) return null;
+        let entry = zoneArtCache.get(zone.art);
+        if (!entry) {
+            const img = new Image();
+            entry = { canvas: null };
+            img.onload = () => {
+                const cv = document.createElement('canvas');
+                cv.width = W;
+                cv.height = H;
+                cv.getContext('2d').drawImage(img, 0, 0, W, H);
+                entry.canvas = cv;
+            };
+            img.src = zone.art;
+            zoneArtCache.set(zone.art, entry);
+        }
+        return entry.canvas;
     }
 
     // --- Path A visual layers ---
@@ -1946,9 +1973,15 @@
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, W, H);
 
-        // Nebula & distant planets (parallax layer)
-        if (nebulaCanvas) ctx.drawImage(nebulaCanvas, 0, 0, W, H);
-        planets.forEach(drawPlanet);
+        // Zone backdrop: the packaged painting when loaded, otherwise the
+        // procedural nebula + planets.
+        const zoneArt = getZoneArt(currentZone());
+        if (zoneArt) {
+            ctx.drawImage(zoneArt, 0, 0);
+        } else {
+            if (nebulaCanvas) ctx.drawImage(nebulaCanvas, 0, 0, W, H);
+            planets.forEach(drawPlanet);
+        }
 
         // Subtle perspective grid lines (single batched path)
         ctx.strokeStyle = currentZone().grid;

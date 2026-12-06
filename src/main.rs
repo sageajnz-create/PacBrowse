@@ -74,6 +74,11 @@ const CONTROLLER_JS: &str = include_str!("../assets/controller.js");
 const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
 const ARCADE_BG_JPG: &[u8] = include_bytes!("../assets/arcade-bg.jpg");
+const ZONE_1_JPG: &[u8] = include_bytes!("../assets/art/zone-1-cyan-nebula.jpg");
+const ZONE_2_JPG: &[u8] = include_bytes!("../assets/art/zone-2-solar-forge.jpg");
+const ZONE_3_JPG: &[u8] = include_bytes!("../assets/art/zone-3-emerald-expanse.jpg");
+const ZONE_4_JPG: &[u8] = include_bytes!("../assets/art/zone-4-crimson-void.jpg");
+const ZONE_5_JPG: &[u8] = include_bytes!("../assets/art/zone-5-frostbite-belt.jpg");
 
 const SHORTCUT_INIT_SCRIPT: &str = r#"
 (function() {
@@ -617,6 +622,19 @@ fn lookup_sfx_wav(path: &str) -> Option<&'static [u8]> {
     })
 }
 
+/// Raster art embedded in the binary and served through `pacbrowse://<name>`.
+fn lookup_art(name: &str) -> Option<(&'static [u8], &'static str)> {
+    Some(match name {
+        "arcade-bg.jpg" => (ARCADE_BG_JPG, "image/jpeg"),
+        "zone-1-cyan-nebula.jpg" => (ZONE_1_JPG, "image/jpeg"),
+        "zone-2-solar-forge.jpg" => (ZONE_2_JPG, "image/jpeg"),
+        "zone-3-emerald-expanse.jpg" => (ZONE_3_JPG, "image/jpeg"),
+        "zone-4-crimson-void.jpg" => (ZONE_4_JPG, "image/jpeg"),
+        "zone-5-frostbite-belt.jpg" => (ZONE_5_JPG, "image/jpeg"),
+        _ => return None,
+    })
+}
+
 fn render_custom_page(
     page: &str,
     data: &BrowserData,
@@ -637,11 +655,11 @@ fn render_custom_page(
             .body(Cow::Borrowed(ICON_PNG))
             .unwrap();
     }
-    if page == "arcade-bg.jpg" {
+    if let Some((bytes, mime)) = lookup_art(page) {
         return Response::builder()
             .status(StatusCode::OK)
-            .header("Content-Type", "image/jpeg")
-            .body(Cow::Borrowed(ARCADE_BG_JPG))
+            .header("Content-Type", mime)
+            .body(Cow::Borrowed(bytes))
             .unwrap();
     }
     let html = match page {
