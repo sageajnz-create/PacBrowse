@@ -84,6 +84,10 @@ const CHESS_BACKDROP_JPG: &[u8] = include_bytes!("../assets/art/chess-backdrop.j
 const CHESS_EMBLEM_JPG: &[u8] = include_bytes!("../assets/art/chess-emblem.jpg");
 const CHESS_DIVIDER_JPG: &[u8] = include_bytes!("../assets/art/chess-divider.jpg");
 const CHESS_VICTORY_JPG: &[u8] = include_bytes!("../assets/art/chess-victory.jpg");
+const ENEMY_SCOUT_WEBP: &[u8] = include_bytes!("../assets/art/enemy-scout.webp");
+const ENEMY_ARMORED_WEBP: &[u8] = include_bytes!("../assets/art/enemy-armored.webp");
+const ENEMY_BOMBER_WEBP: &[u8] = include_bytes!("../assets/art/enemy-bomber.webp");
+const ENEMY_BOSS_WEBP: &[u8] = include_bytes!("../assets/art/enemy-boss.webp");
 
 const SHORTCUT_INIT_SCRIPT: &str = r#"
 (function() {
@@ -664,6 +668,10 @@ fn lookup_art(name: &str) -> Option<(&'static [u8], &'static str)> {
         "zone-3-emerald-expanse.webp" => (ZONE_3_WEBP, "image/webp"),
         "zone-4-crimson-void.webp" => (ZONE_4_WEBP, "image/webp"),
         "zone-5-frostbite-belt.webp" => (ZONE_5_WEBP, "image/webp"),
+        "enemy-scout.webp" => (ENEMY_SCOUT_WEBP, "image/webp"),
+        "enemy-armored.webp" => (ENEMY_ARMORED_WEBP, "image/webp"),
+        "enemy-bomber.webp" => (ENEMY_BOMBER_WEBP, "image/webp"),
+        "enemy-boss.webp" => (ENEMY_BOSS_WEBP, "image/webp"),
         _ => return None,
     })
 }

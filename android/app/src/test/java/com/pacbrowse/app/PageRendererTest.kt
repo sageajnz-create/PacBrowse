@@ -60,6 +60,8 @@ class PageRendererTest {
         assertFalse(arcade.contains("/*CHESS_ART_JSON*/{}"))
         assertTrue(File(assetsRoot, "art/chess-backdrop.jpg").exists())
         assertTrue(File(assetsRoot, "art/chess-emblem.jpg").exists())
+        assertTrue(File(assetsRoot, "art/enemy-scout.webp").exists())
+        assertTrue(File(assetsRoot, "art/enemy-boss.webp").exists())
         assertTrue(arcade.contains("\"arcade_only\":true"))
         assertTrue(arcade.contains("\"work_mode\":false"))
 

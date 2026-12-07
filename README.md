@@ -56,6 +56,7 @@ Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/
 
 ### 🚀 Neon Invaders
 - **Full arcade shooter** with escalating waves, bosses, plasma power-ups, heat/overheat management, and a separate global leaderboard.
+- **Painted enemy flock**: Scout, Armored, Dive-bomber and the Cyber-Hen Dreadnought boss load as raster sprites (`assets/art/enemy-*.webp`) over the procedural vector fallback — see [`docs/neon-invaders-enemy-art.md`](docs/neon-invaders-enemy-art.md) for replacement-art prompts and processing.
 - **Plays everywhere Pac-Man does**: New Tab and Offline pages, switchable from the arcade tab bar.
 - **Keyboard, controller & touch**: Arrows/WASD to move, Space/Z to fire, P/Esc to pause, R to restart; on Android the right side becomes a dedicated **FIRE** button.
 - **Android TV ready**: D-pad movement, remote/gamepad support, and auto-fire on TV so a remote alone is enough to play.

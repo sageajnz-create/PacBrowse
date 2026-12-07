@@ -976,7 +976,7 @@
         const eliteChance = Math.min(0.5, 0.08 + wNum * 0.022);
         for (const p of placements) {
             if (p.x < 42 || p.x > W - 42 || p.y < 24 || p.y > H * 0.6) continue;
-            const e = makeEnemy(p.x, p.y, p.tier, hpBoost, p.mode, p.phase);
+            const e = makeEnemy(p.x, p.y, p.tier, hpBoost, p.mode, p.phase, wNum);
             if (p.ringRadius !== undefined) {
                 e.ringRadius = p.ringRadius;
                 e.ringIdx = p.ringIdx;
@@ -995,7 +995,13 @@
         waveBannerTimer = 110;
     }
 
-    function makeEnemy(x, y, tier, hpBoost, mode, phase) {
+    // Enemy fire starts gentle and tightens into the original cadence by wave 7:
+    // early waves hold their shots longer and drop them less often.
+    function enemyFireRelief(w) {
+        return Math.max(0, 1 - w / 7);
+    }
+
+    function makeEnemy(x, y, tier, hpBoost, mode, phase, wNum) {
         const baseHp = tier === 2 ? 2 : (tier === 1 ? 2 : 1);
         return {
             x, y,
@@ -1013,7 +1019,7 @@
             diving: false,
             diveVx: 0,
             diveVy: 0,
-            fireCd: 70 + Math.floor(Math.random() * 190),
+            fireCd: Math.round((70 + Math.random() * 190) * (1 + enemyFireRelief(wNum) * 0.9)),
         };
     }
 
@@ -1489,8 +1495,9 @@
             // Egg / Plasma Drop
             e.fireCd -= turbo;
             if (e.fireCd <= 0) {
-                e.fireCd = (Math.max(28, 150 - wave * 5) + Math.random() * Math.max(45, 130 - wave * 4)) * (e.elite ? 0.65 : 1);
-                if (Math.random() < Math.min(0.85, 0.4 + wave * 0.03)) {
+                const relief = enemyFireRelief(wave);
+                e.fireCd = (Math.max(28, 150 - wave * 5) + Math.random() * Math.max(45, 130 - wave * 4)) * (1 + relief * 0.35) * (e.elite ? 0.65 : 1);
+                if (Math.random() < Math.min(0.85, 0.4 + wave * 0.03 - relief * 0.1)) {
                     enemyBullets.push({
                         x: e.x,
                         y: e.y + 12,
@@ -1726,7 +1733,96 @@
         }
     }
 
+    // --- Painted enemy sprites (assets/art/enemy-*.webp) ---
+    // Raster flock generated for arcade mode (see
+    // docs/neon-invaders-enemy-art.md). Sprites are preferred once loaded;
+    // the procedural vector bird in drawChicken below stays as the
+    // fallback for the first frames / if art fails to load, mirroring the
+    // zone-backdrop pattern. Hit-flash white silhouettes are pre-rendered
+    // once per sprite (no per-frame compositing), and wing-flap is faked
+    // with a slight squash so a still sprite still feels alive.
+    const ENEMY_SPRITES = {
+        0: { file: 'enemy-scout.webp' },
+        1: { file: 'enemy-armored.webp' },
+        2: { file: 'enemy-bomber.webp' },
+        boss: { file: 'enemy-boss.webp' },
+    };
+    for (const spr of Object.values(ENEMY_SPRITES)) {
+        spr.img = null;
+        spr.flashImg = null;
+        const img = new Image();
+        img.onload = () => {
+            spr.img = img;
+            const cv = document.createElement('canvas');
+            cv.width = img.naturalWidth || img.width;
+            cv.height = img.naturalHeight || img.height;
+            const g = cv.getContext('2d');
+            g.drawImage(img, 0, 0);
+            g.globalCompositeOperation = 'source-in';
+            g.fillStyle = '#ffffff';
+            g.fillRect(0, 0, cv.width, cv.height);
+            spr.flashImg = cv;
+        };
+        // Root-relative, like getZoneArt: resolves against the internal
+        // page origin on desktop and Android.
+        img.src = `/${spr.file}`;
+    }
+
+    // Returns true when a loaded sprite was drawn. SIZE is the sprite
+    // frame in enemy units; the painted subject fills ~90% of the frame,
+    // so this matches the old vector bird's ~44-unit wingspan footprint.
+    function drawEnemySprite(x, y, tier, flash, scale, opts) {
+        const spr = opts.boss ? ENEMY_SPRITES.boss : ENEMY_SPRITES[tier];
+        if (!spr || !spr.img) return false;
+        const t = tickCount;
+        const flap = Math.sin(t * 0.25 + x * 0.05);
+        const bob = Math.sin(t * 0.12 + x * 0.03) * 0.7;
+        const SIZE = 54;
+        ctx.save();
+        ctx.translate(x, y + bob * scale);
+        ctx.rotate(Math.sin(t * 0.12 + x * 0.03) * 0.03);
+        ctx.scale(scale * (1 - flap * 0.025), scale * (1 + flap * 0.045));
+
+        // Elite aura stays procedural so it signals elite on any art set.
+        if (opts.elite) {
+            const pulse = 0.5 + 0.5 * Math.sin(t * 0.15);
+            ctx.strokeStyle = `rgba(253, 224, 71, ${0.3 + pulse * 0.4})`;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(0, 2, SIZE * 0.52 + pulse * 2.5, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(253, 224, 71, 0.25)';
+            ctx.beginPath();
+            ctx.arc(0, 2, SIZE * 0.44, t * 0.06, t * 0.06 + Math.PI * 1.4);
+            ctx.stroke();
+        }
+
+        ctx.drawImage(spr.img, -SIZE / 2, -SIZE / 2, SIZE, SIZE);
+
+        // Hit flash: pre-rendered white silhouette over the sprite.
+        if (flash > 0 && spr.flashImg) {
+            ctx.globalAlpha = Math.min(1, flash / 4) * 0.95;
+            ctx.drawImage(spr.flashImg, -SIZE / 2, -SIZE / 2, SIZE, SIZE);
+            ctx.globalAlpha = 1;
+        }
+
+        // Damage cracks once below half health (same tell as the fallback).
+        if (opts.hpRatio !== undefined && opts.hpRatio < 0.5 && flash === 0 && !opts.elite) {
+            ctx.strokeStyle = 'rgba(2, 6, 23, 0.55)';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(-7, -1);
+            ctx.lineTo(-3, 7);
+            ctx.lineTo(-9, 12);
+            ctx.stroke();
+        }
+        ctx.restore();
+        return true;
+    }
+
     function drawChicken(x, y, tier, flash, scale = 1, opts = {}) {
+        // Painted sprite when loaded; procedural vector bird otherwise.
+        if (drawEnemySprite(x, y, tier, flash, scale, opts)) return;
         const elite = !!opts.elite;
         const hpRatio = opts.hpRatio === undefined ? 1 : opts.hpRatio;
         const t = tickCount;
@@ -2250,7 +2346,7 @@
             const pulse = entering ? 1 + Math.sin(tickCount * 0.3) * 0.06 : 1;
             ctx.save();
             if (entering) ctx.globalAlpha = 0.7 + 0.3 * Math.sin(tickCount * 0.45);
-            drawChicken(boss.x, boss.y, 2, boss.flash, 2.8 * pulse);
+            drawChicken(boss.x, boss.y, 2, boss.flash, 2.8 * pulse, { boss: true });
             ctx.restore();
             if (entering) {
                 ctx.save();

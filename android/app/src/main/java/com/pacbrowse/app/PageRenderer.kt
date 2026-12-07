@@ -88,6 +88,11 @@ object PageRenderer {
                 "zone-4-crimson-void.webp",
                 "zone-5-frostbite-belt.webp" ->
                     return openBinaryAsset(assets, "art/$path", "image/webp")
+                "enemy-scout.webp",
+                "enemy-armored.webp",
+                "enemy-bomber.webp",
+                "enemy-boss.webp" ->
+                    return openBinaryAsset(assets, "art/$path", "image/webp")
             }
 
             val html = renderFromLoader(path.ifEmpty { "newtab" }, data, retryUrl) { name ->
