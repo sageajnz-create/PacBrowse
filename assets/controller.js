@@ -676,13 +676,14 @@
             }
             if (game === 'chess') {
                 // A = select / move, B = back, Start = pause menu,
-                // Y = hint, X = undo.
+                // Y = hint, X = undo, Select = jump between board and panel.
                 if (!pressed || repeat) return;
                 if (button === 'a') { sendGameKey('Enter'); return; }
                 if (button === 'b') { sendGameKey('Escape'); return; }
                 if (button === 'start') { toggleArcadePause(); return; }
                 if (button === 'y') { sendGameKey('h'); return; }
                 if (button === 'x') { sendGameKey('u'); return; }
+                if (button === 'select') { sendGameKey('Tab'); return; }
                 return;
             }
             if (!pressed || repeat) return;

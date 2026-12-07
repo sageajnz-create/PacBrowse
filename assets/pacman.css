@@ -218,6 +218,14 @@ body.work-mode .arcade-game-tabs {
     box-shadow: 0 8px 28px rgba(255, 215, 0, 0.6);
 }
 
+/* TV / D-pad selection inside the pause overlay. */
+.menu-selected {
+    outline: 2px solid #ffd700 !important;
+    outline-offset: 3px !important;
+    box-shadow: 0 0 0 4px rgba(255, 215, 0, 0.16), 0 0 24px rgba(255, 215, 0, 0.55) !important;
+    transform: translateY(-1px) scale(1.03);
+}
+
 .pause-search-form {
     display: none;
     align-items: center;
