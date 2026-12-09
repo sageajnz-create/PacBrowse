@@ -43,6 +43,14 @@ pub enum UserEvent {
     OtherWindows(Vec<crate::window_ipc::WindowInfo>),
     ExtensionsUpdated(Vec<BrowserExtensionInfo>),
     ExtensionStatus { ok: bool, message: String },
+    /// Result of a WireGuard connect/disconnect attempt. `enabled` is the
+    /// state the user requested; the handler reconciles the persisted flag
+    /// to `ok ? enabled : !enabled`.
+    VpnStatus {
+        ok: bool,
+        message: String,
+        enabled: bool,
+    },
     ExtensionUnpacked {
         id: String,
         unpacked_dir: PathBuf,

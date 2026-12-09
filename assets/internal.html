@@ -662,6 +662,19 @@
             </div>
             ` : ''}
 
+            ${!/Android/i.test(navigator.userAgent || '') ? `
+            <div class="card">
+                <div class="card-title">WireGuard VPN <span class="stat-badge">${s.vpn_enabled ? 'ON' : 'OFF'}</span></div>
+                <p class="row-desc" style="margin-bottom:8px">System-wide WireGuard tunnel (kernel-fast; tunnels the whole device, not just GridCade). GridCade ships no servers — paste a <code>.conf</code> from a free tier (e.g. Proton VPN free) or your own server, install the free WireGuard app once (<code>wireguard.com/install</code>), then connect; you'll get a system admin prompt. The private key stays in your local profile and is never sent anywhere.</p>
+                <textarea id="vpn-config" rows="9" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = ...&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = ...&#10;AllowedIPs = 0.0.0.0/0, ::/0" style="width:100%;margin-bottom:10px;font-family:ui-monospace,monospace;font-size:12px">${esc(s.vpn_wireguard_config || '')}</textarea>
+                <div id="vpn-status" style="font-size:12.5px;color:#6ee7b7;margin-bottom:8px"></div>
+                <div class="toolbar-row">
+                    <button class="btn" id="vpn-connect">🔌 Connect VPN</button>
+                    <button class="btn" id="vpn-disconnect" style="background:#334155">Disconnect</button>
+                </div>
+            </div>
+            ` : ''}
+
             <div class="card">
                 <div class="card-title">Whitelisted Domains (AdBlock Paused)</div>
                 <div class="toolbar-row">
@@ -936,6 +949,28 @@
             const lines = document.getElementById('custom-rules').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
             sendIpc({ type: 'save_custom_rules', rules: lines });
         });
+        window.__onVpnStatus = (ok, msg) => {
+            const st = document.getElementById('vpn-status');
+            if (st) {
+                st.style.color = ok ? '#6ee7b7' : '#fda4af';
+                st.textContent = msg || '';
+            }
+        };
+        const vpnConnectBtn = document.getElementById('vpn-connect');
+        if (vpnConnectBtn) {
+            const vpnStatus = (color, msg) => {
+                const st = document.getElementById('vpn-status');
+                if (st) { st.style.color = color; st.textContent = msg; }
+            };
+            vpnConnectBtn.addEventListener('click', () => {
+                vpnStatus('#7dd3fc', 'Connecting… approve the system admin prompt if one appears.');
+                sendIpc({ type: 'set_vpn', enabled: true, config: document.getElementById('vpn-config').value });
+            });
+            document.getElementById('vpn-disconnect').addEventListener('click', () => {
+                vpnStatus('#7dd3fc', 'Disconnecting…');
+                sendIpc({ type: 'set_vpn', enabled: false, config: document.getElementById('vpn-config').value });
+            });
+        }
     } else if (PAGE === 'bookmarks') {
         const bms = DATA.bookmarks || [];
         content.innerHTML = `

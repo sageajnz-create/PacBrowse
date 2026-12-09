@@ -78,6 +78,10 @@ Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/
 - One-click toolbar shield with live blocked-requests counter.
 - Network-level request blocking, cosmetic ad-slot hiding, YouTube in-page/video ad skipping, popup blocking, per-domain whitelists, and custom rules in `pacbrowse://settings`.
 
+### 🔌 WireGuard VPN (desktop, bring-your-own-config)
+- Paste any WireGuard `.conf` in `pacbrowse://settings` → **Connect VPN** brings up a system-wide, kernel-accelerated tunnel via the OS WireGuard implementation (no servers bundled — use a free-tier config such as Proton VPN free, or your own server).
+- Windows uses the WireGuard tunnel service (`wireguard.exe /installtunnelservice`, one UAC prompt), Linux uses `wg-quick` via `pkexec`; the free WireGuard app/tools must be installed once. The private key stays in your local profile. Android: use your OS VPN settings.
+
 ---
 
 ## Keyboard Shortcuts

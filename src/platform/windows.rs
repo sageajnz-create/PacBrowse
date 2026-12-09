@@ -6,6 +6,7 @@ use std::sync::{Arc, RwLock};
 use tao::event_loop::EventLoopProxy;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler,
     BrowserExtensionEnableCompletedHandler, BrowserExtensionRemoveCompletedHandler,
     BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
     NavigationCompletedEventHandler,
@@ -18,7 +19,172 @@ use wry::{WebView, WebViewExtWindows};
 thread_local! {
     static ACTIVE_DOWNLOADS: std::cell::RefCell<std::collections::HashMap<String, ICoreWebView2DownloadOperation>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
+    /// Registration ids of the document-start AdBlock scripts, keyed by the
+    /// underlying ICoreWebView2 object pointer, so refresh can remove and
+    /// re-register them with fresh enabled/whitelist state.
+    static DOC_SCRIPT_IDS: std::cell::RefCell<std::collections::HashMap<usize, String>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
 }
+
+/// (Re)registers the document-start scripts (YouTube player-response prune +
+/// cosmetic CSS/skipper) with the current blocker state baked in. Runs before
+/// any page script on every navigation, unlike the old post-load
+/// NavigationCompleted injection which YouTube's own scripts had already
+/// beaten. Called from `install_tab_hooks` and on every AdBlock toggle /
+/// settings save / whitelist change via `platform::refresh_adblock`.
+pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState>>) {
+    let controller = webview.controller();
+    let core: ICoreWebView2 = unsafe {
+        match controller.CoreWebView2() {
+            Ok(c) => c,
+            Err(_) => return,
+        }
+    };
+    let key = core.as_raw() as usize;
+    if let Some(old_id) = DOC_SCRIPT_IDS.with(|m| m.borrow_mut().remove(&key)) {
+        unsafe {
+            let _ = core.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old_id.as_str()));
+        }
+    }
+    let (enabled, cosmetic, wl) = shared
+        .read()
+        .map(|g| {
+            (
+                g.adblock_enabled,
+                g.cosmetic_filtering,
+                g.whitelisted_domains.clone(),
+            )
+        })
+        .unwrap_or((true, true, Default::default()));
+    if !enabled {
+        return;
+    }
+    let mut script = AdBlocker::yt_early_prune_script(&wl);
+    if cosmetic {
+        script.push_str(&AdBlocker::cosmetic_css(&wl));
+    }
+    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
+        move |_err, id| {
+            let id_str = take_pwstr(PWSTR(id.as_ptr() as *mut _));
+            DOC_SCRIPT_IDS.with(|m| {
+                m.borrow_mut().insert(key, id_str);
+            });
+            Ok(())
+        },
+    ));
+    unsafe {
+        let _ =
+            core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(script.as_str()), &handler);
+    }
+}
+fn find_wireguard_exe() -> Option<std::path::PathBuf> {
+    for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Ok(base) = std::env::var(var) {
+            let p = std::path::Path::new(&base)
+                .join("WireGuard")
+                .join("wireguard.exe");
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    if let Ok(path) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path) {
+            let p = dir.join("wireguard.exe");
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn vpn_service_running() -> bool {
+    let svc = format!("WireGuardTunnel${}", crate::vpn::TUNNEL_NAME);
+    match std::process::Command::new("sc").args(["query", &svc]).output() {
+        Ok(o) => {
+            o.status.success()
+                && String::from_utf8_lossy(&o.stdout).contains("RUNNING")
+        }
+        Err(_) => false,
+    }
+}
+
+/// Runs wireguard.exe elevated (UAC prompt) and waits for it. The tunnel
+/// service install/uninstall both require admin.
+fn run_wireguard_elevated(exe: &std::path::Path, args: &[&str]) -> Result<(), String> {
+    let esc = |s: &str| s.replace('\'', "''");
+    let arg_list = args
+        .iter()
+        .map(|a| format!("'{}'", esc(a)))
+        .collect::<Vec<_>>()
+        .join(",");
+    let ps = format!(
+        "$p = Start-Process -FilePath '{}' -ArgumentList {} -Verb RunAs -Wait -PassThru; exit $p.ExitCode",
+        esc(&exe.to_string_lossy()),
+        arg_list
+    );
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+        .output()
+        .map_err(|e| format!("Failed to launch WireGuard: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    let detail = err
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .last()
+        .unwrap_or("")
+        .chars()
+        .take(220)
+        .collect::<String>();
+    Err(if detail.is_empty() {
+        format!(
+            "WireGuard exited with code {} (was the admin prompt declined?)",
+            out.status.code().unwrap_or(-1)
+        )
+    } else {
+        detail
+    })
+}
+
+/// Brings the system-wide WireGuard tunnel up/down via the WireGuard tunnel
+/// service (`wireguard.exe /installtunnelservice`). See `platform::set_vpn`.
+pub fn apply_vpn(enabled: bool, conf_path: &std::path::Path) -> Result<String, String> {
+    if enabled && vpn_service_running() {
+        return Ok(
+            "WireGuard VPN is already connected. Disconnect first, then reconnect \
+             to apply config edits."
+                .to_string(),
+        );
+    }
+    if !enabled && !vpn_service_running() {
+        return Ok("VPN is already off.".to_string());
+    }
+    let exe = find_wireguard_exe().ok_or_else(|| {
+        "WireGuard is not installed. Install it once (free) from \
+         https://www.wireguard.com/install/ then try connecting again."
+            .to_string()
+    })?;
+    if enabled {
+        let conf = conf_path.to_string_lossy();
+        run_wireguard_elevated(&exe, &["/installtunnelservice", &conf])
+            .map_err(|e| format!("VPN connect failed: {e}"))?;
+        Ok(
+            "VPN connected — all device traffic now routes through your \
+             WireGuard tunnel."
+                .to_string(),
+        )
+    } else {
+        run_wireguard_elevated(&exe, &["/uninstalltunnelservice", crate::vpn::TUNNEL_NAME])
+            .map_err(|e| format!("VPN disconnect failed: {e}"))?;
+        Ok("VPN disconnected.".to_string())
+    }
+}
+
 static DL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 pub fn install_tab_hooks(
@@ -44,6 +210,10 @@ pub fn install_tab_hooks(
             let _ = settings4.SetIsPasswordAutosaveEnabled(true);
         }
     }
+
+    // 0. Document-start AdBlock scripts (YouTube prune + cosmetic), registered
+    //    before any page script runs. Re-registered on toggle via refresh_adblock.
+    refresh_adblock(webview, &shared);
 
     // 1. AdBlock WebResourceRequested filter
     unsafe {
@@ -80,12 +250,15 @@ pub fn install_tab_hooks(
                 }
             };
 
+            // Unbranded empty 204, not a 403 naming the blocker: the status
+            // line is visible to page JS (e.g. a fetch of the blocked URL),
+            // and a branded reason phrase is a unique fingerprint.
             if should_block
                 && let Some(ref env_ref) = env
                 && let Ok(resp) = env_ref.CreateWebResourceResponse(
                     None,
-                    403,
-                    w!("Blocked by GridCade AdBlock"),
+                    204,
+                    w!(""),
                     w!("Content-Type: text/plain"),
                 )
             {
@@ -139,23 +312,11 @@ pub fn install_tab_hooks(
                         });
                     }
                 }
-            } else if let Some(s) = sender {
-                // Inject cosmetic AdBlock CSS if enabled
-                let inject = shared_nav
-                    .read()
-                    .map(|g| g.adblock_enabled && g.cosmetic_filtering)
-                    .unwrap_or(false);
-                if inject {
-                    let mut p = PWSTR::null();
-                    if s.Source(&mut p).is_ok() {
-                        let cur_url = take_pwstr(p);
-                        if cur_url.starts_with("http://") || cur_url.starts_with("https://") {
-                            let script = HSTRING::from(AdBlocker::cosmetic_css());
-                            let _ = s.ExecuteScript(&script, None);
-                        }
-                    }
-                }
             }
+            // Cosmetic CSS + YouTube prune/skipper are injected at document
+            // start via AddScriptToExecuteOnDocumentCreated (see
+            // refresh_adblock), not here: post-load injection let YouTube's
+            // own scripts initialise their ad state first.
             Ok(())
         }));
         let _ = core.add_NavigationCompleted(&handler, &mut token);

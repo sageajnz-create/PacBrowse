@@ -7,6 +7,7 @@ mod extensions;
 mod gamepad;
 mod platform;
 mod state;
+mod vpn;
 mod window_ipc;
 
 use chrono::Utc;
@@ -339,6 +340,11 @@ enum IpcMsg {
     WhitelistAdd { domain: String },
     WhitelistRemove { domain: String },
     SaveCustomRules { rules: Vec<String> },
+    SetVpn {
+        enabled: bool,
+        #[serde(default)]
+        config: Option<String>,
+    },
     AddBookmark { title: String, url: String },
     DeleteBookmark { id: String },
     InstallUpdate {
@@ -2090,6 +2096,25 @@ fn main() {
                         }
                     }
                 }
+                UserEvent::VpnStatus { ok, message, enabled } => {
+                    // Reconcile the persisted flag with what actually happened
+                    // (failed connect => off, failed disconnect => still on).
+                    let applied = if ok { enabled } else { !enabled };
+                    {
+                        let mut g = data.write().unwrap();
+                        if g.settings.vpn_enabled != applied {
+                            g.settings.vpn_enabled = applied;
+                            g.save();
+                        }
+                    }
+                    let msg_json = serde_json::to_string(&message).unwrap_or_else(|_| "\"\"".to_string());
+                    let js = format!("window.__onVpnStatus && window.__onVpnStatus({ok}, {msg_json});");
+                    for t in &tabs {
+                        if t.url.starts_with("pacbrowse://settings") {
+                            let _ = t.webview.evaluate_script(&js);
+                        }
+                    }
+                }
                 UserEvent::ExtensionUnpacked {
                     id,
                     unpacked_dir,
@@ -2870,6 +2895,12 @@ fn main() {
                                 .insert(domain.trim().to_ascii_lowercase());
                             g.save();
                             sync_shared_blocker(&shared_blocker, &g);
+                            // Re-bake document-start scripts with the new
+                            // whitelist before reloading, or the reload would
+                            // still run the old prune/cosmetic on this domain.
+                            for t in &tabs {
+                                platform::refresh_adblock(&t.webview, &shared_blocker);
+                            }
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                 let _ = t.webview.evaluate_script("location.reload()");
                             }
@@ -2881,6 +2912,9 @@ fn main() {
                                 .remove(&domain.trim().to_ascii_lowercase());
                             g.save();
                             sync_shared_blocker(&shared_blocker, &g);
+                            for t in &tabs {
+                                platform::refresh_adblock(&t.webview, &shared_blocker);
+                            }
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                 let _ = t.webview.evaluate_script("location.reload()");
                             }
@@ -2890,6 +2924,30 @@ fn main() {
                             g.settings.custom_block_rules = rules;
                             g.save();
                             sync_shared_blocker(&shared_blocker, &g);
+                        }
+                        IpcMsg::SetVpn { enabled, config } => {
+                            let config_text = config.unwrap_or_default();
+                            {
+                                let mut g = data.write().unwrap();
+                                g.settings.vpn_wireguard_config = config_text.clone();
+                                g.settings.vpn_enabled = enabled;
+                                g.save();
+                            }
+                            // Tunnel bring-up can block on an elevation prompt;
+                            // run it off the event-loop thread and report back.
+                            let proxy_vpn = proxy.clone();
+                            std::thread::spawn(move || {
+                                let (ok, message) =
+                                    match platform::set_vpn(enabled, &config_text) {
+                                        Ok(m) => (true, m),
+                                        Err(e) => (false, e),
+                                    };
+                                let _ = proxy_vpn.send_event(UserEvent::VpnStatus {
+                                    ok,
+                                    message,
+                                    enabled,
+                                });
+                            });
                         }
                         IpcMsg::AddBookmark { title, url } => {
                             let mut g = data.write().unwrap();

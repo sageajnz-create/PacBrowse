@@ -52,6 +52,9 @@ pub struct Settings {
     pub leaderboard_endpoint: String,
     pub whitelisted_domains: HashSet<String>,
     pub custom_block_rules: Vec<String>,
+    /// WireGuard VPN (bring-your-own-config, see `crate::vpn`).
+    pub vpn_enabled: bool,
+    pub vpn_wireguard_config: String,
 }
 
 impl Default for Settings {
@@ -70,6 +73,8 @@ impl Default for Settings {
             leaderboard_endpoint: "https://pacbrowse-leaderboard.pacbrowselb.workers.dev".to_string(),
             whitelisted_domains: HashSet::new(),
             custom_block_rules: Vec::new(),
+            vpn_enabled: false,
+            vpn_wireguard_config: String::new(),
         }
     }
 }

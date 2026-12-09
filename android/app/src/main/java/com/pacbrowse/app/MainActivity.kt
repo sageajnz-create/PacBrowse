@@ -1097,7 +1097,10 @@ class MainActivity : AppCompatActivity() {
                     data.recordHistory(tab.title, displayUrl)
                     saveData()
                     if (data.settings.adblockEnabled && data.settings.cosmeticFiltering) {
-                        view?.evaluateJavascript(AdBlocker.cosmeticScript(), null)
+                        view?.evaluateJavascript(
+                            AdBlocker.cosmeticScript(synchronized(stateLock) { data.whitelist.toSet() }),
+                            null
+                        )
                     }
                 }
                 view?.evaluateJavascript(controllerScript, null)

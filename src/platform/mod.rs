@@ -6,7 +6,7 @@ pub mod linux;
 use crate::events::UserEvent;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use tao::event_loop::EventLoopProxy;
 use wry::WebView;
@@ -131,12 +131,74 @@ pub fn is_window_focused(window: &tao::window::Window) -> bool {
 }
 
 pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState>>) {
+    #[cfg(target_os = "windows")]
+    windows::refresh_adblock(webview, shared);
+
     #[cfg(target_os = "linux")]
     linux::refresh_adblock(webview, shared);
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (webview, shared);
+    }
+}
+
+/// Where the imported WireGuard config lives (contains a private key, so it
+/// is written owner-only on Unix and kept inside the profile storage dir).
+pub fn vpn_config_path() -> PathBuf {
+    crate::state::BrowserData::app_storage_dir().join(format!("{}.conf", crate::vpn::TUNNEL_NAME))
+}
+
+#[cfg(unix)]
+fn write_private_file(path: &Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    f.write_all(contents.as_bytes())
+}
+
+#[cfg(not(unix))]
+fn write_private_file(path: &Path, contents: &str) -> std::io::Result<()> {
+    std::fs::write(path, contents)
+}
+
+/// Connects/disconnects the system WireGuard tunnel from the pasted config.
+/// Returns a user-facing status message. Blocking (may prompt for elevation),
+/// so callers should run it off the event-loop thread.
+pub fn set_vpn(enabled: bool, config: &str) -> Result<String, String> {
+    let path = vpn_config_path();
+    if enabled {
+        crate::vpn::validate_wireguard_config(config)?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Cannot create VPN config folder: {e}"))?;
+        }
+        write_private_file(&path, config)
+            .map_err(|e| format!("Cannot write VPN config: {e}"))?;
+    }
+    apply_vpn(enabled, &path)
+}
+
+fn apply_vpn(enabled: bool, conf_path: &Path) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        return windows::apply_vpn(enabled, conf_path);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        return linux::apply_vpn(enabled, conf_path);
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (enabled, conf_path);
+        Err("WireGuard tunnels are supported on Windows and Linux in GridCade; \
+             use your OS VPN settings on this platform."
+            .to_string())
     }
 }
 

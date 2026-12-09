@@ -82,4 +82,16 @@ class AdBlockerTest {
             )
         )
     }
+
+    @Test
+    fun cosmeticScriptIsStealthyAndBakesWhitelist() {
+        val s = AdBlocker.cosmeticScript(setOf("youtube.com"))
+        // No named globals / telemetered tampering a page-side check could spot.
+        assertFalse(s.contains("__pacbrowse"))
+        assertFalse(s.contains("playbackRate"))
+        assertFalse(s.contains(".muted"))
+        assertTrue(s.contains("\"youtube.com\""))
+        assertTrue(s.contains("form#go-popup"))
+        assertTrue(s.contains("enumerable: false"))
+    }
 }

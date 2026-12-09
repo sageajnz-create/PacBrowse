@@ -284,10 +284,26 @@ object AdBlocker {
         return false
     }
 
-    fun cosmeticScript(): String = """
+    // Stealth parity with the desktop cosmetic script: no named globals or
+    // DOM markers, whitelisted hosts bail out in-page, and the YouTube
+    // skipper only clicks the real skip button (or seeks an unskippable ad
+    // to its end once) — no mute/rate tampering, which is telemetered.
+    fun cosmeticScript(whitelist: Set<String> = emptySet()): String {
+        val wlJson = whitelist
+            .map { it.trim().lowercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+            .joinToString(prefix = "[", postfix = "]") { "\"" + it.replace("\"", "") + "\"" }
+        return """
         (function() {
-            if (window.__pacbrowseCosmeticInjected) return;
-            window.__pacbrowseCosmeticInjected = true;
+            if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+            var host = (location.hostname || '').toLowerCase();
+            var WL = $wlJson;
+            for (var i = 0; i < WL.length; i++) {
+                var w = WL[i];
+                if (w && (host === w || host.endsWith('.' + w))) return;
+            }
+            if (window.__gcC) return;
+            try { Object.defineProperty(window, '__gcC', { value: 1, configurable: true, enumerable: false }); } catch (_) { try { window.__gcC = 1; } catch (__) {} }
             const css = `
                 ins.adsbygoogle,
                 .adsbygoogle,
@@ -302,7 +318,7 @@ object AdBlocker {
                 .OUTBRAIN, .ob-widget, [data-ad-slot], [data-ad-client],
                 ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer,
                 ytd-display-ad-renderer, ytd-banner-promo-renderer,
-                ytd-in-feed-ad-layout-renderer, #masthead-ad,
+                ytd-in-feed-ad-layout-renderer, #masthead-ad, form#go-popup,
                 .ytd-mealbar-promo-renderer, tp-yt-paper-dialog:has(yt-mealbar-promo-renderer)
                 { display: none !important; visibility: hidden !important; height: 0 !important; min-height: 0 !important; }
             `;
@@ -310,8 +326,8 @@ object AdBlocker {
             style.textContent = css;
             (document.head || document.documentElement).appendChild(style);
 
-            if (location.hostname.includes('youtube.com')) {
-                let wasAd = false;
+            if (host === 'youtube.com' || host.endsWith('.youtube.com')) {
+                let lastSeekSrc = '';
                 const hideYtFeedAds = () => {
                     document.querySelectorAll('ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-promoted-sparkles-web-renderer, ytd-display-ad-renderer, #masthead-ad').forEach(el => {
                         el.style.display = 'none';
@@ -322,21 +338,17 @@ object AdBlocker {
                     const video = document.querySelector('video.html5-main-video');
                     const isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
                     if (isAd) {
-                        wasAd = true;
-                        const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, button[class*="skip-button"]');
-                        if (skipBtn) skipBtn.click();
-                        if (video) {
-                            video.muted = true;
-                            if (Number.isFinite(video.duration) && video.duration > 0) {
-                                video.currentTime = video.duration;
-                            } else {
-                                video.playbackRate = 16;
+                        const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern');
+                        if (skipBtn) { skipBtn.click(); return; }
+                        if (video && Number.isFinite(video.duration) && video.duration > 0.5 && video.readyState >= 1) {
+                            const src = video.currentSrc || video.src || '';
+                            if (src !== lastSeekSrc) {
+                                lastSeekSrc = src;
+                                try { video.currentTime = Math.max(0, video.duration - 0.05); } catch (_) {}
                             }
                         }
-                    } else if (wasAd && video) {
-                        wasAd = false;
-                        video.playbackRate = 1;
-                        video.muted = false;
+                    } else {
+                        lastSeekSrc = '';
                     }
                 };
                 hideYtFeedAds();
@@ -347,5 +359,6 @@ object AdBlocker {
                 } catch (_) {}
             }
         })();
-    """.trimIndent()
+        """.trimIndent()
+    }
 }

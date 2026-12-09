@@ -174,6 +174,19 @@ fn page_host_is_whitelisted(page_url: &str, whitelisted: &HashSet<String>) -> bo
 /// Trims, lowercases and drops blank/comment rules. Store the result once
 /// (e.g. in `SharedBlockerState`) so the per-request hot path never has to
 /// re-normalize the same rules on every request.
+/// Serializes a whitelist as a sorted JSON string array for baking into
+/// injected scripts (which cannot read live Rust state at document-start).
+fn whitelist_json(whitelisted_domains: &HashSet<String>) -> String {
+    let mut wl: Vec<String> = whitelisted_domains
+        .iter()
+        .map(|d| d.trim().to_ascii_lowercase())
+        .filter(|d| !d.is_empty())
+        .collect();
+    wl.sort();
+    wl.dedup();
+    serde_json::to_string(&wl).unwrap_or_else(|_| "[]".to_string())
+}
+
 pub fn normalize_custom_rules(rules: &[String]) -> Vec<String> {
     rules
         .iter()
@@ -355,56 +368,114 @@ impl AdBlocker {
         serde_json::to_string(&rules).unwrap_or_else(|_| "[]".to_string())
     }
 
-    /// Early DocumentStart scriptlet for YouTube that strips ad schedules before playback starts.
-    #[cfg(target_os = "linux")]
-    pub fn yt_early_prune_script() -> &'static str {
-        r#"
+    /// Early DocumentStart scriptlet for YouTube (all platforms) that strips
+    /// ad schedules before playback starts.
+    ///
+    /// Mirrors uBlock Origin's player-response handling: remove
+    /// `adPlacements`/`playerAds`/`adSlots` so no in-player ad break ever
+    /// starts, but deliberately keep `adBreakHeartbeatParams` intact (its
+    /// absence is itself a server-side anomaly signal). The wrapped natives
+    /// (`JSON.parse`, `Response.prototype.json`, `Function.prototype.toString`)
+    /// are spoofed back to their native `name`/`length`/source, and the
+    /// install guard is a non-enumerable property rather than a named global,
+    /// so page scripts cannot trivially fingerprint the hooks.
+    pub fn yt_early_prune_script(whitelisted_domains: &HashSet<String>) -> String {
+        const JS: &str = r#"
         (function() {
-            if (window.__pacbrowseYtPruned) return;
-            window.__pacbrowseYtPruned = true;
-            const prune = (obj) => {
-                if (!obj || typeof obj !== 'object') return obj;
-                if ('adPlacements' in obj) delete obj.adPlacements;
-                if ('playerAds' in obj) delete obj.playerAds;
-                if ('adSlots' in obj) delete obj.adSlots;
-                if ('adBreakHeartbeatParams' in obj) delete obj.adBreakHeartbeatParams;
-                if (obj.playerResponse && typeof obj.playerResponse === 'object') {
-                    prune(obj.playerResponse);
+            var host = (location.hostname || '').toLowerCase();
+            if (!host) return;
+            if (!(host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtube-nocookie.com' || host.endsWith('.youtube-nocookie.com'))) return;
+            var WL = __WL__;
+            for (var i = 0; i < WL.length; i++) {
+                var w = WL[i];
+                if (w && (host === w || host.endsWith('.' + w))) return;
+            }
+            if (window.__gcP) return;
+            try { Object.defineProperty(window, '__gcP', { value: 1, configurable: true, enumerable: false }); } catch (_) { try { window.__gcP = 1; } catch (__) {} }
+            var KEYS = ['adPlacements', 'playerAds', 'adSlots'];
+            var seen = (typeof WeakSet !== 'undefined') ? new WeakSet() : null;
+            var prune = function(obj, depth) {
+                if (!obj || typeof obj !== 'object' || depth > 8) return obj;
+                if (seen) { if (seen.has(obj)) return obj; seen.add(obj); }
+                if ('adPlacements' in obj || 'playerAds' in obj || 'adSlots' in obj) {
+                    for (var k = 0; k < KEYS.length; k++) { try { delete obj[KEYS[k]]; } catch (_) {} }
                 }
+                if (obj.playerResponse && typeof obj.playerResponse === 'object') prune(obj.playerResponse, depth + 1);
                 return obj;
             };
+            var natToString = Function.prototype.toString;
+            var spoofed = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+            var spoof = function(fn, nativeFn) {
+                if (!fn || !nativeFn) return fn;
+                try { Object.defineProperty(fn, 'name', { value: nativeFn.name, configurable: true }); } catch (_) {}
+                try { Object.defineProperty(fn, 'length', { value: nativeFn.length, configurable: true }); } catch (_) {}
+                if (spoofed) { try { spoofed.set(fn, natToString.call(nativeFn)); } catch (_) {} }
+                return fn;
+            };
+            if (spoofed) {
+                try {
+                    var tsWrapper = function() { return spoofed.has(this) ? spoofed.get(this) : natToString.call(this); };
+                    try { Object.defineProperty(tsWrapper, 'name', { value: 'toString', configurable: true }); } catch (_) {}
+                    try { Object.defineProperty(tsWrapper, 'length', { value: 0, configurable: true }); } catch (_) {}
+                    try { spoofed.set(tsWrapper, 'function toString() { [native code] }'); } catch (_) {}
+                    Function.prototype.toString = tsWrapper;
+                } catch (_) {}
+            }
             try {
-                let _ytInit = prune(window.ytInitialPlayerResponse);
+                var origParse = JSON.parse;
+                var parseWrapper = function(text, reviver) { return prune(origParse.call(JSON, text, reviver), 0); };
+                JSON.parse = spoof(parseWrapper, origParse);
+            } catch (_) {}
+            try {
+                if (typeof Response !== 'undefined' && Response.prototype && typeof Response.prototype.json === 'function') {
+                    var origJson = Response.prototype.json;
+                    var jsonWrapper = function() {
+                        var self = this;
+                        return origJson.call(self).then(function(v) { return prune(v, 0); });
+                    };
+                    Response.prototype.json = spoof(jsonWrapper, origJson);
+                }
+            } catch (_) {}
+            try {
+                var stored;
+                if ('ytInitialPlayerResponse' in window) { try { stored = prune(window.ytInitialPlayerResponse, 0); } catch (_) {} }
                 Object.defineProperty(window, 'ytInitialPlayerResponse', {
                     configurable: true,
-                    get: () => _ytInit,
-                    set: (v) => { _ytInit = prune(v); }
+                    enumerable: true,
+                    get: function() { return stored; },
+                    set: function(v) { stored = prune(v, 0); }
                 });
             } catch (_) {}
-            try {
-                const origParse = JSON.parse;
-                JSON.parse = function() {
-                    return prune(origParse.apply(this, arguments));
-                };
-            } catch (_) {}
-            try {
-                const origJson = Response.prototype.json;
-                Response.prototype.json = function() {
-                    return origJson.apply(this, arguments).then(prune);
-                };
-            } catch (_) {}
         })();
-        "#
+        "#;
+        JS.replace("__WL__", &whitelist_json(whitelisted_domains))
     }
 
     /// Cosmetic CSS + YouTube ad-skipper injected into web pages when AdBlock is ON.
-    pub fn cosmetic_css() -> &'static str {
-        r#"
+    ///
+    /// Stealth notes (YouTube fingerprints aggressive cosmetic/skipper
+    /// behaviour): no named globals, style id, or DOM marker attributes
+    /// (feed cards are tracked in a closure WeakSet); the player ad surface
+    /// (`#player-ads`, `.ytp-ad-*` overlays) is deliberately NOT hidden while
+    /// an ad is showing — that hidden-but-present state is the classic bait
+    /// check, and the document-start prune above stops in-player ads from
+    /// starting at all. The skipper only clicks the real skip button, or
+    /// seeks an unskippable slipped-through ad to its end exactly once: no
+    /// mute toggling, no playback-rate tampering, no repeated seeks, all of
+    /// which are reported in playback telemetry.
+    pub fn cosmetic_css(whitelisted_domains: &HashSet<String>) -> String {
+        const JS: &str = r#"
         (function() {
-            if (window.__pacbrowseAdblockCss) return;
-            window.__pacbrowseAdblockCss = true;
+            if (!/^https?:$/.test(location.protocol)) return;
+            var host = (location.hostname || '').toLowerCase();
+            var WL = __WL__;
+            for (var i = 0; i < WL.length; i++) {
+                var w = WL[i];
+                if (w && (host === w || host.endsWith('.' + w))) return;
+            }
+            if (window.__gcC) return;
+            try { Object.defineProperty(window, '__gcC', { value: 1, configurable: true, enumerable: false }); } catch (_) { try { window.__gcC = 1; } catch (__) {} }
             const style = document.createElement('style');
-            style.id = 'pacbrowse-adblock-cosmetic';
             style.textContent = `
                 ins.adsbygoogle,
                 div[id^="div-gpt-ad"],
@@ -431,17 +502,7 @@ impl AdBlocker {
                 .ytd-ad-slot-renderer,
                 .ytd-banner-promo-renderer,
                 #masthead-ad,
-                #player-ads,
-                .ytp-ad-overlay-container,
-                .ytp-ad-text-overlay,
-                .ytp-ad-module,
-                .ytp-ad-player-overlay,
-                .ytp-ad-player-overlay-layout,
-                .ytp-ad-image-overlay,
-                .ytp-ad-progress-list,
-                .ytp-ad-survey,
-                .ytp-ad-action-interstitial,
-                .ytp-ad-companion-slot,
+                form#go-popup,
                 .ad-container[data-ad-slot],
                 [data-ad-region],
                 .taboola-widget,
@@ -454,13 +515,11 @@ impl AdBlocker {
             `;
             (document.head || document.documentElement).appendChild(style);
 
-            if (location.hostname.includes('youtube.com')) {
-                let wasAd = false;
-                let lastAdSeekSrc = '';
-                let lastAdSeekMs = 0;
+            if (host === 'youtube.com' || host.endsWith('.youtube.com')) {
+                const checked = (typeof WeakSet !== 'undefined') ? new WeakSet() : null;
                 const hideYtFeedAds = () => {
                     document.querySelectorAll('ytd-rich-item-renderer, ytd-compact-video-renderer, ytd-video-renderer').forEach(card => {
-                        if (card.dataset.pbAdChecked === '1' && card.style.display === 'none') return;
+                        if (checked && checked.has(card)) return;
                         const hasAdTag = card.querySelector('ytd-ad-slot-renderer, ytw-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ad-badge-view-model, feed-ad-metadata-view-model');
                         let hasSponsoredText = false;
                         if (!hasAdTag) {
@@ -475,50 +534,33 @@ impl AdBlocker {
                         }
                         if (hasAdTag || hasSponsoredText) {
                             card.style.setProperty('display', 'none', 'important');
-                            card.dataset.pbAdChecked = '1';
+                            if (checked) checked.add(card);
                         }
                     });
                 };
-                let savedMuted = null;
+                let lastSeekSrc = '';
                 const skipYtAds = () => {
                     hideYtFeedAds();
                     const player = document.querySelector('.html5-video-player');
+                    if (!player || !(player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
+                        lastSeekSrc = '';
+                        return;
+                    }
+                    const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern');
+                    if (skipBtn) { skipBtn.click(); return; }
+                    // Unskippable ad that slipped past the prune: seek to the
+                    // end once. No mute/rate tampering — those are telemetered.
                     const video = document.querySelector('video.html5-main-video');
-                    const isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
-                    if (isAd) {
-                        wasAd = true;
-                        const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, button[class*="skip-button"]');
-                        if (skipBtn) skipBtn.click();
-                        if (video) {
-                            if (savedMuted === null) savedMuted = video.muted;
-                            video.muted = true;
-                            const src = video.currentSrc || video.src || '';
-                            const now = Date.now();
-                            const canSeek = Number.isFinite(video.duration) && video.duration > 0.5 && video.readyState >= 1;
-                            if (canSeek && ((src && src !== lastAdSeekSrc) || now - lastAdSeekMs > 400)) {
-                                lastAdSeekSrc = src;
-                                lastAdSeekMs = now;
-                                try { video.currentTime = Math.max(0, video.duration - 0.05); } catch (_) {}
-                            }
-                            // Fallback for ads that refuse seeking: run them out fast.
-                            if (video.playbackRate !== 16) {
-                                try { video.playbackRate = 16; } catch (_) {}
-                            }
-                        }
-                    } else if (wasAd) {
-                        wasAd = false;
-                        lastAdSeekSrc = '';
-                        if (video) {
-                            try { video.playbackRate = 1; } catch (_) {}
-                            if (savedMuted !== null) {
-                                video.muted = savedMuted;
-                                savedMuted = null;
-                            }
+                    if (video && Number.isFinite(video.duration) && video.duration > 0.5 && video.readyState >= 1) {
+                        const src = video.currentSrc || video.src || '';
+                        if (src !== lastSeekSrc) {
+                            lastSeekSrc = src;
+                            try { video.currentTime = Math.max(0, video.duration - 0.05); } catch (_) {}
                         }
                     }
                 };
                 hideYtFeedAds();
-                setInterval(skipYtAds, 150);
+                setInterval(skipYtAds, 250);
                 // React as soon as the player toggles into an ad, instead of
                 // waiting for the next interval tick.
                 let pendingSkip = null;
@@ -532,7 +574,8 @@ impl AdBlocker {
                 } catch (_) {}
             }
         })();
-        "#
+        "#;
+        JS.replace("__WL__", &whitelist_json(whitelisted_domains))
     }
 }
 
@@ -613,6 +656,56 @@ mod tests {
             &wl,
             &rules
         ));
+    }
+
+    #[test]
+    fn test_yt_prune_script_stealthy_and_keeps_heartbeat() {
+        let wl = HashSet::new();
+        let s = AdBlocker::yt_early_prune_script(&wl);
+        // No branded globals an anti-adblock check could look up by name.
+        assert!(!s.contains("__pacbrowse"));
+        // Heartbeat params must survive: deleting them is itself detected.
+        assert!(!s.contains("adBreakHeartbeatParams"));
+        assert!(s.contains("'adPlacements', 'playerAds', 'adSlots'"));
+        // Wrapped natives are spoofed back to native name/length/source.
+        assert!(s.contains("Function.prototype.toString"));
+        assert!(s.contains("nativeFn.name"));
+        assert!(s.contains("enumerable: false"));
+        assert!(!s.contains("window.__pacbrowse"));
+    }
+
+    #[test]
+    fn test_yt_prune_script_bakes_whitelist() {
+        let mut wl = HashSet::new();
+        wl.insert("YouTube.com".to_string());
+        let s = AdBlocker::yt_early_prune_script(&wl);
+        assert!(s.contains("\"youtube.com\""), "whitelist baked in: {s}");
+        assert!(!s.contains("__WL__"));
+    }
+
+    #[test]
+    fn test_cosmetic_script_no_bait_or_rate_tampering() {
+        let s = AdBlocker::cosmetic_css(&HashSet::new());
+        assert!(!s.contains("__pacbrowse"));
+        assert!(!s.contains("pacbrowse-adblock-cosmetic"));
+        assert!(!s.contains("pbAdChecked"));
+        assert!(!s.contains("dataset"));
+        // No player-surface bait hiding and no telemetered rate tampering.
+        assert!(!s.contains("#player-ads"));
+        assert!(!s.contains(".ytp-ad-module"));
+        assert!(!s.contains("playbackRate"));
+        // The anti-adblock popup form itself is what gets hidden.
+        assert!(s.contains("form#go-popup"));
+        assert!(s.contains("enumerable: false"));
+    }
+
+    #[test]
+    fn test_cosmetic_script_bakes_whitelist() {
+        let mut wl = HashSet::new();
+        wl.insert("example.com".to_string());
+        let s = AdBlocker::cosmetic_css(&wl);
+        assert!(s.contains("\"example.com\""), "whitelist baked in: {s}");
+        assert!(!s.contains("__WL__"));
     }
 
     #[test]

@@ -34,34 +34,12 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
     static YT_PRUNE_SCRIPTS: std::cell::RefCell<std::collections::HashMap<usize, UserScript>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
+    static COSMETIC_SCRIPTS: std::cell::RefCell<std::collections::HashMap<usize, UserScript>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
     static EXT_SCRIPTS: std::cell::RefCell<std::collections::HashMap<usize, Vec<UserScript>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
     static EXT_STYLES: std::cell::RefCell<std::collections::HashMap<usize, Vec<UserStyleSheet>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
-}
-
-fn is_whitelisted(page_url: &str, whitelisted: &std::collections::HashSet<String>) -> bool {
-    if whitelisted.is_empty() {
-        return false;
-    }
-    let Ok(parsed) = Url::parse(page_url) else {
-        return false;
-    };
-    let Some(host) = parsed.host_str() else {
-        return false;
-    };
-    let host_lower = host.to_ascii_lowercase();
-    if whitelisted.contains(&host_lower) {
-        return true;
-    }
-    let mut rest = host_lower.as_str();
-    while let Some(pos) = rest.find('.') {
-        rest = &rest[pos + 1..];
-        if whitelisted.contains(rest) {
-            return true;
-        }
-    }
-    false
 }
 
 fn filter_id_for(wl: &std::collections::HashSet<String>, rules: &[String]) -> String {
@@ -151,21 +129,27 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
     let Some(ucm) = wk.user_content_manager() else {
         return;
     };
-    let (enabled, wl, rules) = shared
+    let (enabled, cosmetic, wl, rules) = shared
         .read()
         .map(|g| {
             (
                 g.adblock_enabled,
+                g.cosmetic_filtering,
                 g.whitelisted_domains.clone(),
                 g.custom_block_rules.clone(),
             )
         })
-        .unwrap_or((true, Default::default(), Vec::new()));
+        .unwrap_or((true, true, Default::default(), Vec::new()));
 
     ucm.remove_all_filters();
     let ucm_ptr: *mut webkit2gtk_sys::WebKitUserContentManager = ucm.to_glib_none().0;
     let ucm_key = ucm_ptr as usize;
     YT_PRUNE_SCRIPTS.with(|map| {
+        if let Some(prev) = map.borrow_mut().remove(&ucm_key) {
+            ucm.remove_script(&prev);
+        }
+    });
+    COSMETIC_SCRIPTS.with(|map| {
         if let Some(prev) = map.borrow_mut().remove(&ucm_key) {
             ucm.remove_script(&prev);
         }
@@ -184,7 +168,7 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
     }
     let block_refs: Vec<&str> = block_patterns.iter().map(|s| s.as_str()).collect();
     let yt_script = UserScript::new(
-        AdBlocker::yt_early_prune_script(),
+        &AdBlocker::yt_early_prune_script(&wl),
         UserContentInjectedFrames::TopFrame,
         UserScriptInjectionTime::Start,
         &["*://youtube.com/*", "*://*.youtube.com/*"],
@@ -194,6 +178,24 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
     YT_PRUNE_SCRIPTS.with(|map| {
         map.borrow_mut().insert(ucm_key, yt_script);
     });
+
+    // Cosmetic CSS/skipper also at document-start now (was post-load
+    // run_javascript on Committed/Finished, after YouTube had already
+    // initialised its ad state). Whitelisted domains are excluded both by
+    // the script's own baked-in check and by block_refs here.
+    if cosmetic {
+        let cosmetic_script = UserScript::new(
+            &AdBlocker::cosmetic_css(&wl),
+            UserContentInjectedFrames::TopFrame,
+            UserScriptInjectionTime::Start,
+            &["http://*/*", "https://*/*"],
+            &block_refs,
+        );
+        ucm.add_script(&cosmetic_script);
+        COSMETIC_SCRIPTS.with(|map| {
+            map.borrow_mut().insert(ucm_key, cosmetic_script);
+        });
+    }
 
     let store_dir = dirs::cache_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
@@ -302,7 +304,7 @@ pub fn install_tab_hooks(
         }
     });
 
-    // 3. Cosmetic AdBlock CSS + YouTube ad-skipper injection on load
+    // 3. Credential autofill on load (cosmetic/prune are document-start scripts)
     let shared_nav = shared.clone();
     wk.connect_load_changed(move |view, event| {
         if !matches!(event, LoadEvent::Committed | LoadEvent::Finished) {
@@ -315,21 +317,8 @@ pub fn install_tab_hooks(
         if !cur_str.starts_with("http://") && !cur_str.starts_with("https://") {
             return;
         }
-        let should_inject = shared_nav
-            .read()
-            .map(|g| {
-                g.adblock_enabled
-                    && g.cosmetic_filtering
-                    && !is_whitelisted(cur_str, &g.whitelisted_domains)
-            })
-            .unwrap_or(false);
-        if should_inject {
-            view.run_javascript(
-                AdBlocker::cosmetic_css(),
-                None::<&gio::Cancellable>,
-                |_| {},
-            );
-        }
+        // Cosmetic CSS/skipper + YouTube prune are document-start user
+        // scripts installed by apply_content_blocker, not injected here.
         if matches!(event, LoadEvent::Finished)
             && let Ok(parsed_uri) = Url::parse(cur_str)
             && let Some(host) = parsed_uri.host_str()
@@ -713,6 +702,69 @@ pub fn show_in_folder(path: &str) {
 
 pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState>>) {
     apply_content_blocker(&webview.webview(), shared);
+}
+
+fn find_in_path(prog: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|d| d.join(prog))
+        .find(|p| p.is_file())
+}
+
+/// Brings the system-wide WireGuard tunnel up/down with `wg-quick` via
+/// `pkexec` (polkit agent prompt). See `platform::set_vpn`.
+pub fn apply_vpn(enabled: bool, conf_path: &Path) -> Result<String, String> {
+    if find_in_path("wg-quick").is_none() {
+        return Err(
+            "wireguard-tools is not installed. Install it once, e.g. \
+             `sudo dnf install wireguard-tools` (Fedora/Bazzite) or \
+             `sudo apt install wireguard-tools` (Debian/Ubuntu), then retry."
+                .to_string(),
+        );
+    }
+    let verb = if enabled { "up" } else { "down" };
+    if find_in_path("pkexec").is_none() {
+        return Err(format!(
+            "pkexec is not available, so GridCade cannot prompt for admin rights. \
+             Run `sudo wg-quick {verb} {}` in a terminal instead.",
+            conf_path.display()
+        ));
+    }
+    let out = std::process::Command::new("pkexec")
+        .args(["wg-quick", verb, &conf_path.to_string_lossy()])
+        .output()
+        .map_err(|e| format!("Failed to run wg-quick: {e}"))?;
+    if out.status.success() {
+        return Ok(if enabled {
+            "VPN connected — all device traffic now routes through your \
+             WireGuard tunnel."
+                .to_string()
+        } else {
+            "VPN disconnected.".to_string()
+        });
+    }
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let detail = combined
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .last()
+        .unwrap_or("")
+        .chars()
+        .take(260)
+        .collect::<String>();
+    Err(format!(
+        "wg-quick {verb} failed{} — is the config valid and wireguard-tools installed?",
+        if detail.is_empty() {
+            String::new()
+        } else {
+            format!(": {detail}")
+        }
+    ))
 }
 
 pub fn set_webview_color_scheme(_webview: &WebView, mode: &str) {
