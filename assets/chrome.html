@@ -666,6 +666,20 @@
     }
     .adblock-btn.off .adblock-badge { background: rgba(148, 163, 184, 0.2); }
 
+    /* WireGuard VPN Button (sibling of the AdBlock shield) */
+    .vpn-btn {
+        border-color: rgba(56, 189, 248, 0.48);
+        background: rgba(56, 189, 248, 0.15);
+        color: #7dd3fc;
+    }
+    .vpn-btn:hover { background: rgba(56, 189, 248, 0.28); }
+    .vpn-btn.off {
+        border-color: rgba(148, 163, 184, 0.25);
+        background: rgba(30, 41, 59, 0.6);
+        color: #94a3b8;
+    }
+    .vpn-btn.connecting { opacity: 0.6; pointer-events: none; }
+
     .update-btn {
         height: 28px;
         display: inline-flex;
@@ -1713,6 +1727,12 @@
             <span class="adblock-badge" id="adblock-count">0</span>
         </button>
 
+        <button class="adblock-btn vpn-btn off" id="btn-vpn" title="WireGuard VPN">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span>VPN</span>
+            <span class="adblock-badge" id="vpn-label">OFF</span>
+        </button>
+
         <button class="workmode-btn to-work" id="btn-workmode" title="Switch to Work Mode (clean focus home screen)">💼 Work</button>
 
         <button class="update-btn hidden" id="btn-update" title="Click to install update & restart">⬆ Update</button>
@@ -2098,6 +2118,8 @@
     const adblockBtn = document.getElementById('btn-adblock');
     const adblockLabel = document.getElementById('adblock-label');
     const adblockCount = document.getElementById('adblock-count');
+    const vpnBtn = document.getElementById('btn-vpn');
+    const vpnLabel = document.getElementById('vpn-label');
     const bmBar = document.getElementById('bookmarks-bar');
     const findBar = document.getElementById('find-bar');
     const findInput = document.getElementById('find-input');
@@ -2108,6 +2130,20 @@
     document.getElementById('btn-home').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://newtab' }));
     document.getElementById('btn-star').addEventListener('click', () => sendIpc({ type: 'toggle_bookmark' }));
     document.getElementById('btn-adblock').addEventListener('click', () => sendIpc({ type: 'toggle_adblock' }));
+    document.getElementById('btn-vpn').addEventListener('click', () => {
+        const on = !!(cachedSettings && cachedSettings.vpn_enabled);
+        const cfg = ((cachedSettings && cachedSettings.vpn_wireguard_config) || '').trim();
+        if (!on && !cfg) {
+            // Nothing to connect with yet — send them to Settings to paste a config.
+            sendIpc({ type: 'navigate', url: 'pacbrowse://settings' });
+            return;
+        }
+        if (vpnBtn) {
+            vpnBtn.classList.add('connecting');
+            vpnBtn.title = on ? 'Disconnecting VPN…' : 'Connecting VPN… (approve the system admin prompt)';
+        }
+        sendIpc({ type: 'set_vpn', enabled: !on, config: (cachedSettings && cachedSettings.vpn_wireguard_config) || '' });
+    });
     document.getElementById('btn-workmode').addEventListener('click', () => sendIpc({ type: 'toggle_work_mode' }));
     document.getElementById('btn-bookmarks').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://bookmarks' }));
     document.getElementById('btn-history').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://history' }));
@@ -3087,6 +3123,13 @@
         const el = document.getElementById('adblock-count');
         if (el) el.textContent = cnt || 0;
     };
+    window.__onVpnStatus = function(ok, msg) {
+        const b = document.getElementById('btn-vpn');
+        if (b) {
+            b.classList.remove('connecting');
+            if (msg) b.title = msg;
+        }
+    };
 
     let cachedOtherWindows = [];
     let dragSuppressClick = false;
@@ -3519,6 +3562,18 @@
         adblockBtn.classList.toggle('off', !state.adblockEnabled);
         adblockLabel.textContent = state.adblockEnabled ? 'ON' : 'OFF';
         adblockCount.textContent = state.activeBlockedCount || 0;
+
+        if (vpnBtn && vpnLabel) {
+            const vpnOn = !!(cachedSettings && cachedSettings.vpn_enabled);
+            vpnBtn.classList.toggle('off', !vpnOn);
+            vpnBtn.classList.remove('connecting');
+            vpnLabel.textContent = vpnOn ? 'ON' : 'OFF';
+            vpnBtn.title = vpnOn
+                ? 'WireGuard VPN connected — click to disconnect'
+                : ((cachedSettings.vpn_wireguard_config || '').trim()
+                    ? 'Connect WireGuard VPN'
+                    : 'WireGuard VPN — click to add a config in Settings');
+        }
 
         const hasBookmarks = Array.isArray(state.bookmarks) && state.bookmarks.length > 0;
         bmBar.classList.toggle('hidden', !state.showBookmarksBar || !hasBookmarks);

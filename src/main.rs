@@ -2107,8 +2107,15 @@ fn main() {
                             g.save();
                         }
                     }
+                    // Refresh the toolbar (VPN pill) from reconciled settings,
+                    // then deliver the status message to chrome + Settings page.
+                    {
+                        let g = data.read().unwrap();
+                        sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                    }
                     let msg_json = serde_json::to_string(&message).unwrap_or_else(|_| "\"\"".to_string());
                     let js = format!("window.__onVpnStatus && window.__onVpnStatus({ok}, {msg_json});");
+                    let _ = chrome_webview.evaluate_script(&js);
                     for t in &tabs {
                         if t.url.starts_with("pacbrowse://settings") {
                             let _ = t.webview.evaluate_script(&js);
