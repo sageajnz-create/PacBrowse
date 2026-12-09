@@ -63,12 +63,17 @@ pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState
     if cosmetic {
         script.push_str(&AdBlocker::cosmetic_css(&wl));
     }
+    // NOTE: webview2-com converts PCWSTR completed-handler args to owned
+    // Strings (see ClosureArg for PCWSTR) — `id` here is already a String.
+    // Casting its buffer to PWSTR and freeing it with CoTaskMemFree was heap
+    // corruption (0xC0000374) on first tab creation.
     let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
-        move |_err, id| {
-            let id_str = take_pwstr(PWSTR(id.as_ptr() as *mut _));
-            DOC_SCRIPT_IDS.with(|m| {
-                m.borrow_mut().insert(key, id_str);
-            });
+        move |res, id| {
+            if res.is_ok() && !id.is_empty() {
+                DOC_SCRIPT_IDS.with(|m| {
+                    m.borrow_mut().insert(key, id);
+                });
+            }
             Ok(())
         },
     ));
