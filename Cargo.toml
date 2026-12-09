@@ -1,6 +1,6 @@
 ﻿[package]
 name = "pacbrowse"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 default-run = "pacbrowse"
 description = "Blazingly fast cross-platform web browser with built-in Ghost-Shield AdBlock, Pac-Man, Neon Invaders & Chess"
