@@ -84,14 +84,50 @@ class AdBlockerTest {
     }
 
     @Test
+    fun youtubeProbeEndpointsAllowedOnYoutubeOnly() {
+        val wl = emptySet<String>()
+        assertFalse(
+            AdBlocker.shouldBlock(
+                enabled = true,
+                urlStr = "https://googleads.g.doubleclick.net/pagead/id",
+                pageHost = "www.youtube.com",
+                whitelist = wl,
+                customRules = emptyList()
+            )
+        )
+        assertFalse(
+            AdBlocker.shouldBlock(
+                enabled = true,
+                urlStr = "https://static.doubleclick.net/instream/ad_status.js",
+                pageHost = "www.youtube.com",
+                whitelist = wl,
+                customRules = emptyList()
+            )
+        )
+        assertTrue(
+            AdBlocker.shouldBlock(
+                enabled = true,
+                urlStr = "https://googleads.g.doubleclick.net/pagead/id",
+                pageHost = "example.com",
+                whitelist = wl,
+                customRules = emptyList()
+            )
+        )
+    }
+
+    @Test
     fun cosmeticScriptIsStealthyAndBakesWhitelist() {
         val s = AdBlocker.cosmeticScript(setOf("youtube.com"))
         // No named globals / telemetered tampering a page-side check could spot.
+        // No synthetic clicks (isTrusted === false is itself flagged).
         assertFalse(s.contains("__pacbrowse"))
         assertFalse(s.contains("playbackRate"))
-        assertFalse(s.contains(".muted"))
+        assertFalse(s.contains(".click()"))
         assertTrue(s.contains("\"youtube.com\""))
         assertTrue(s.contains("form#go-popup"))
         assertTrue(s.contains("enumerable: false"))
+        // Bait-safe scoping: selectors under ytd-app, player under #movie_player.
+        assertTrue(s.contains("ytd-app #masthead-ad"))
+        assertTrue(s.contains("querySelector('#movie_player')"))
     }
 }

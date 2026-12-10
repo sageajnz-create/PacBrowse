@@ -251,6 +251,14 @@ object AdBlocker {
             return false
         }
 
+        // YouTube detection probes (doubleclick /pagead/id, instream
+        // ad_status.js) must load on YouTube pages; their absence is
+        // attested as tampering. They serve no ads.
+        val isYoutubePage = pageHostLower == "youtube.com" || pageHostLower.endsWith(".youtube.com")
+        if (isYoutubePage && (urlStr.contains("/pagead/id") || urlStr.contains("/instream/ad_status.js"))) {
+            return false
+        }
+
         val reqHost = extractHost(urlStr)
         if (reqHost.isNotEmpty()) {
             var cur = reqHost
@@ -316,11 +324,12 @@ object AdBlocker {
                 .sponsored-content, .sponsored-post, .taboola-container,
                 #taboola-below-article-thumbnails, #outbrain_widget_0,
                 .OUTBRAIN, .ob-widget, [data-ad-slot], [data-ad-client],
-                ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer,
-                ytd-display-ad-renderer, ytd-banner-promo-renderer,
-                ytd-in-feed-ad-layout-renderer, #masthead-ad, form#go-popup,
-                .ytd-mealbar-promo-renderer, tp-yt-paper-dialog:has(yt-mealbar-promo-renderer)
+                ytd-app ytd-ad-slot-renderer, ytd-app ytd-promoted-sparkles-web-renderer,
+                ytd-app ytd-display-ad-renderer, ytd-app ytd-banner-promo-renderer,
+                ytd-app ytd-in-feed-ad-layout-renderer, ytd-app #masthead-ad, ytd-app form#go-popup,
+                ytd-app .ytd-mealbar-promo-renderer, ytd-app tp-yt-paper-dialog:has(yt-mealbar-promo-renderer)
                 { display: none !important; visibility: hidden !important; height: 0 !important; min-height: 0 !important; }
+                ytd-app #movie_player.ad-showing video.html5-main-video { opacity: 0 !important; }
             `;
             const style = document.createElement('style');
             style.textContent = css;
@@ -328,27 +337,39 @@ object AdBlocker {
 
             if (host === 'youtube.com' || host.endsWith('.youtube.com')) {
                 let lastSeekSrc = '';
+                let savedMuted = null;
                 const hideYtFeedAds = () => {
-                    document.querySelectorAll('ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-promoted-sparkles-web-renderer, ytd-display-ad-renderer, #masthead-ad').forEach(el => {
+                    document.querySelectorAll('ytd-app ytd-ad-slot-renderer, ytd-app ytd-in-feed-ad-layout-renderer, ytd-app ytd-promoted-sparkles-web-renderer, ytd-app ytd-display-ad-renderer, ytd-app #masthead-ad').forEach(el => {
                         el.style.display = 'none';
                     });
                 };
+                // Scoped to the real #movie_player: YouTube's decoy player /
+                // skip button baits live directly in document.body, outside
+                // it. No synthetic clicks (isTrusted === false is flagged);
+                // mute + seek-once is the fast fallback for slipped ads.
                 const skipYtAds = () => {
-                    const player = document.querySelector('#movie_player, .html5-video-player');
-                    const video = document.querySelector('video.html5-main-video');
-                    const isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
+                    const root = document.querySelector('#movie_player');
+                    if (!root) return;
+                    const video = root.querySelector('video.html5-main-video');
+                    const isAd = root.classList.contains('ad-showing') || root.classList.contains('ad-interrupting');
                     if (isAd) {
-                        const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern');
-                        if (skipBtn) { skipBtn.click(); return; }
-                        if (video && Number.isFinite(video.duration) && video.duration > 0.5 && video.readyState >= 1) {
-                            const src = video.currentSrc || video.src || '';
-                            if (src !== lastSeekSrc) {
-                                lastSeekSrc = src;
-                                try { video.currentTime = Math.max(0, video.duration - 0.05); } catch (_) {}
+                        if (video) {
+                            if (savedMuted === null) savedMuted = video.muted;
+                            video.muted = true;
+                            if (Number.isFinite(video.duration) && video.duration > 0.5 && video.readyState >= 1) {
+                                const src = video.currentSrc || video.src || '';
+                                if (src !== lastSeekSrc) {
+                                    lastSeekSrc = src;
+                                    try { video.currentTime = Math.max(0, video.duration - 0.05); } catch (_) {}
+                                }
                             }
                         }
                     } else {
                         lastSeekSrc = '';
+                        if (video && savedMuted !== null) {
+                            video.muted = savedMuted;
+                            savedMuted = null;
+                        }
                     }
                 };
                 hideYtFeedAds();
