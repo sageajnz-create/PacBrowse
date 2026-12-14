@@ -984,6 +984,10 @@
             <div class="card" id="bm-import-card">
                 <div class="card-title">Import Bookmarks from Installed Browsers</div>
                 <div id="bm-browsers-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px"></div>
+                <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:10px;cursor:pointer">
+                    <input type="checkbox" id="bm-import-logins" style="margin-top:3px">
+                    <span>Also import saved logins from the selected browsers. GridCade reads them locally from that browser profile and stores them in its local profile; nothing is uploaded. Leave this unticked to import bookmarks only.</span>
+                </label>
                 <div style="display:flex;align-items:center;gap:12px">
                     <button class="btn" id="bm-import-btn">📥 Import Selected</button>
                     <span id="bm-import-status" style="font-size:12.5px;color:#6ee7b7"></span>
@@ -1024,7 +1028,7 @@
         document.getElementById('bm-import-btn').addEventListener('click', () => {
             const ids = Array.from(document.querySelectorAll('.bm-browser-cb:checked')).map(c => c.value);
             if (ids.length === 0) return;
-            sendIpc({ type: 'import_browser_bookmarks', browser_ids: ids });
+            sendIpc({ type: 'import_browser_bookmarks', browser_ids: ids, include_logins: document.getElementById('bm-import-logins')?.checked === true });
         });
         const list = document.getElementById('bm-list');
         let bmDragId = null;
