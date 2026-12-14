@@ -144,8 +144,7 @@ impl SecretBackend for PlatformBackend {
 mod windows_dpapi {
     use super::ProtectedSecret;
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-    use windows::Win32::Foundation::HLOCAL;
-    use windows::Win32::System::Memory::LocalFree;
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
     use windows::Win32::Security::Cryptography::{
         CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
     };

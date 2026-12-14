@@ -1,5 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[path = "../credential_store.rs"]
+#[allow(dead_code)]
+mod credential_store;
+
 #[path = "../state.rs"]
 #[allow(dead_code)]
 mod state;
