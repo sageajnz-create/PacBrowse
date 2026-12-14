@@ -46,7 +46,9 @@ webkit2gtk-sys = "3.0"
 webview2-com = "0.39"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Security_Cryptography",
     "Win32_System_Com",
+    "Win32_System_Memory",
     "Win32_UI_Input_XboxController",
     "Win32_UI_WindowsAndMessaging",
 ] }

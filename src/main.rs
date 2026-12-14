@@ -2,6 +2,7 @@
 
 mod adblock;
 mod browser_import;
+mod credential_store;
 mod events;
 mod extensions;
 mod gamepad;
@@ -3204,7 +3205,7 @@ fn main() {
                         }
                         IpcMsg::DeleteCredential { id } => {
                             let mut g = data.write().unwrap();
-                            g.saved_credentials.retain(|c| c.id != id);
+                            g.delete_credential(&id);
                             g.save();
                             if let Ok(mut sb) = shared_blocker.write() {
                                 sb.saved_credentials = g

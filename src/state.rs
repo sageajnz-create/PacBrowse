@@ -1,3 +1,4 @@
+use crate::credential_store::{PlatformBackend, ProtectedSecret, SecretBackend};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -189,6 +190,11 @@ pub struct BrowserData {
     pub chess: GameStats,
     pub total_ads_blocked: u64,
     pub saved_credentials: Vec<SavedCredential>,
+    /// Credential entries whose protected secret could not be read at load
+    /// (keyring locked, blob from another machine, ...). Kept verbatim and
+    /// written back untouched so a temporary failure never destroys a login.
+    #[serde(skip)]
+    pub unreadable_credentials: Vec<serde_json::Value>,
     /// URLs from the last desktop session, offered for restore on next launch.
     pub last_session: Vec<String>,
     /// Runtime-only: previous session captured at startup for the restore prompt.
@@ -241,35 +247,46 @@ impl BrowserData {
     }
 
     pub fn load() -> Self {
-        let path = Self::data_file_path();
-        if let Ok(raw) = fs::read_to_string(&path)
-            && let Ok(mut data) = serde_json::from_str::<BrowserData>(raw.trim_start_matches('\u{feff}'))
+        Self::load_from(&Self::data_file_path(), &PlatformBackend)
+    }
+
+    fn load_from(path: &Path, backend: &dyn SecretBackend) -> Self {
+        if let Ok(raw) = fs::read_to_string(path)
+            && let Ok(value) =
+                serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}'))
+            && let Ok((mut data, legacy_plaintext)) = Self::from_disk_value(value, backend)
         {
+            let mut dirty = false;
             // Clean up previously auto-seeded default bookmarks if present
             let seeded = ["bm-google", "bm-youtube", "bm-github", "bm-wiki"];
-            let had_seeded = data.bookmarks.iter().any(|b| seeded.contains(&b.id.as_str()));
-            if had_seeded {
+            if data.bookmarks.iter().any(|b| seeded.contains(&b.id.as_str())) {
                 data.bookmarks.retain(|b| !seeded.contains(&b.id.as_str()));
-                data.save();
+                dirty = true;
             }
             if data.pacman.player_id.trim().is_empty() {
                 data.pacman.player_id = generate_player_id();
-                data.save();
+                dirty = true;
             }
             if data.settings.leaderboard_endpoint.trim().is_empty() {
                 data.settings.leaderboard_endpoint =
                     "https://pacbrowse-leaderboard.pacbrowselb.workers.dev".to_string();
-                data.save();
+                dirty = true;
             }
-            let mut normalized_dl = false;
             for dl in &mut data.downloads {
                 if dl.status == "In Progress" || dl.status == "Started" || dl.status == "Paused" {
                     dl.status = "Interrupted".to_string();
-                    normalized_dl = true;
+                    dirty = true;
                 }
             }
-            if normalized_dl {
-                data.save();
+            if legacy_plaintext || dirty {
+                // Migrating plaintext logins is verified before the legacy
+                // file is replaced (see save_to). If protection is
+                // unavailable right now the legacy file stays exactly as it
+                // was and migration retries on a later save; the logins
+                // remain usable for this session either way.
+                if let Err(e) = data.save_to(path, backend, legacy_plaintext) {
+                    eprintln!("GridCade: could not save profile / migrate saved logins to encrypted storage: {e}");
+                }
             }
             return data;
         }
@@ -281,8 +298,149 @@ impl BrowserData {
             let _ = default.import_save_json(&raw_save);
             return default;
         }
-        default.save();
+        let _ = default.save_to(path, backend, false);
         default
+    }
+
+    /// Parse the on-disk form: credential passwords are either legacy
+    /// plaintext (`password`, pre-encryption profiles) or protected
+    /// (`password_protected`, see `credential_store`). Returns the data and
+    /// whether any legacy plaintext was found. Entries that cannot be
+    /// decrypted are preserved verbatim in `unreadable_credentials`.
+    fn from_disk_value(
+        mut value: serde_json::Value,
+        backend: &dyn SecretBackend,
+    ) -> Result<(Self, bool), String> {
+        let mut legacy_plaintext = false;
+        let mut unreadable = Vec::new();
+        if let Some(creds) = value
+            .get_mut("saved_credentials")
+            .and_then(|v| v.as_array_mut())
+        {
+            let entries = std::mem::take(creds);
+            let mut kept = Vec::new();
+            for mut entry in entries {
+                let protected = entry.get("password_protected").cloned();
+                match protected {
+                    Some(raw_secret) => {
+                        let recovered = serde_json::from_value::<ProtectedSecret>(raw_secret)
+                            .map_err(|e| e.to_string())
+                            .and_then(|secret| backend.unprotect(&secret));
+                        match recovered {
+                            Ok(password) => {
+                                if let Some(obj) = entry.as_object_mut() {
+                                    obj.remove("password_protected");
+                                    obj.insert(
+                                        "password".to_string(),
+                                        serde_json::Value::String(password),
+                                    );
+                                }
+                                kept.push(entry);
+                            }
+                            Err(e) => {
+                                eprintln!("GridCade: a saved login could not be decrypted and was kept untouched: {e}");
+                                unreadable.push(entry);
+                            }
+                        }
+                    }
+                    None if entry.get("password").and_then(|v| v.as_str()).is_some() => {
+                        legacy_plaintext = true;
+                        kept.push(entry);
+                    }
+                    None => unreadable.push(entry),
+                }
+            }
+            *creds = kept;
+        }
+        let mut data: BrowserData =
+            serde_json::from_value(value).map_err(|e| format!("invalid profile: {e}"))?;
+        data.unreadable_credentials = unreadable;
+        Ok((data, legacy_plaintext))
+    }
+
+    /// Serialize for disk with every password protected. Fails rather than
+    /// ever writing a plaintext password.
+    fn to_disk_value(
+        &self,
+        backend: &dyn SecretBackend,
+    ) -> Result<serde_json::Value, String> {
+        let mut value =
+            serde_json::to_value(self).map_err(|e| format!("could not serialize profile: {e}"))?;
+        if let Some(creds) = value
+            .get_mut("saved_credentials")
+            .and_then(|v| v.as_array_mut())
+        {
+            for (cred, entry) in self.saved_credentials.iter().zip(creds.iter_mut()) {
+                let secret = backend.protect_cached(&cred.id, &cred.password)?;
+                let obj = entry
+                    .as_object_mut()
+                    .ok_or_else(|| "credential entry is not an object".to_string())?;
+                obj.remove("password");
+                obj.insert(
+                    "password_protected".to_string(),
+                    serde_json::to_value(&secret)
+                        .map_err(|e| format!("could not serialize protected login: {e}"))?,
+                );
+            }
+            creds.extend(self.unreadable_credentials.iter().cloned());
+        }
+        Ok(value)
+    }
+
+    /// Write the profile atomically (temp file, then rename over the old
+    /// one). With `verify`, the temp file is read back and every login is
+    /// decrypted and compared before it replaces the existing file, so a
+    /// legacy plaintext store is only discarded once the migrated store is
+    /// proven readable. Any failure leaves the existing file untouched.
+    fn save_to(
+        &self,
+        path: &Path,
+        backend: &dyn SecretBackend,
+        verify: bool,
+    ) -> Result<(), String> {
+        let value = self.to_disk_value(backend)?;
+        let json = serde_json::to_string_pretty(&value)
+            .map_err(|e| format!("could not serialize profile: {e}"))?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("could not create profile folder: {e}"))?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        fs::write(&tmp, &json).map_err(|e| format!("could not write profile: {e}"))?;
+        if verify {
+            let check = fs::read_to_string(&tmp)
+                .map_err(|e| format!("could not read back migrated profile: {e}"))
+                .and_then(|raw| {
+                    serde_json::from_str::<serde_json::Value>(&raw)
+                        .map_err(|e| format!("migrated profile does not parse: {e}"))
+                })
+                .and_then(|value| Self::from_disk_value(value, backend));
+            let verified = match check {
+                Ok((check_data, check_legacy)) => {
+                    !check_legacy
+                        && check_data.saved_credentials.len() == self.saved_credentials.len()
+                        && check_data
+                            .saved_credentials
+                            .iter()
+                            .zip(self.saved_credentials.iter())
+                            .all(|(a, b)| a.id == b.id && a.password == b.password)
+                        && check_data.unreadable_credentials.len()
+                            == self.unreadable_credentials.len()
+                }
+                Err(_) => false,
+            };
+            if !verified {
+                let _ = fs::remove_file(&tmp);
+                return Err(
+                    "migrated profile failed verification; existing profile left untouched"
+                        .to_string(),
+                );
+            }
+        }
+        fs::rename(&tmp, path).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            format!("could not replace profile: {e}")
+        })
     }
 
     fn find_latest_backup_save() -> Option<String> {
@@ -322,12 +480,11 @@ impl BrowserData {
         if cfg!(test) {
             return;
         }
-        let path = Self::data_file_path();
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(&path, json);
+        // Fail closed: if logins cannot be protected right now (keyring
+        // unavailable, ...), the existing profile file is left untouched
+        // rather than writing plaintext passwords back to disk.
+        if let Err(e) = self.save_to(&Self::data_file_path(), &PlatformBackend, false) {
+            eprintln!("GridCade: could not save profile: {e}");
         }
         self.auto_backup_claimed_profile();
     }
@@ -486,6 +643,13 @@ impl BrowserData {
                 },
             );
         }
+    }
+
+    pub fn delete_credential(&mut self, id: &str) {
+        self.saved_credentials.retain(|c| c.id != id);
+        self.unreadable_credentials
+            .retain(|e| e.get("id").and_then(|v| v.as_str()) != Some(id));
+        crate::credential_store::forget_saved_login(id);
     }
 
     pub fn import_credentials_csv(&mut self, csv_text: &str) -> usize {
@@ -975,5 +1139,114 @@ mod tests {
         let bms = read_chromium_bookmarks(&db_path);
         assert_eq!(bms, vec![("My Example".to_string(), "https://example.org".to_string())]);
         let _ = fs::remove_dir_all(db_path.parent().unwrap());
+    }
+    fn legacy_profile_json() -> String {
+        // Synthetic credentials only: never test with real logins.
+        serde_json::json!({
+            "saved_credentials": [
+                {
+                    "id": "cred-synthetic-1",
+                    "origin": "example.com",
+                    "username": "synthetic-user",
+                    "password": "synthetic-password-one",
+                    "updated_at": "2026-12-14T00:00:00Z"
+                },
+                {
+                    "id": "cred-synthetic-2",
+                    "origin": "example.org",
+                    "username": "synthetic-user-2",
+                    "password": "synthetic-password-two",
+                    "updated_at": "2026-12-14T00:00:00Z"
+                }
+            ]
+        })
+        .to_string()
+    }
+
+    fn temp_profile_path(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "gridcade-cred-test-{}-{}-{}",
+            tag,
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir.join("browser_data.json")
+    }
+
+    #[test]
+    fn legacy_plaintext_logins_migrate_without_loss_or_plaintext() {
+        use crate::credential_store::test_support::FakeBackend;
+        let path = temp_profile_path("migrate");
+        fs::write(&path, legacy_profile_json()).unwrap();
+        let backend = FakeBackend::default();
+
+        let data = BrowserData::load_from(&path, &backend);
+        assert_eq!(data.saved_credentials.len(), 2);
+        assert_eq!(data.saved_credentials[0].password, "synthetic-password-one");
+        assert_eq!(data.saved_credentials[1].password, "synthetic-password-two");
+
+        let on_disk = fs::read_to_string(&path).unwrap();
+        assert!(!on_disk.contains("synthetic-password-one"));
+        assert!(!on_disk.contains("synthetic-password-two"));
+        assert!(!on_disk.contains("\"password\""));
+        assert!(on_disk.contains("password_protected"));
+
+        // Reloading the migrated store recovers the same logins.
+        let reloaded = BrowserData::load_from(&path, &backend);
+        assert_eq!(reloaded.saved_credentials.len(), 2);
+        assert_eq!(reloaded.saved_credentials[0].username, "synthetic-user");
+        assert_eq!(reloaded.saved_credentials[1].password, "synthetic-password-two");
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn failed_migration_leaves_legacy_store_untouched() {
+        use crate::credential_store::test_support::FakeBackend;
+        let path = temp_profile_path("fail");
+        let legacy = legacy_profile_json();
+        fs::write(&path, &legacy).unwrap();
+        let backend = FakeBackend::failing();
+
+        // Logins stay usable in memory, and the legacy file is byte-identical
+        // so nothing is lost while protection is unavailable.
+        let data = BrowserData::load_from(&path, &backend);
+        assert_eq!(data.saved_credentials.len(), 2);
+        assert_eq!(fs::read_to_string(&path).unwrap(), legacy);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn unreadable_protected_login_is_preserved_verbatim() {
+        use crate::credential_store::test_support::FakeBackend;
+        let path = temp_profile_path("unreadable");
+        // A protected entry whose secret is not in this backend's store
+        // (keyring locked, profile copied from another machine, ...).
+        let profile = serde_json::json!({
+            "saved_credentials": [{
+                "id": "cred-synthetic-3",
+                "origin": "example.net",
+                "username": "synthetic-user-3",
+                "password_protected": {
+                    "scheme": "secret-service-v1",
+                    "account": "saved-login:cred-synthetic-3"
+                },
+                "updated_at": "2026-12-14T00:00:00Z"
+            }]
+        })
+        .to_string();
+        fs::write(&path, &profile).unwrap();
+        let backend = FakeBackend::default();
+
+        let data = BrowserData::load_from(&path, &backend);
+        assert!(data.saved_credentials.is_empty());
+        assert_eq!(data.unreadable_credentials.len(), 1);
+
+        // Saving other profile changes must not drop the unreadable entry.
+        data.save_to(&path, &backend, false).unwrap();
+        let on_disk = fs::read_to_string(&path).unwrap();
+        assert!(on_disk.contains("cred-synthetic-3"));
+        assert!(on_disk.contains("saved-login:cred-synthetic-3"));
+        let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 }

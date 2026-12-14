@@ -82,6 +82,10 @@ Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/
 - Paste any WireGuard `.conf` in `pacbrowse://settings` → **Connect VPN** brings up a system-wide, kernel-accelerated tunnel via the OS WireGuard implementation (no servers bundled — use a free-tier config such as Proton VPN free, or your own server).
 - Windows uses the WireGuard tunnel service (`wireguard.exe /installtunnelservice`, one UAC prompt), Linux uses `wg-quick` via `pkexec`; the free WireGuard app/tools must be installed once. The private key stays in your local profile. Android: use your OS VPN settings.
 
+### 🔐 Saved Logins (desktop)
+- Saved passwords are encrypted at rest with your operating system's credential protection: **DPAPI** on Windows (only your Windows user on that machine can decrypt them) and the **Secret Service keyring** (GNOME Keyring / KWallet, via `secret-tool`) on Linux, where the password lives in the keyring and the profile only keeps a reference.
+- Older profiles with plaintext logins in `profiles/browser_data.json` are migrated automatically on first launch: the encrypted store is written and verified before the plaintext file is replaced, and if encryption is unavailable the old file is left untouched and migration retries later. Nothing is uploaded anywhere; logins never leave your machine.
+
 ---
 
 ## Keyboard Shortcuts
