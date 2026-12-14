@@ -105,7 +105,7 @@ Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/
 
 ## Verify Your Download
 
-Every GitHub release includes `SHA256SUMS.txt` with SHA-256 hashes for the Windows, Linux, and Android downloads. After downloading, compare your file's hash with the matching line before running it:
+Releases that include `SHA256SUMS.txt` carry SHA-256 hashes for the Windows, Linux, and Android downloads (checksum generation is being added to the release workflow; check the release assets for the file). When it is present, compare your file's hash with the matching line before running it:
 
 - Windows (PowerShell): `Get-FileHash .\PacBrowseSetup.exe -Algorithm SHA256`
 - Linux: `sha256sum PacBrowse-linux-x86_64.tar.gz`
@@ -115,7 +115,7 @@ Every GitHub release includes `SHA256SUMS.txt` with SHA-256 hashes for the Windo
 
 Bookmark import reads bookmarks from browsers already installed on your device. Importing **saved logins is a separate opt-in**: the "Also import saved logins" box on the Bookmarks page is unticked by default, and GridCade only reads a selected browser's login store (for example Firefox `logins.json`/`key4.db` or Chromium `Login Data`) when you tick it. Import happens locally and nothing is uploaded.
 
-Imported and saved credentials are currently stored in GridCade's local profile (`profiles/browser_data.json` next to the app) without additional encryption, so protect that folder like any other password store and do not share it. They are not included in `.pacbrowse` arcade save exports.
+Imported and saved credentials are stored in GridCade's local profile (`profiles/browser_data.json` next to the app) encrypted at rest: DPAPI on Windows and the Secret Service keyring on Linux (see Saved Logins above). Still treat the profile folder as sensitive and do not share it. Credentials are not included in `.pacbrowse` arcade save exports.
 
 ---
 
