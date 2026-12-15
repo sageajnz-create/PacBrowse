@@ -20,7 +20,131 @@ pub struct ExtensionManifestInfo {
     pub has_background: bool,
     pub has_side_panel: bool,
     pub has_action: bool,
+    /// `action.default_popup` / `browser_action.default_popup` /
+    /// `page_action.default_popup`, relative to the extension root.
+    /// Empty when the extension declares no popup.
+    pub default_popup: String,
+    /// `options_page` or `options_ui.page`, relative to the extension
+    /// root. Empty when the extension has no options page.
+    pub options_page: String,
+    /// Best toolbar icon file, relative to the extension root ("" if the
+    /// manifest declares no usable icon).
+    pub icon_rel_path: String,
     pub content_scripts: Vec<ContentScriptRule>,
+}
+
+/// What clicking an extension's toolbar button should open, in priority
+/// order: its action popup, else its options page, else the extensions
+/// management view (details).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExtensionOpenTarget {
+    Popup(String),
+    Options(String),
+    Details,
+}
+
+/// The popup -> options -> details fallback ladder, kept pure so it is
+/// unit-testable without a browser.
+pub fn resolve_open_target(popup_path: &str, options_page: &str) -> ExtensionOpenTarget {
+    let popup = popup_path.trim().trim_start_matches('/');
+    if !popup.is_empty() {
+        return ExtensionOpenTarget::Popup(popup.to_string());
+    }
+    let options = options_page.trim().trim_start_matches('/');
+    if !options.is_empty() {
+        return ExtensionOpenTarget::Options(options.to_string());
+    }
+    ExtensionOpenTarget::Details
+}
+
+/// UI-facing details for one installed extension folder: localized
+/// description, toolbar icon as a data URI, popup and options paths.
+#[derive(Debug, Clone, Default)]
+pub struct ExtensionUiDetails {
+    pub description: String,
+    pub icon_data_uri: String,
+    pub popup_path: String,
+    pub options_page: String,
+}
+
+pub fn extension_ui_details(ext_dir: &Path, fallback_id: &str) -> ExtensionUiDetails {
+    let Ok(info) = parse_manifest(ext_dir, fallback_id) else {
+        return ExtensionUiDetails::default();
+    };
+    ExtensionUiDetails {
+        description: info.description.clone(),
+        icon_data_uri: extension_icon_data_uri(ext_dir, &info.icon_rel_path),
+        popup_path: info.default_popup.clone(),
+        options_page: info.options_page.clone(),
+    }
+}
+
+/// Reads an extension icon file and returns it as a `data:` URI ("" when
+/// the file is missing, oversized, or an unsupported image type).
+pub fn extension_icon_data_uri(ext_dir: &Path, icon_rel: &str) -> String {
+    use base64::Engine;
+    let rel = icon_rel.trim().trim_start_matches('/');
+    if rel.is_empty() {
+        return String::new();
+    }
+    let mime = match rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        _ => return String::new(),
+    };
+    let path = ext_dir.join(rel);
+    let Ok(meta) = std::fs::metadata(&path) else {
+        return String::new();
+    };
+    // Toolbar icons are tiny; refuse anything implausibly large so a
+    // hostile/broken package cannot bloat every UI payload.
+    if !meta.is_file() || meta.len() > 512 * 1024 {
+        return String::new();
+    }
+    let Ok(bytes) = std::fs::read(&path) else {
+        return String::new();
+    };
+    format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&bytes)
+    )
+}
+
+/// Picks the best toolbar icon from a manifest `icons` /
+/// `default_icon` value: a plain string path, or a size->path map where
+/// the largest size at or below 128px wins (smallest above that as a
+/// fallback).
+fn pick_icon_path(val: Option<&serde_json::Value>) -> String {
+    let Some(val) = val else {
+        return String::new();
+    };
+    if let Some(s) = val.as_str() {
+        return s.to_string();
+    }
+    let Some(map) = val.as_object() else {
+        return String::new();
+    };
+    let mut best_le: Option<(u32, &str)> = None;
+    let mut best_gt: Option<(u32, &str)> = None;
+    for (size_key, path_val) in map {
+        let (Ok(size), Some(path)) = (size_key.parse::<u32>(), path_val.as_str()) else {
+            continue;
+        };
+        if size <= 128 {
+            if best_le.is_none_or(|(s, _)| size > s) {
+                best_le = Some((size, path));
+            }
+        } else if best_gt.is_none_or(|(s, _)| size < s) {
+            best_gt = Some((size, path));
+        }
+    }
+    best_le
+        .or(best_gt)
+        .map(|(_, p)| p.to_string())
+        .unwrap_or_default()
 }
 
 /// Extracts a 32-character Chrome Web Store extension ID (`a`..`p`) from a URL or raw ID.
@@ -235,6 +359,41 @@ pub fn parse_manifest(ext_dir: &Path, fallback_id: &str) -> Result<ExtensionMani
             .is_some_and(|arr| arr.iter().any(|x| x.as_str() == Some("sidePanel")));
     let has_action = val.get("action").is_some() || val.get("browser_action").is_some();
 
+    // Toolbar popup + options page: MV3 `action`, MV2 `browser_action` /
+    // `page_action`. First non-empty `default_popup` wins.
+    let action_obj = val
+        .get("action")
+        .or_else(|| val.get("browser_action"))
+        .or_else(|| val.get("page_action"));
+    let default_popup = action_obj
+        .and_then(|a| a.get("default_popup"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches('/')
+        .to_string();
+    let options_page = val
+        .get("options_page")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().trim_start_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            val.get("options_ui")
+                .and_then(|o| o.get("page"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().trim_start_matches('/').to_string())
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or_default();
+    // Icon preference: the action's own icon (what Chrome shows in the
+    // toolbar), then the top-level `icons` map.
+    let mut icon_rel_path = action_obj
+        .map(|a| pick_icon_path(a.get("default_icon")))
+        .unwrap_or_default();
+    if icon_rel_path.is_empty() {
+        icon_rel_path = pick_icon_path(val.get("icons"));
+    }
+
     let mut content_scripts = Vec::new();
     if let Some(arr) = val.get("content_scripts").and_then(|v| v.as_array()) {
         for item in arr {
@@ -303,6 +462,9 @@ pub fn parse_manifest(ext_dir: &Path, fallback_id: &str) -> Result<ExtensionMani
         has_background,
         has_side_panel,
         has_action,
+        default_popup,
+        options_page,
+        icon_rel_path,
         content_scripts,
     })
 }
@@ -493,6 +655,86 @@ fn download_binary(url: &str, out_path: &Path) -> Result<DownloadOutcome, String
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn open_target_ladder_prefers_popup_then_options_then_details() {
+        assert_eq!(
+            resolve_open_target("popup.html", "options.html"),
+            ExtensionOpenTarget::Popup("popup.html".to_string())
+        );
+        assert_eq!(
+            resolve_open_target("", "options.html"),
+            ExtensionOpenTarget::Options("options.html".to_string())
+        );
+        assert_eq!(
+            resolve_open_target("  ", ""),
+            ExtensionOpenTarget::Details
+        );
+        // Leading slashes in manifests are normalized away.
+        assert_eq!(
+            resolve_open_target("/ui/popup.html", ""),
+            ExtensionOpenTarget::Popup("ui/popup.html".to_string())
+        );
+    }
+
+    #[test]
+    fn parses_action_popup_options_and_icon() {
+        let tmp = std::env::temp_dir().join("pacbrowse-manifest-ui-test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("icons")).unwrap();
+        std::fs::write(
+            tmp.join("manifest.json"),
+            br#"{
+                "manifest_version": 3,
+                "name": "Popup Demo",
+                "version": "2.0",
+                "description": "Has a popup",
+                "icons": { "16": "icons/16.png", "48": "icons/48.png", "256": "icons/256.png" },
+                "action": { "default_popup": "popup.html", "default_icon": { "32": "icons/a32.png", "128": "icons/a128.png" } },
+                "options_ui": { "page": "options.html" }
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(tmp.join("icons/a32.png"), b"\x89PNG").unwrap();
+        let info = parse_manifest(&tmp, "fallback").unwrap();
+        assert_eq!(info.default_popup, "popup.html");
+        assert_eq!(info.options_page, "options.html");
+        // Action icon wins over the top-level icons map; largest <=128.
+        assert_eq!(info.icon_rel_path, "icons/a128.png");
+        let details = extension_ui_details(&tmp, "fallback");
+        assert_eq!(details.popup_path, "popup.html");
+        assert_eq!(details.description, "Has a popup");
+        // Missing icon file -> empty data URI, never a panic.
+        assert_eq!(details.icon_data_uri, "");
+        // Existing icon file -> data URI with PNG mime.
+        let uri = extension_icon_data_uri(&tmp, "icons/a32.png");
+        assert!(uri.starts_with("data:image/png;base64,"));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn parses_mv2_browser_action_and_options_page() {
+        let tmp = std::env::temp_dir().join("pacbrowse-manifest-mv2-test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(
+            tmp.join("manifest.json"),
+            br#"{
+                "manifest_version": 2,
+                "name": "Old School",
+                "version": "0.9",
+                "browser_action": { "default_popup": "/old-popup.html", "default_icon": "icon.png" },
+                "options_page": "opts.html",
+                "icons": { "48": "icon48.png" }
+            }"#,
+        )
+        .unwrap();
+        let info = parse_manifest(&tmp, "fallback").unwrap();
+        assert_eq!(info.default_popup, "old-popup.html");
+        assert_eq!(info.options_page, "opts.html");
+        assert_eq!(info.icon_rel_path, "icon.png");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn crx_url_embeds_requested_prodversion() {

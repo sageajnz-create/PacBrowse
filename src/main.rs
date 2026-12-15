@@ -406,6 +406,9 @@ enum IpcMsg {
     InstallExtensionArchive,
     ToggleExtension { id: String, enabled: bool },
     RemoveExtension { id: String },
+    PinExtension { id: String, pinned: bool },
+    OpenExtensionPopup { id: String },
+    CloseExtensionPopup,
     ControllerOpenOsk {
         source: Option<String>,
         value: Option<String>,
@@ -904,7 +907,8 @@ fn build_tab_webview(
                 .ok()
                 .and_then(|m| m.get(&cur_id).or_else(|| m.get(&tab_id)).cloned())
                 .unwrap_or_else(|| "https://www.google.com".to_string());
-            let exts = ext_proto.read().map(|g| g.clone()).unwrap_or_default();
+            let mut exts = ext_proto.read().map(|g| g.clone()).unwrap_or_default();
+            merge_extension_pins(&mut exts, &guard);
             let resp = render_custom_page(page, &guard, &retry, &exts);
             drop(guard);
             // Keep `pending_restore_session` in memory until the user clicks
@@ -973,6 +977,30 @@ fn build_tab_webview(
         platform::set_webview_color_scheme(&webview, &g.settings.theme_mode);
     }
     webview
+}
+
+/// Merges persisted toolbar pins into an extension list before it is
+/// cached or pushed to the chrome / settings UIs.
+fn merge_extension_pins(
+    list: &mut [platform::BrowserExtensionInfo],
+    data: &BrowserData,
+) {
+    for info in list.iter_mut() {
+        info.pinned = data.settings.is_extension_pinned(&info.id);
+    }
+}
+
+/// Bounds of the extension action-popup overlay: a Chrome-sized panel
+/// (360px wide, up to 480px tall) anchored under the nav bar at the
+/// right edge of the window.
+fn ext_popup_rect(window: &Window, chrome_h: u32) -> Rect {
+    let (win_w, win_h) = platform::window_logical_size(window);
+    let w = 360.0f64.min((win_w - 16.0).max(200.0));
+    let h = 480.0f64.min((win_h - chrome_h as f64 - 16.0).max(160.0));
+    Rect {
+        position: LogicalPosition::new((win_w - w - 12.0).max(0.0), chrome_h as f64 + 4.0).into(),
+        size: LogicalSize::new(w, h).into(),
+    }
 }
 
 fn chrome_height(data: &BrowserData, find_open: bool, dl_bar_open: bool) -> u32 {
@@ -1711,6 +1739,11 @@ fn main() {
     let mut find_bar_open = false;
     let mut dl_bar_open = false;
     let mut dropdown_extra: u32 = 0;
+    // Extension action-popup overlay webview, created lazily on first
+    // use and reused (hidden) between opens. `ext_popup_for` holds the
+    // extension id currently shown; empty means hidden.
+    let mut ext_popup: Option<WebView> = None;
+    let mut ext_popup_for: String = String::new();
     let mut ctrl_host_focused = false;
     let ipc_port = window_ipc::start_listener(proxy.clone());
     publish_self_window(ipc_port, &tabs, active_tab_id);
@@ -1739,6 +1772,14 @@ fn main() {
                 event: WindowEvent::Focused(focused_ev),
                 ..
             } => {
+                if !focused_ev && !ext_popup_for.is_empty() {
+                    // Extension popups dismiss when the app loses focus,
+                    // like Chrome's.
+                    if let Some(wv) = &ext_popup {
+                        let _ = wv.set_visible(false);
+                    }
+                    ext_popup_for.clear();
+                }
                 if focused_ev {
                     publish_self_window(ipc_port, &tabs, active_tab_id);
                     refresh_other_windows_async(&proxy);
@@ -2070,7 +2111,11 @@ fn main() {
                     let js = format!("window.__onOtherWindows && window.__onOtherWindows({list_json});");
                     let _ = chrome_webview.evaluate_script(&js);
                 }
-                UserEvent::ExtensionsUpdated(list) => {
+                UserEvent::ExtensionsUpdated(mut list) => {
+                    {
+                        let g = data.read().unwrap();
+                        merge_extension_pins(&mut list, &g);
+                    }
                     if let Ok(mut guard) = cached_extensions.write() {
                         *guard = list.clone();
                     }
@@ -2079,6 +2124,9 @@ fn main() {
                     }
                     let list_json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
                     let js = format!("window.__onExtensionsUpdated && window.__onExtensionsUpdated({list_json});");
+                    // The chrome webview renders the toolbar pins and the
+                    // extensions panel; settings tabs render the manager.
+                    let _ = chrome_webview.evaluate_script(&js);
                     for t in &tabs {
                         if t.url.starts_with("pacbrowse://settings") {
                             let _ = t.webview.evaluate_script(&js);
@@ -2230,6 +2278,12 @@ fn main() {
                         }
                         IpcMsg::SwitchTab { id } => {
                             if tabs.iter().any(|t| t.id == id) {
+                                if !ext_popup_for.is_empty() {
+                                    if let Some(wv) = &ext_popup {
+                                        let _ = wv.set_visible(false);
+                                    }
+                                    ext_popup_for.clear();
+                                }
                                 active_tab_id = id;
                                 active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
                                 dropdown_extra = 0;
@@ -2796,7 +2850,172 @@ fn main() {
                             platform::set_extension_enabled(&chrome_webview, &id, enabled, proxy.clone());
                         }
                         IpcMsg::RemoveExtension { id } => {
+                            // A removed extension must not stay pinned or
+                            // keep its popup overlay alive.
+                            if ext_popup_for == id {
+                                if let Some(wv) = &ext_popup {
+                                    let _ = wv.set_visible(false);
+                                }
+                                ext_popup_for.clear();
+                            }
+                            {
+                                let mut g = data.write().unwrap();
+                                if g.settings.is_extension_pinned(&id) {
+                                    g.settings.set_extension_pinned(&id, false);
+                                    g.save();
+                                }
+                            }
                             platform::remove_extension(&chrome_webview, &id, proxy.clone());
+                        }
+                        IpcMsg::PinExtension { id, pinned } => {
+                            {
+                                let mut g = data.write().unwrap();
+                                g.settings.set_extension_pinned(&id, pinned);
+                                g.save();
+                            }
+                            // Re-push the cached list with fresh pin flags
+                            // so toolbar, panel and manager update in
+                            // place — no page reload needed.
+                            let mut list = cached_extensions
+                                .read()
+                                .map(|g| g.clone())
+                                .unwrap_or_default();
+                            {
+                                let g = data.read().unwrap();
+                                merge_extension_pins(&mut list, &g);
+                            }
+                            if let Ok(mut guard) = cached_extensions.write() {
+                                *guard = list.clone();
+                            }
+                            let list_json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
+                            let js = format!("window.__onExtensionsUpdated && window.__onExtensionsUpdated({list_json});");
+                            let _ = chrome_webview.evaluate_script(&js);
+                            for t in &tabs {
+                                if t.url.starts_with("pacbrowse://settings") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::OpenExtensionPopup { id } => {
+                            // Clicking the same extension again closes its
+                            // popup, like Chrome.
+                            if ext_popup_for == id {
+                                if let Some(wv) = &ext_popup {
+                                    let _ = wv.set_visible(false);
+                                }
+                                ext_popup_for.clear();
+                            } else {
+                                let info = cached_extensions
+                                    .read()
+                                    .ok()
+                                    .and_then(|g| {
+                                        g.iter().find(|e| e.id == id).cloned()
+                                    });
+                                match info {
+                                    Some(info) if !info.enabled => {
+                                        let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                                            ok: false,
+                                            message: format!(
+                                                "'{}' is turned off. Enable it from the extensions panel to use it.",
+                                                info.name
+                                            ),
+                                        });
+                                    }
+                                    Some(info) => {
+                                        let target = extensions::resolve_open_target(
+                                            &info.popup_path,
+                                            &info.options_page,
+                                        );
+                                        match target {
+                                            extensions::ExtensionOpenTarget::Details => {
+                                                // No popup and no options
+                                                // page: the management view
+                                                // is the details surface. Open
+                                                // it in a new tab rather than
+                                                // navigating the current page
+                                                // away.
+                                                let _ = proxy.send_event(UserEvent::OpenNewTab {
+                                                    url: "pacbrowse://settings#extensions".to_string(),
+                                                });
+                                            }
+                                            extensions::ExtensionOpenTarget::Popup(rel)
+                                            | extensions::ExtensionOpenTarget::Options(rel) => {
+                                                let url = format!("chrome-extension://{}/{rel}", info.id);
+                                                let ch = {
+                                                    let g = data.read().unwrap();
+                                                    chrome_height(&g, find_bar_open, dl_bar_open)
+                                                };
+                                                let rect = ext_popup_rect(&window, ch);
+                                                if let Some(wv) = &ext_popup {
+                                                    let _ = wv.set_bounds(rect);
+                                                    let _ = wv.load_url(&url);
+                                                    let _ = wv.set_visible(true);
+                                                    platform::bring_to_front(wv);
+                                                    ext_popup_for = info.id.clone();
+                                                } else {
+                                                    let popup_host = WebViewHost {
+                                                        window: &window,
+                                                        #[cfg(target_os = "linux")]
+                                                        gtk_container: &tab_container,
+                                                    };
+                                                    let proxy_popup = proxy.clone();
+                                                    let proxy_newwin = proxy.clone();
+                                                    let mut builder = WebViewBuilder::new_with_web_context(&mut web_context)
+                                                        .with_bounds(rect)
+                                                        .with_url(&url)
+                                                        .with_ipc_handler(move |req| {
+                                                            let _ = proxy_popup.send_event(UserEvent::ChromeIpc(
+                                                                req.body().to_string(),
+                                                            ));
+                                                        });
+                                                    #[cfg(target_os = "windows")]
+                                                    {
+                                                        use wry::WebViewBuilderExtWindows;
+                                                        builder = builder.with_browser_extensions_enabled(true);
+                                                        // Links a popup opens in a
+                                                        // new window become tabs
+                                                        // instead of dying in the
+                                                        // overlay.
+                                                        builder = builder.with_new_window_req_handler(move |uri, _features| {
+                                                            if uri.starts_with("http://") || uri.starts_with("https://") {
+                                                                let _ = proxy_newwin.send_event(UserEvent::OpenNewTab { url: uri });
+                                                            }
+                                                            wry::NewWindowResponse::Deny
+                                                        });
+                                                    }
+                                                    #[cfg(not(target_os = "windows"))]
+                                                    let _ = proxy_newwin;
+                                                    match popup_host.build(builder) {
+                                                        Ok(wv) => {
+                                                            let _ = wv.set_visible(true);
+                                                            platform::bring_to_front(&wv);
+                                                            ext_popup = Some(wv);
+                                                            ext_popup_for = info.id.clone();
+                                                        }
+                                                        Err(e) => {
+                                                            eprintln!("failed to open extension popup: {e}");
+                                                            let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                                                                ok: false,
+                                                                message: format!(
+                                                                    "Could not open the popup for '{}': {e}",
+                                                                    info.name
+                                                                ),
+                                                            });
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    None => {}
+                                }
+                            }
+                        }
+                        IpcMsg::CloseExtensionPopup => {
+                            if let Some(wv) = &ext_popup {
+                                let _ = wv.set_visible(false);
+                            }
+                            ext_popup_for.clear();
                         }
                         IpcMsg::ToggleWorkMode | IpcMsg::SetCrt { .. } => {
                             let theme_json = {

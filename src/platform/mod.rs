@@ -22,6 +22,41 @@ pub struct BrowserExtensionInfo {
     pub mode: String,
     #[serde(default)]
     pub note: String,
+    /// Localized manifest description ("" when the manifest has none).
+    #[serde(default)]
+    pub description: String,
+    /// Toolbar icon as a `data:` URI ("" when no icon file is usable;
+    /// the UI falls back to a letter tile).
+    #[serde(default)]
+    pub icon_data_uri: String,
+    /// Action popup page relative to the extension root ("" = none).
+    #[serde(default)]
+    pub popup_path: String,
+    /// Options page relative to the extension root ("" = none).
+    #[serde(default)]
+    pub options_page: String,
+    /// Pinned to the toolbar. Not known by the platform layer; merged
+    /// from profile settings in main.rs before the list reaches the UI.
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+/// Fills the UI detail fields of `info` (description, icon, popup,
+/// options) from the extension's on-disk folder. Missing or unparsable
+/// manifests leave the fields empty rather than failing the listing.
+pub fn enrich_extension_info(info: &mut BrowserExtensionInfo, ext_dir: &Path) {
+    let details = crate::extensions::extension_ui_details(ext_dir, &info.id);
+    info.description = details.description;
+    info.icon_data_uri = details.icon_data_uri;
+    info.popup_path = details.popup_path;
+    info.options_page = details.options_page;
+    // Backfill the version from the manifest when the platform API did
+    // not report one (WebView2's extension object has no version).
+    if info.version.is_empty()
+        && let Ok(manifest) = crate::extensions::parse_manifest(ext_dir, &info.id)
+    {
+        info.version = manifest.version;
+    }
 }
 
 #[derive(Debug, Clone)]

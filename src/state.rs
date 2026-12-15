@@ -56,6 +56,28 @@ pub struct Settings {
     /// WireGuard VPN (bring-your-own-config, see `crate::vpn`).
     pub vpn_enabled: bool,
     pub vpn_wireguard_config: String,
+    /// Extension IDs the user pinned to the toolbar (Chrome-style), in
+    /// display order. Lives in the profile so pins survive restarts.
+    #[serde(default)]
+    pub pinned_extension_ids: Vec<String>,
+}
+
+impl Settings {
+    pub fn is_extension_pinned(&self, id: &str) -> bool {
+        self.pinned_extension_ids.iter().any(|p| p == id)
+    }
+
+    /// Pins or unpins an extension, preserving the existing pin order
+    /// and never storing duplicates.
+    pub fn set_extension_pinned(&mut self, id: &str, pinned: bool) {
+        if pinned {
+            if !self.is_extension_pinned(id) {
+                self.pinned_extension_ids.push(id.to_string());
+            }
+        } else {
+            self.pinned_extension_ids.retain(|p| p != id);
+        }
+    }
 }
 
 impl Default for Settings {
@@ -76,6 +98,7 @@ impl Default for Settings {
             custom_block_rules: Vec::new(),
             vpn_enabled: false,
             vpn_wireguard_config: String::new(),
+            pinned_extension_ids: Vec::new(),
         }
     }
 }
@@ -1056,6 +1079,36 @@ pub fn resolve_omnibox_input(raw: &str, search_engine: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_extension_pins_roundtrip_and_legacy_default() {
+        // Legacy profiles without the field load with no pins.
+        let legacy: Settings = serde_json::from_str("{}").unwrap();
+        assert!(legacy.pinned_extension_ids.is_empty());
+        assert!(!legacy.is_extension_pinned("abcdefghijklmnopabcdefghijklmnop"));
+
+        let mut s = Settings::default();
+        s.set_extension_pinned("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true);
+        s.set_extension_pinned("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", true);
+        // Re-pinning must not duplicate or reorder.
+        s.set_extension_pinned("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true);
+        assert_eq!(
+            s.pinned_extension_ids,
+            vec![
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_string()
+            ]
+        );
+        assert!(s.is_extension_pinned("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+        s.set_extension_pinned("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false);
+        assert_eq!(
+            s.pinned_extension_ids,
+            vec!["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_string()]
+        );
+        // Serializes under the stable field name.
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"pinned_extension_ids\""));
+    }
 
     #[test]
     fn test_resolve_omnibox_input() {
