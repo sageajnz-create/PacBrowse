@@ -608,6 +608,21 @@ fn profile7(webview: &WebView) -> Option<ICoreWebView2Profile7> {
     }
 }
 
+/// Edge ships two component extensions inside every WebView2 profile
+/// (Microsoft Clipboard Extension and the Microsoft Edge PDF Viewer).
+/// `GetBrowserExtensions` returns them alongside user-installed extensions,
+/// but they are not user extensions: they cannot be removed or toggled, and
+/// listing them in Settings makes the feature look broken. Hide them.
+fn is_builtin_component_extension(id: &str) -> bool {
+    matches!(
+        id,
+        // Microsoft Clipboard Extension
+        "dgiklkfkllikcanfonkcabmbdfmgleag"
+        // Microsoft Edge PDF Viewer
+        | "mhjfbmdgcfjbbpaeojofohoefgiehjai"
+    )
+}
+
 fn read_extension_info(ext: &ICoreWebView2BrowserExtension) -> Option<BrowserExtensionInfo> {
     unsafe {
         let mut id_ptr = PWSTR::null();
@@ -650,6 +665,7 @@ fn list_extensions_from_profile(
                         for idx in 0..count {
                             if let Ok(ext) = list.GetValueAtIndex(idx)
                                 && let Some(info) = read_extension_info(&ext)
+                                && !is_builtin_component_extension(&info.id)
                             {
                                 items.push(info);
                             }
@@ -685,6 +701,7 @@ pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopPro
                         for idx in 0..count {
                             if let Ok(ext) = list.GetValueAtIndex(idx)
                                 && let Some(info) = read_extension_info(&ext)
+                                && !is_builtin_component_extension(&info.id)
                             {
                                 existing_names.insert(info.name.to_lowercase());
                                 items.push(info);
@@ -701,16 +718,16 @@ pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopPro
                         if !path.is_dir() || !manifest.exists() {
                             continue;
                         }
-                        let manifest_name = std::fs::read_to_string(&manifest)
+                        // Compare RESOLVED names: WebView2 reports the
+                        // localized extension name, while manifest.json often
+                        // only contains a "__MSG_...__" placeholder. Using the
+                        // raw name made every localized extension look "new"
+                        // on every launch. parse_manifest resolves __MSG_
+                        // names from _locales the same way.
+                        let manifest_name = crate::extensions::parse_manifest(&path, "")
                             .ok()
-                            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-                            .and_then(|v| {
-                                v.get("name")
-                                    .and_then(|n| n.as_str())
-                                    .map(|s| s.to_lowercase())
-                            });
+                            .map(|info| info.name.to_lowercase());
                         if let Some(ref mname) = manifest_name
-                            && !mname.starts_with("__msg_")
                             && existing_names.contains(mname)
                         {
                             continue;
@@ -718,14 +735,33 @@ pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopPro
                         let path_hs = HSTRING::from(path.as_os_str());
                         let proxy_done = proxy.clone();
                         let prof_done = profile_list.clone();
+                        let path_done = path.clone();
                         let add_h = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(
-                            move |_res, _ext| {
+                            move |res, _ext| {
+                                if let Err(err) = res {
+                                    let _ = proxy_done.send_event(UserEvent::ExtensionStatus {
+                                        ok: false,
+                                        message: format!(
+                                            "Failed to load extension from {}: {err}",
+                                            path_done.display()
+                                        ),
+                                    });
+                                }
                                 list_extensions_from_profile(prof_done.clone(), proxy_done.clone());
                                 Ok(())
                             },
                         ));
-                        if profile_list.AddBrowserExtension(&path_hs, &add_h).is_ok() {
-                            added_any = true;
+                        match profile_list.AddBrowserExtension(&path_hs, &add_h) {
+                            Ok(()) => added_any = true,
+                            Err(err) => {
+                                let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                                    ok: false,
+                                    message: format!(
+                                        "Failed to register extension {}: {err}",
+                                        path.display()
+                                    ),
+                                });
+                            }
                         }
                     }
                 }

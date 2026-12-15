@@ -43,9 +43,28 @@ pub fn is_valid_extension_id(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| matches!(b, b'a'..=b'p' | b'A'..=b'P'))
 }
 
+/// Chrome version the Web Store update service should think we are running.
+///
+/// update2 answers `204 No Content` (an empty body with a success status,
+/// not an error) when the extension's current version declares a
+/// `minimum_chrome_version` above this value — e.g. "Muse from Meta"
+/// v2.1.86 requires Chrome 137, so the old hardcoded 131.0.0.0 got an
+/// empty response and every install failed with "empty extension archive".
+/// Keep this near current Chrome stable; bump it when installs of new
+/// extensions start returning 204 again.
+pub const CRX_PRODVERSION_PRIMARY: &str = "142.0.0.0";
+
+/// Legacy fallback: a few older packages are only offered to older
+/// clients, so an empty primary response is retried once at this version.
+pub const CRX_PRODVERSION_LEGACY: &str = "131.0.0.0";
+
 pub fn crx_download_url(ext_id: &str) -> String {
+    crx_download_url_for(ext_id, CRX_PRODVERSION_PRIMARY)
+}
+
+pub fn crx_download_url_for(ext_id: &str, prodversion: &str) -> String {
     format!(
-        "https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx2,crx3&prodversion=131.0.0.0&x=id%3D{ext_id}%26installsource%3Dondemand%26uc"
+        "https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx2,crx3&prodversion={prodversion}&x=id%3D{ext_id}%26installsource%3Dondemand%26uc"
     )
 }
 
@@ -297,21 +316,42 @@ pub fn download_and_unpack_webstore_extension(
         return Err("Invalid Chrome extension ID".to_string());
     }
     let clean_id = ext_id.to_ascii_lowercase();
-    let url = crx_download_url(&clean_id);
     let tmp_crx = std::env::temp_dir().join(format!("pacbrowse-ext-{clean_id}.crx"));
     let _ = std::fs::remove_file(&tmp_crx);
 
-    download_binary(&url, &tmp_crx)?;
-    let bytes = std::fs::read(&tmp_crx)
-        .map_err(|e| format!("Could not read downloaded .crx file: {e}"))?;
+    // The update service returns an empty body (HTTP 204) when it offers
+    // no version for the requested prodversion, and both downloaders treat
+    // 204 as success — so "download worked, file is empty" is a normal,
+    // expected outcome to handle, not an exception. Try the current
+    // prodversion first, then the legacy one.
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut last_status = String::new();
+    for prodversion in [CRX_PRODVERSION_PRIMARY, CRX_PRODVERSION_LEGACY] {
+        let url = crx_download_url_for(&clean_id, prodversion);
+        let outcome = download_binary(&url, &tmp_crx)?;
+        last_status = outcome.http_status;
+        bytes = std::fs::read(&tmp_crx)
+            .map_err(|e| format!("Could not read downloaded .crx file: {e}"))?;
+        if !bytes.is_empty() {
+            break;
+        }
+    }
     let _ = std::fs::remove_file(&tmp_crx);
 
     if bytes.is_empty() {
-        return Err("Chrome Web Store returned an empty extension archive".to_string());
+        return Err(format!(
+            "Chrome Web Store returned no package for extension {clean_id} \
+             (HTTP {last_status}, 0 bytes downloaded; tried prodversion {} and {}). \
+             The update service answers 204 No Content when no version of the \
+             extension is offered for the requested Chrome version — the \
+             extension may need a newer prodversion in crx_download_url.",
+            CRX_PRODVERSION_PRIMARY, CRX_PRODVERSION_LEGACY
+        ));
     }
 
     let dest_dir = extensions_dir.join(&clean_id);
-    let unpacked_dir = extract_crx_or_zip_bytes(&bytes, &dest_dir)?;
+    let unpacked_dir = extract_crx_or_zip_bytes(&bytes, &dest_dir)
+        .map_err(|e| format!("{e} (downloaded {} bytes)", bytes.len()))?;
     let info = parse_manifest(&unpacked_dir, &clean_id)?;
     Ok((unpacked_dir, info))
 }
@@ -383,25 +423,40 @@ pub fn load_locales_json(ext_dir: &Path) -> String {
     "{}".to_string()
 }
 
-fn download_binary(url: &str, out_path: &Path) -> Result<(), String> {
+/// What a download actually produced, so callers can distinguish
+/// "server offered nothing" (HTTP 204, 0 bytes) from a real package.
+#[allow(dead_code)]
+pub struct DownloadOutcome {
+    pub http_status: String,
+    pub bytes: u64,
+}
+
+fn download_binary(url: &str, out_path: &Path) -> Result<DownloadOutcome, String> {
     #[cfg(target_os = "linux")]
     {
-        let status = std::process::Command::new("curl")
+        let output = std::process::Command::new("curl")
             .args([
                 "-fL",
                 "-sS",
                 "-A",
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
                 url,
                 "-o",
             ])
             .arg(out_path)
-            .status()
+            .args(["-w", "%{http_code}"])
+            .output()
             .map_err(|e| format!("Failed to run curl: {e}"))?;
-        if !status.success() || !out_path.exists() {
-            return Err("Failed to download .crx package from Chrome Web Store".to_string());
+        if !output.status.success() || !out_path.exists() {
+            return Err(format!(
+                "Failed to download .crx package from Chrome Web Store (curl {})",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
         }
-        Ok(())
+        Ok(DownloadOutcome {
+            http_status: String::from_utf8_lossy(&output.stdout).trim().to_string(),
+            bytes: std::fs::metadata(out_path).map(|m| m.len()).unwrap_or(0),
+        })
     }
 
     #[cfg(target_os = "windows")]
@@ -409,19 +464,22 @@ fn download_binary(url: &str, out_path: &Path) -> Result<(), String> {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
         let cmd = format!(
-            "Invoke-WebRequest -Uri '{}' -OutFile '{}' -UserAgent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' -UseBasicParsing",
+            "$r = Invoke-WebRequest -Uri '{}' -OutFile '{}' -UserAgent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36' -UseBasicParsing -PassThru; $r.StatusCode",
             url.replace('\'', "''"),
             out_path.display().to_string().replace('\'', "''")
         );
-        let status = std::process::Command::new("powershell")
+        let output = std::process::Command::new("powershell")
             .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &cmd])
             .creation_flags(CREATE_NO_WINDOW)
-            .status()
+            .output()
             .map_err(|e| format!("Failed to download .crx package: {e}"))?;
-        if !status.success() || !out_path.exists() {
+        if !output.status.success() || !out_path.exists() {
             return Err("Failed to download .crx package from Chrome Web Store".to_string());
         }
-        Ok(())
+        Ok(DownloadOutcome {
+            http_status: String::from_utf8_lossy(&output.stdout).trim().to_string(),
+            bytes: std::fs::metadata(out_path).map(|m| m.len()).unwrap_or(0),
+        })
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -435,6 +493,13 @@ fn download_binary(url: &str, out_path: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn crx_url_embeds_requested_prodversion() {
+        let url = crx_download_url_for("abcdefghijklmnopabcdefghijklmnop", "999.0.0.0");
+        assert!(url.contains("prodversion=999.0.0.0"));
+        assert_ne!(CRX_PRODVERSION_PRIMARY, CRX_PRODVERSION_LEGACY);
+    }
 
     #[test]
     fn parses_webstore_urls_and_ids() {
