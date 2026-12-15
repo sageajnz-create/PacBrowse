@@ -300,6 +300,66 @@
         margin-bottom: 8px;
         gap: 12px;
     }
+    /* ---- Extensions manager: Chrome / Opera GX style cards ---- */
+    .ext-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+        gap: 12px;
+        margin-top: 12px;
+    }
+    .ext-card {
+        background: rgba(15, 23, 42, 0.7);
+        border: 1px solid rgba(148, 163, 184, 0.14);
+        border-radius: 14px;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+    .ext-card:hover { border-color: rgba(96, 165, 250, 0.45); transform: translateY(-1px); }
+    .ext-card.off { opacity: 0.62; }
+    .ext-card-top { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .ext-card-icon {
+        width: 42px; height: 42px; border-radius: 11px; flex: none;
+        background: rgba(96, 165, 250, 0.12);
+        display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .ext-card-icon img { width: 42px; height: 42px; object-fit: cover; }
+    .ext-card-icon .ext-letter { font-size: 19px; font-weight: 800; color: #60a5fa; }
+    .ext-card.off .ext-card-icon img, .ext-card.off .ext-card-icon .ext-letter { filter: grayscale(1); }
+    .ext-card-name { font-weight: 700; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ext-card-ver { font-size: 11.5px; color: #64748b; }
+    .ext-card-desc {
+        font-size: 12.5px; color: #94a3b8; line-height: 1.45; min-height: 36px;
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .ext-card-details {
+        display: none; font-size: 11.5px; color: #64748b; line-height: 1.55;
+        border-top: 1px solid rgba(148, 163, 184, 0.12); padding-top: 8px; word-break: break-all;
+    }
+    .ext-card.expanded .ext-card-details { display: block; }
+    .ext-card-foot {
+        display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+        border-top: 1px solid rgba(148, 163, 184, 0.12); padding-top: 10px; margin-top: auto;
+    }
+    .ext-card-foot .btn { padding: 5px 10px; font-size: 12px; }
+    .ext-pin-btn2 {
+        border: 1px solid rgba(148, 163, 184, 0.25); background: transparent; color: inherit;
+        border-radius: 8px; padding: 5px 9px; cursor: pointer; font-size: 12px;
+    }
+    .ext-pin-btn2.pinned { border-color: rgba(255, 215, 0, 0.55); background: rgba(255, 215, 0, 0.10); }
+    .ext-pin-btn2.unpinned { filter: grayscale(1); opacity: 0.75; }
+    .ext-install-box {
+        border: 1px dashed rgba(96, 165, 250, 0.35);
+        border-radius: 12px; padding: 12px; margin-top: 10px;
+        background: rgba(96, 165, 250, 0.05);
+    }
+    .ext-dev-label {
+        font-size: 11px; font-weight: 800; letter-spacing: 0.08em;
+        text-transform: uppercase; color: #7dd3fc; margin-bottom: 6px;
+    }
+
     .list-link {
         color: #93c5fd;
         font-weight: 600;
@@ -637,24 +697,24 @@
 
             ${!/Android/i.test(navigator.userAgent || '') ? `
             <div class="card" id="extensions-card">
-                <div class="card-title">Chrome Extensions (PC)</div>
+                <div class="card-title">🧩 Extensions</div>
                 ${EXTENSIONS_SUPPORTED ? `
-                <div class="row">
-                    <div>
-                        <div class="row-label">Install from Chrome Web Store, Archive, or Folder</div>
-                        <div class="row-desc">Paste a Chrome Web Store URL / ID, pick a <code>.crx</code> / <code>.zip</code> file, or load an unpacked folder (or click <strong>🧩 Add to GridCade</strong> directly on Chrome Web Store pages).</div>
-                    </div>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <div class="row-desc">Manage installed extensions: pin them to the toolbar, turn them on or off, open their popup or options, or remove them. Click the puzzle button in the toolbar for the quick panel.</div>
+                <div class="ext-install-box">
+                    <div class="ext-dev-label">Add extension</div>
+                    <div class="toolbar-row" style="margin-top:2px;margin-bottom:8px">
+                        <input type="text" id="ext-store-input" placeholder="Paste Chrome Web Store URL or 32-char extension ID..." style="flex:1">
+                        <button class="btn" id="ext-store-btn">🧩 Install from Web Store</button>
                         <button class="btn" id="ext-archive-btn">📦 Install .crx / .zip</button>
-                        <button class="btn" id="ext-add-btn" style="background:#0284c7">📁 Load Unpacked</button>
                         <button class="btn" id="ext-refresh-btn" style="background:#334155">↻ Refresh</button>
                     </div>
+                    <div class="ext-dev-label">Developer mode</div>
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                        <button class="btn" id="ext-add-btn" style="background:#0284c7">📁 Load Unpacked</button>
+                        <span class="row-desc">Load an unpacked extension folder from disk. It is copied into your GridCade profile and reloaded on every start.</span>
+                    </div>
                 </div>
-                <div class="toolbar-row" style="margin-top:8px">
-                    <input type="text" id="ext-store-input" placeholder="Paste Chrome Web Store URL or 32-char extension ID..." style="flex:1">
-                    <button class="btn" id="ext-store-btn">🧩 Install from Web Store</button>
-                </div>
-                <div id="ext-status" style="font-size:12.5px;color:#6ee7b7;margin-bottom:8px"></div>
+                <div id="ext-status" style="font-size:12.5px;color:#6ee7b7;margin:8px 0"></div>
                 <div id="ext-list"></div>
                 ` : `
                 <div class="row-desc">Chrome extensions are not available on this platform.</div>
@@ -847,39 +907,70 @@
             });
         }
 
+        let extRemoveConfirmId = null;
         const renderExtensions = () => {
             const extList = document.getElementById('ext-list');
             if (!extList) return;
             extList.innerHTML = '';
             if (!Array.isArray(currentExtensions) || currentExtensions.length === 0) {
-                extList.innerHTML = '<div class="row-desc">No extensions installed yet. Visit the Chrome Web Store, paste a Store URL/ID above, or load a .crx / .zip / unpacked folder.</div>';
+                extList.innerHTML = '<div class="row-desc" style="margin-top:10px">No extensions installed yet. Visit the Chrome Web Store, paste a Store URL/ID above, or load a .crx / .zip / unpacked folder.</div>';
                 return;
             }
+            const grid = document.createElement('div');
+            grid.className = 'ext-grid';
             currentExtensions.forEach(ext => {
-                const div = document.createElement('div');
-                div.className = 'list-item';
+                const card = document.createElement('div');
+                card.className = 'ext-card' + (ext.enabled ? '' : ' off');
                 const modeLabel = ext.mode === 'native'
-                    ? '<span class="stat-badge" style="margin-left:6px">Native WebView2</span>'
+                    ? '<span class="stat-badge">Native WebView2</span>'
                     : (ext.mode === 'content_scripts'
-                        ? '<span class="stat-badge" style="margin-left:6px;background:rgba(56,189,248,0.16);color:#7dd3fc">Content Scripts</span>'
-                        : '<span class="stat-badge" style="margin-left:6px;background:rgba(244,63,94,0.18);color:#fda4af">Unsupported Chrome APIs</span>');
-                const ver = ext.version ? `v${esc(ext.version)} • ` : '';
-                const note = ext.note ? ` • ${esc(ext.note)}` : '';
-                div.innerHTML = `
-                    <div style="min-width:0;flex:1">
-                        <div style="font-weight:600">${esc(ext.name || ext.id)}${modeLabel}</div>
-                        <div class="list-meta">${ver}${esc(ext.id)}${note}</div>
+                        ? '<span class="stat-badge" style="background:rgba(56,189,248,0.16);color:#7dd3fc;border-color:rgba(56,189,248,0.35)">Content Scripts</span>'
+                        : '<span class="stat-badge" style="background:rgba(244,63,94,0.18);color:#fda4af;border-color:rgba(244,63,94,0.35)">Unsupported Chrome APIs</span>');
+                const iconHtml = ext.icon_data_uri
+                    ? `<img src="${ext.icon_data_uri}" alt="">`
+                    : `<span class="ext-letter">${esc((ext.name || ext.id || '?').trim().charAt(0).toUpperCase() || '?')}</span>`;
+                const confirming = extRemoveConfirmId === ext.id;
+                card.innerHTML = `
+                    <div class="ext-card-top">
+                        <div class="ext-card-icon">${iconHtml}</div>
+                        <div style="min-width:0;flex:1">
+                            <div class="ext-card-name">${esc(ext.name || ext.id)}</div>
+                            <div class="ext-card-ver">${ext.version ? 'v' + esc(ext.version) : ''}</div>
+                        </div>
+                        ${modeLabel}
                     </div>
-                    <div style="display:flex;align-items:center;gap:10px">
-                        <label class="switch"><input type="checkbox" ${ext.enabled ? 'checked' : ''}><span class="slider"></span></label>
-                        <button class="btn btn-danger" style="padding:5px 10px">Remove</button>
+                    <div class="ext-card-desc">${esc(ext.description || ext.note || 'No description provided.')}</div>
+                    <div class="ext-card-details">
+                        <div><strong>ID:</strong> ${esc(ext.id)}</div>
+                        ${ext.note ? `<div>${esc(ext.note)}</div>` : ''}
+                        ${ext.popup_path ? `<div><strong>Popup:</strong> ${esc(ext.popup_path)}</div>` : ''}
+                        ${ext.options_page ? `<div><strong>Options:</strong> ${esc(ext.options_page)}</div>` : ''}
+                    </div>
+                    <div class="ext-card-foot">
+                        <label class="switch" title="${ext.enabled ? 'Turn off' : 'Turn on'}"><input type="checkbox" ${ext.enabled ? 'checked' : ''}><span class="slider"></span></label>
+                        <button class="ext-pin-btn2 ${ext.pinned ? 'pinned' : 'unpinned'}" data-act="pin" title="${ext.pinned ? 'Unpin from toolbar' : 'Pin to toolbar'}">📌 ${ext.pinned ? 'Pinned' : 'Pin'}</button>
+                        ${ext.options_page ? '<button class="btn" data-act="options" style="background:#0284c7">Options</button>' : ''}
+                        <button class="btn" data-act="details" style="background:#334155">Details</button>
+                        ${confirming
+                            ? '<button class="btn btn-danger" data-act="remove-yes">Confirm remove</button><button class="btn" data-act="remove-no" style="background:#334155">Cancel</button>'
+                            : '<button class="btn btn-danger" data-act="remove">Remove</button>'}
                     </div>
                 `;
-                const cb = div.querySelector('input[type="checkbox"]');
+                const cb = card.querySelector('input[type="checkbox"]');
                 cb.addEventListener('change', () => sendIpc({ type: 'toggle_extension', id: ext.id, enabled: cb.checked }));
-                div.querySelector('button').addEventListener('click', () => sendIpc({ type: 'remove_extension', id: ext.id }));
-                extList.appendChild(div);
+                card.querySelector('[data-act="pin"]').addEventListener('click', () => sendIpc({ type: 'pin_extension', id: ext.id, pinned: !ext.pinned }));
+                const optBtn = card.querySelector('[data-act="options"]');
+                if (optBtn) optBtn.addEventListener('click', () => sendIpc({ type: 'open_extension_popup', id: ext.id }));
+                card.querySelector('[data-act="details"]').addEventListener('click', () => card.classList.toggle('expanded'));
+                const rmBtn = card.querySelector('[data-act="remove"]');
+                if (rmBtn) rmBtn.addEventListener('click', () => { extRemoveConfirmId = ext.id; renderExtensions(); });
+                const rmYes = card.querySelector('[data-act="remove-yes"]');
+                if (rmYes) rmYes.addEventListener('click', () => { extRemoveConfirmId = null; sendIpc({ type: 'remove_extension', id: ext.id }); });
+                const rmNo = card.querySelector('[data-act="remove-no"]');
+                if (rmNo) rmNo.addEventListener('click', () => { extRemoveConfirmId = null; renderExtensions(); });
+                grid.appendChild(card);
             });
+            extList.appendChild(grid);
         };
         window.__onExtensionsUpdated = (list) => {
             currentExtensions = Array.isArray(list) ? list : [];

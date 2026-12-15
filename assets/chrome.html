@@ -1173,6 +1173,173 @@
         z-index: 55;
     }
     .downloads-dropdown.visible { display: flex; }
+
+    /* ---- Extensions: pinned toolbar icons + puzzle panel ---- */
+    #pinned-exts {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+    }
+    #pinned-exts:empty { display: none; }
+    .ext-pin-btn {
+        position: relative;
+        width: 30px;
+        height: 30px;
+        border: none;
+        border-radius: 9px;
+        background: transparent;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        transition: background 0.15s ease, transform 0.1s ease;
+    }
+    .ext-pin-btn:hover { background: rgba(96, 165, 250, 0.16); }
+    .ext-pin-btn:active { transform: scale(0.92); }
+    .ext-pin-btn img { width: 19px; height: 19px; border-radius: 5px; pointer-events: none; }
+    .ext-pin-btn .ext-letter {
+        width: 19px; height: 19px; border-radius: 5px;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 11px; font-weight: 700; color: #0b1120;
+        background: var(--accent-2); pointer-events: none;
+    }
+    .ext-pin-btn.off img, .ext-pin-btn.off .ext-letter { filter: grayscale(1); opacity: 0.45; }
+    #btn-extensions { position: relative; }
+    .ext-count-badge {
+        position: absolute;
+        top: 1px; right: 0;
+        min-width: 14px; height: 14px;
+        padding: 0 3px;
+        border-radius: 7px;
+        background: var(--accent);
+        color: #0b1120;
+        font-size: 9px; font-weight: 800;
+        display: flex; align-items: center; justify-content: center;
+        pointer-events: none;
+    }
+    .ext-count-badge.hidden { display: none; }
+    .ext-panel {
+        display: none;
+        position: fixed;
+        top: 84px;
+        right: 44px;
+        width: 356px;
+        max-height: 520px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        padding: 8px;
+        box-shadow: 0 20px 54px rgba(0, 0, 0, 0.78), 0 0 24px var(--accent-glow);
+        flex-direction: column;
+        gap: 4px;
+        z-index: 56;
+    }
+    .ext-panel.visible { display: flex; }
+    .ext-panel-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 6px 6px;
+        font-weight: 700;
+        font-size: 13px;
+    }
+    .ext-panel-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        overflow-y: auto;
+        min-height: 0;
+    }
+    .ext-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 8px;
+        border-radius: 10px;
+        transition: background 0.13s ease;
+    }
+    .ext-row:hover { background: rgba(96, 165, 250, 0.10); }
+    .ext-row-main {
+        display: flex; align-items: center; gap: 10px;
+        flex: 1; min-width: 0; cursor: pointer; border: none; background: none;
+        color: inherit; text-align: left; padding: 0; font: inherit;
+    }
+    .ext-icon {
+        width: 32px; height: 32px; border-radius: 9px; flex: none;
+        background: rgba(96, 165, 250, 0.12);
+        display: flex; align-items: center; justify-content: center;
+        overflow: hidden;
+    }
+    .ext-icon img { width: 32px; height: 32px; object-fit: cover; }
+    .ext-icon .ext-letter {
+        font-size: 15px; font-weight: 800; color: var(--accent-2);
+    }
+    .ext-row.off .ext-icon img, .ext-row.off .ext-icon .ext-letter { filter: grayscale(1); opacity: 0.5; }
+    .ext-row-text { min-width: 0; flex: 1; }
+    .ext-row-name {
+        font-size: 13px; font-weight: 600;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .ext-row.off .ext-row-name { opacity: 0.55; }
+    .ext-row-sub {
+        font-size: 11px; opacity: 0.55;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .ext-act-btn {
+        width: 26px; height: 26px; flex: none;
+        border: none; border-radius: 8px;
+        background: transparent; color: inherit;
+        cursor: pointer; font-size: 13px; line-height: 1;
+        display: flex; align-items: center; justify-content: center;
+        opacity: 0.55; transition: background 0.13s ease, opacity 0.13s ease;
+    }
+    .ext-act-btn:hover { background: rgba(96, 165, 250, 0.18); opacity: 1; }
+    .ext-act-btn.pinned { opacity: 1; filter: none; }
+    .ext-act-btn.unpinned { filter: grayscale(1); }
+    .ext-act-btn.danger:hover { background: rgba(244, 63, 94, 0.22); }
+    .ext-switch { position: relative; width: 32px; height: 18px; flex: none; cursor: pointer; }
+    .ext-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .ext-switch .ext-slider {
+        position: absolute; inset: 0; border-radius: 9px;
+        background: rgba(148, 163, 184, 0.4);
+        transition: background 0.15s ease;
+    }
+    .ext-switch .ext-slider:before {
+        content: ''; position: absolute; width: 14px; height: 14px;
+        left: 2px; top: 2px; border-radius: 50%;
+        background: #e2e8f0; transition: transform 0.15s ease;
+    }
+    .ext-switch input:checked + .ext-slider { background: var(--accent-2); }
+    .ext-switch input:checked + .ext-slider:before { transform: translateX(14px); }
+    .ext-row-confirm {
+        display: none;
+        align-items: center; gap: 8px;
+        padding: 7px 8px; border-radius: 10px;
+        background: rgba(244, 63, 94, 0.12);
+        font-size: 12.5px;
+    }
+    .ext-row-confirm.visible { display: flex; }
+    .ext-row-confirm button {
+        border: none; border-radius: 7px; padding: 4px 10px;
+        cursor: pointer; font-weight: 700; font-size: 12px;
+    }
+    .ext-confirm-yes { background: #e11d48; color: #fff; }
+    .ext-confirm-no { background: rgba(148, 163, 184, 0.25); color: inherit; }
+    .ext-empty { padding: 14px 10px; font-size: 12.5px; opacity: 0.65; line-height: 1.5; }
+    .ext-manage-btn {
+        margin-top: 6px;
+        border: 1px solid var(--border-subtle);
+        background: rgba(96, 165, 250, 0.10);
+        color: inherit;
+        border-radius: 10px;
+        padding: 9px;
+        font-size: 13px; font-weight: 700;
+        cursor: pointer;
+        transition: background 0.13s ease;
+    }
+    .ext-manage-btn:hover { background: rgba(96, 165, 250, 0.22); }
+
     .dl-drop-head {
         display: flex;
         align-items: center;
@@ -1733,6 +1900,12 @@
             <span class="adblock-badge" id="vpn-label">OFF</span>
         </button>
 
+        <div id="pinned-exts"></div>
+        <button class="icon-btn" id="btn-extensions" title="Extensions">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M10.6 2.6a2.4 2.4 0 0 1 4.8 0V4h2.1A2.5 2.5 0 0 1 20 6.5v2.1h-1.4a2.4 2.4 0 0 0 0 4.8H20v2.1a2.5 2.5 0 0 1-2.5 2.5h-2.1v-1.4a2.4 2.4 0 0 0-4.8 0V18H8.5A2.5 2.5 0 0 1 6 15.5v-2.1h1.4a2.4 2.4 0 0 0 0-4.8H6V6.5A2.5 2.5 0 0 1 8.5 4h2.1z"/></svg>
+            <span class="ext-count-badge hidden" id="ext-count-badge">0</span>
+        </button>
+
         <button class="workmode-btn to-work" id="btn-workmode" title="Switch to Work Mode (clean focus home screen)">💼 Work</button>
 
         <button class="update-btn hidden" id="btn-update" title="Click to install update & restart">⬆ Update</button>
@@ -1794,6 +1967,16 @@
             </div>
         </div>
         <div class="dl-drop-list" id="dl-drop-list"></div>
+    </div>
+
+    <!-- Extensions Panel (Chrome/Opera GX style) -->
+    <div class="ext-panel" id="ext-panel">
+        <div class="ext-panel-head">
+            <span>🧩 Extensions</span>
+            <button type="button" class="dl-mini-link" id="ext-panel-manage-top" title="Open extension manager">Manage</button>
+        </div>
+        <div class="ext-panel-list" id="ext-panel-list"></div>
+        <button type="button" class="ext-manage-btn" id="ext-panel-manage">Manage extensions</button>
     </div>
 
     <!-- Omnibox Suggestions -->
@@ -2062,7 +2245,7 @@
                 '#settings-dropdown.visible', '#downloads-dropdown.visible', '#omnibox-suggestions.visible',
                 '#bm-overflow-menu.visible', '#bm-ctx-menu.visible', '#prompt-backdrop.visible .modal-box',
                 '#osk-backdrop.visible .osk-box', '#cmd-backdrop.visible .cmd-box',
-                '#ext-menu.visible', '.ctx-menu.visible'
+                '#ext-menu.visible', '#ext-panel.visible', '.ctx-menu.visible'
             ];
             for (const sel of candidates) {
                 const c = document.querySelector(sel);
@@ -2454,6 +2637,185 @@
         }
     });
     downloadsDrop.addEventListener('click', (e) => e.stopPropagation());
+
+    // ---------- Extensions: pinned toolbar icons + puzzle panel ----------
+    const extPanel = document.getElementById('ext-panel');
+    const extPanelList = document.getElementById('ext-panel-list');
+    const pinnedExtsEl = document.getElementById('pinned-exts');
+    const extBtn = document.getElementById('btn-extensions');
+    const extCountBadge = document.getElementById('ext-count-badge');
+    let cachedExtensions = [];
+    let extConfirmId = null;
+
+    function extIconHtml(ext, letterClass) {
+        if (ext.icon_data_uri) return `<img src="${ext.icon_data_uri}" alt="">`;
+        const letter = (ext.name || ext.id || '?').trim().charAt(0).toUpperCase() || '?';
+        return `<span class="${letterClass}">${letter.replace(/[<>&"]/g, '')}</span>`;
+    }
+
+    function renderPinnedExts() {
+        if (!pinnedExtsEl) return;
+        pinnedExtsEl.innerHTML = '';
+        cachedExtensions.filter(e => e.pinned).forEach(ext => {
+            const b = document.createElement('button');
+            b.className = 'ext-pin-btn' + (ext.enabled ? '' : ' off');
+            b.title = (ext.name || ext.id) + (ext.enabled ? '' : ' (off)');
+            b.innerHTML = extIconHtml(ext, 'ext-letter');
+            b.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (!ext.enabled) {
+                    // Disabled extensions have no popup to open; surface
+                    // the panel so the toggle is one click away.
+                    if (extBtn) extBtn.click();
+                    return;
+                }
+                sendIpc({ type: 'open_extension_popup', id: ext.id });
+            });
+            pinnedExtsEl.appendChild(b);
+        });
+        if (extCountBadge) {
+            const n = cachedExtensions.length;
+            extCountBadge.textContent = String(n);
+            extCountBadge.classList.toggle('hidden', n === 0);
+        }
+    }
+
+    function renderExtPanel() {
+        if (!extPanelList) return;
+        extPanelList.innerHTML = '';
+        if (!cachedExtensions.length) {
+            extPanelList.innerHTML = '<div class="ext-empty">No extensions installed yet.<br>Open Manage extensions to add one from the Chrome Web Store, a .crx / .zip file, or an unpacked folder.</div>';
+            return;
+        }
+        cachedExtensions.forEach(ext => {
+            if (extConfirmId === ext.id) {
+                const c = document.createElement('div');
+                c.className = 'ext-row-confirm visible';
+                const label = document.createElement('span');
+                label.style.flex = '1';
+                label.textContent = `Remove ${ext.name || ext.id}?`;
+                const yes = document.createElement('button');
+                yes.className = 'ext-confirm-yes'; yes.textContent = 'Remove';
+                yes.addEventListener('click', () => {
+                    extConfirmId = null;
+                    sendIpc({ type: 'remove_extension', id: ext.id });
+                });
+                const no = document.createElement('button');
+                no.className = 'ext-confirm-no'; no.textContent = 'Cancel';
+                no.addEventListener('click', () => { extConfirmId = null; renderExtPanel(); });
+                c.appendChild(label); c.appendChild(yes); c.appendChild(no);
+                extPanelList.appendChild(c);
+                return;
+            }
+            const row = document.createElement('div');
+            row.className = 'ext-row' + (ext.enabled ? '' : ' off');
+            const main = document.createElement('button');
+            main.className = 'ext-row-main';
+            main.title = ext.enabled ? 'Open' : 'Turned off';
+            const icon = document.createElement('span');
+            icon.className = 'ext-icon';
+            icon.innerHTML = extIconHtml(ext, 'ext-letter');
+            const text = document.createElement('span');
+            text.className = 'ext-row-text';
+            const nm = document.createElement('div');
+            nm.className = 'ext-row-name';
+            nm.textContent = ext.name || ext.id;
+            const sub = document.createElement('div');
+            sub.className = 'ext-row-sub';
+            sub.textContent = [ext.version ? 'v' + ext.version : '', ext.description || ''].filter(Boolean).join(' • ');
+            text.appendChild(nm); text.appendChild(sub);
+            main.appendChild(icon); main.appendChild(text);
+            main.addEventListener('click', () => {
+                if (!ext.enabled) return; // toggle it on first
+                closeExtPanel();
+                sendIpc({ type: 'open_extension_popup', id: ext.id });
+            });
+            const pin = document.createElement('button');
+            pin.className = 'ext-act-btn ' + (ext.pinned ? 'pinned' : 'unpinned');
+            pin.title = ext.pinned ? 'Unpin from toolbar' : 'Pin to toolbar';
+            pin.textContent = '📌';
+            pin.addEventListener('click', () => sendIpc({ type: 'pin_extension', id: ext.id, pinned: !ext.pinned }));
+            const sw = document.createElement('label');
+            sw.className = 'ext-switch';
+            sw.title = ext.enabled ? 'Turn off' : 'Turn on';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox'; cb.checked = !!ext.enabled;
+            cb.addEventListener('change', () => sendIpc({ type: 'toggle_extension', id: ext.id, enabled: cb.checked }));
+            const sl = document.createElement('span');
+            sl.className = 'ext-slider';
+            sw.appendChild(cb); sw.appendChild(sl);
+            const rm = document.createElement('button');
+            rm.className = 'ext-act-btn danger';
+            rm.title = 'Remove';
+            rm.textContent = '🗑';
+            rm.addEventListener('click', () => { extConfirmId = ext.id; renderExtPanel(); });
+            row.appendChild(main); row.appendChild(pin); row.appendChild(sw); row.appendChild(rm);
+            extPanelList.appendChild(row);
+        });
+    }
+
+    function positionExtPanel() {
+        if (!extPanel || !extBtn) return;
+        const rect = extBtn.getBoundingClientRect();
+        extPanel.style.top = Math.round(rect.bottom + 8) + 'px';
+        extPanel.style.right = Math.max(8, Math.round(window.innerWidth - rect.right)) + 'px';
+    }
+
+    function closeExtPanel() {
+        if (extPanel && extPanel.classList.contains('visible')) {
+            extPanel.classList.remove('visible');
+            extConfirmId = null;
+            sendDropdown(0);
+        }
+    }
+
+    if (extBtn) {
+        extBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (typeof closeDownloadsDropdown === 'function') closeDownloadsDropdown();
+            if (typeof closeSettingsDropdown === 'function') closeSettingsDropdown();
+            if (typeof closeOmniDropdown === 'function') closeOmniDropdown();
+            const open = extPanel.classList.toggle('visible');
+            if (open) {
+                extConfirmId = null;
+                renderExtPanel();
+                positionExtPanel();
+                sendIpc({ type: 'get_extensions' });
+                const h = Math.max(200, Math.min(560, extPanel.offsetHeight + 36));
+                sendDropdown(h, extPanel);
+            } else {
+                sendDropdown(0);
+            }
+        });
+    }
+    if (extPanel) extPanel.addEventListener('click', (e) => e.stopPropagation());
+    const extManageGo = () => {
+        closeExtPanel();
+        sendIpc({ type: 'navigate', url: 'pacbrowse://settings#extensions' });
+    };
+    const extManageBtn = document.getElementById('ext-panel-manage');
+    if (extManageBtn) extManageBtn.addEventListener('click', extManageGo);
+    const extManageTop = document.getElementById('ext-panel-manage-top');
+    if (extManageTop) extManageTop.addEventListener('click', extManageGo);
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeExtPanel();
+    });
+    document.addEventListener('click', (e) => {
+        if (!extPanel || !extPanel.classList.contains('visible')) return;
+        if (extPanel.contains(e.target) || (extBtn && extBtn.contains(e.target))) return;
+        closeExtPanel();
+    });
+
+    // The Rust side pushes the full list here on every change (install,
+    // toggle, remove, pin) — re-render in place, no reloads.
+    const prevOnExtensionsUpdated = window.__onExtensionsUpdated;
+    window.__onExtensionsUpdated = function(list) {
+        cachedExtensions = Array.isArray(list) ? list : [];
+        renderPinnedExts();
+        if (extPanel && extPanel.classList.contains('visible')) renderExtPanel();
+        if (typeof prevOnExtensionsUpdated === 'function') prevOnExtensionsUpdated(list);
+    };
+    sendIpc({ type: 'get_extensions' });
     document.getElementById('dl-drop-all').addEventListener('click', () => {
         closeDownloadsDropdown();
         sendIpc({ type: 'navigate', url: 'pacbrowse://downloads' });

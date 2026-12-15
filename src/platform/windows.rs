@@ -1,7 +1,7 @@
 use crate::adblock::AdBlocker;
 use crate::events::UserEvent;
 use crate::platform::{BrowserExtensionInfo, SharedBlockerState};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use tao::event_loop::EventLoopProxy;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -645,7 +645,46 @@ fn read_extension_info(ext: &ICoreWebView2BrowserExtension) -> Option<BrowserExt
             version: String::new(),
             mode: "native".to_string(),
             note: "Native WebView2 Chrome/Edge runtime".to_string(),
+            description: String::new(),
+            icon_data_uri: String::new(),
+            popup_path: String::new(),
+            options_page: String::new(),
+            pinned: false,
         })
+    }
+}
+
+/// The on-disk extensions folder (same path main.rs syncs at startup).
+fn extensions_dir() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("PacBrowse")
+        .join("extensions")
+}
+
+/// WebView2's extension objects expose only id/name/enabled, so the UI
+/// details (description, icon, popup, options, version) come from the
+/// on-disk manifests. Folders are matched to profile extensions by
+/// RESOLVED name — the same matching `sync_extensions_folder` uses,
+/// because raw manifest names are often `__MSG_...__` placeholders.
+fn enrich_extension_items(items: &mut [BrowserExtensionInfo], dir: &Path) {
+    let mut by_name: std::collections::HashMap<String, PathBuf> =
+        std::collections::HashMap::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() || !path.join("manifest.json").exists() {
+                continue;
+            }
+            if let Ok(info) = crate::extensions::parse_manifest(&path, "") {
+                by_name.insert(info.name.to_lowercase(), path);
+            }
+        }
+    }
+    for item in items.iter_mut() {
+        if let Some(folder) = by_name.get(&item.name.to_lowercase()) {
+            crate::platform::enrich_extension_info(item, folder);
+        }
     }
 }
 
@@ -672,6 +711,7 @@ fn list_extensions_from_profile(
                         }
                     }
                 }
+                enrich_extension_items(&mut items, &extensions_dir());
                 let _ = proxy.send_event(UserEvent::ExtensionsUpdated(items));
                 Ok(())
             },
@@ -766,6 +806,7 @@ pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopPro
                     }
                 }
                 if !added_any {
+                    enrich_extension_items(&mut items, &dir_owned);
                     let _ = proxy.send_event(UserEvent::ExtensionsUpdated(items));
                 }
                 Ok(())

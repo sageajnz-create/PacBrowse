@@ -1092,14 +1092,23 @@ fn to_browser_ext_info(rec: &LinuxExtensionRecord) -> BrowserExtensionInfo {
             "Uses Chrome background/sidePanel/action APIs not supported by WebKit2GTK 4.1 on Linux.".to_string(),
         )
     };
-    BrowserExtensionInfo {
+    let mut info = BrowserExtensionInfo {
         id: rec.id.clone(),
         name: rec.name.clone(),
         enabled: rec.enabled,
         version: rec.version.clone(),
         mode,
         note,
-    }
+        description: String::new(),
+        icon_data_uri: String::new(),
+        popup_path: String::new(),
+        options_page: String::new(),
+        pinned: false,
+    };
+    // Linux records know their on-disk folder, so the UI details
+    // (description, icon, popup, options) come straight from it.
+    crate::platform::enrich_extension_info(&mut info, Path::new(&rec.path));
+    info
 }
 
 fn all_browser_ext_infos(records: &[LinuxExtensionRecord]) -> Vec<BrowserExtensionInfo> {
