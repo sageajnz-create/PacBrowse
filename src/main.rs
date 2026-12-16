@@ -377,7 +377,12 @@ enum IpcMsg {
     UngroupBookmarkFolder {
         folder: String,
     },
-    ImportBrowserBookmarks { browser_ids: Vec<String> },
+    ImportBrowserBookmarks {
+        browser_ids: Vec<String>,
+        /// Saved-login import is opt-in only; absent/false means bookmarks only.
+        #[serde(default)]
+        include_logins: bool,
+    },
     SaveCredential {
         origin: String,
         username: String,
@@ -3530,7 +3535,7 @@ fn main() {
                                 let _ = t.webview.evaluate_script("location.reload()");
                             }
                         }
-                        IpcMsg::ImportBrowserBookmarks { browser_ids } => {
+                        IpcMsg::ImportBrowserBookmarks { browser_ids, include_logins } => {
                             let detected = state::detect_installed_browsers();
                             let mut g = data.write().unwrap();
                             let mut seen: std::collections::HashSet<String> =
@@ -3552,11 +3557,13 @@ fn main() {
                                             });
                                         }
                                     }
-                                    for (origin, username, password) in browser_import::read_browser_logins(&b.path) {
-                                        let before = g.saved_credentials.len();
-                                        g.upsert_credential(origin, username, password);
-                                        if g.saved_credentials.len() > before {
-                                            added_creds += 1;
+                                    if include_logins {
+                                        for (origin, username, password) in browser_import::read_browser_logins(&b.path) {
+                                            let before = g.saved_credentials.len();
+                                            g.upsert_credential(origin, username, password);
+                                            if g.saved_credentials.len() > before {
+                                                added_creds += 1;
+                                            }
                                         }
                                     }
                                 }
