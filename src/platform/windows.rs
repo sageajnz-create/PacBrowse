@@ -6,12 +6,12 @@ use std::sync::{Arc, RwLock};
 use tao::event_loop::EventLoopProxy;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler,
-    BrowserExtensionEnableCompletedHandler, BrowserExtensionRemoveCompletedHandler,
-    BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
-    NavigationCompletedEventHandler,
-    ProfileAddBrowserExtensionCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler,
-    StateChangedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler, BrowserExtensionEnableCompletedHandler,
+    BrowserExtensionRemoveCompletedHandler, BytesReceivedChangedEventHandler,
+    ContainsFullScreenElementChangedEventHandler, DownloadStartingEventHandler,
+    NavigationCompletedEventHandler, ProfileAddBrowserExtensionCompletedHandler,
+    ProfileGetBrowserExtensionsCompletedHandler, StateChangedEventHandler,
+    WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::core::{BOOL, HSTRING, Interface, PWSTR, w};
 use wry::{WebView, WebViewExtWindows};
@@ -465,6 +465,33 @@ pub fn install_tab_hooks(
             }));
             let _ = core4.add_DownloadStarting(&handler, &mut token);
         }
+    }
+
+    // 5. HTML5 fullscreen (video / page requestFullscreen) -> true
+    //    window fullscreen. wry has no surface for this, so hook
+    //    WebView2's ContainsFullScreenElementChanged on the core
+    //    directly, like the other tab hooks. This only REPORTS the
+    //    page's element-fullscreen transitions (reading the new value
+    //    back from the core on each event); the main loop's
+    //    FullscreenChanged handler owns the state and drives the
+    //    window. WebKitGTK's enter/leave-fullscreen signals are the
+    //    Linux equivalent.
+    unsafe {
+        let mut token = 0i64;
+        let proxy_fs = proxy.clone();
+        let handler =
+            ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _args| {
+                if let Some(sender) = sender {
+                    let mut contains = windows::core::BOOL(0);
+                    if sender.ContainsFullScreenElement(&mut contains).is_ok() {
+                        let _ = proxy_fs.send_event(UserEvent::FullscreenChanged {
+                            fullscreen: contains.as_bool(),
+                        });
+                    }
+                }
+                Ok(())
+            }));
+        let _ = core.add_ContainsFullScreenElementChanged(&handler, &mut token);
     }
 }
 

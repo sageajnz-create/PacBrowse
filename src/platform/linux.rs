@@ -544,7 +544,11 @@ pub fn install_tab_hooks(
         None
     });
 
-    // 5b. HTML5 Video Fullscreen -> hide browser chrome overlay so video truly fills the screen
+    // 5b. HTML5 fullscreen (video / page requestFullscreen) -> the
+    //     main loop's FullscreenChanged handler puts the window into
+    //     true borderless fullscreen and hides the chrome; these
+    //     signals are the page-request source on Linux (WebView2's
+    //     ContainsFullScreenElementChanged is the Windows source).
     let proxy_fs_enter = proxy.clone();
     wk.connect_enter_fullscreen(move |_v| {
         let _ = proxy_fs_enter.send_event(UserEvent::FullscreenChanged { fullscreen: true });

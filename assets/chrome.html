@@ -1869,6 +1869,9 @@
         <div class="tab-strip" id="tab-bar"></div>
         <div class="drag-spacer" id="drag-spacer"></div>
         <div class="win-controls">
+            <button class="win-btn" id="win-fs" title="Full screen (F11)">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 1.5h3v3M10.5 1.5 7 5M4.5 10.5h-3v-3M1.5 10.5 5 7"/></svg>
+            </button>
             <button class="win-btn" id="win-min" title="Minimize">
                 <svg width="12" height="12" viewBox="0 0 12 12"><line x1="2" y1="6" x2="10" y2="6" stroke="currentColor" stroke-width="1.5"/></svg>
             </button>
@@ -2300,6 +2303,10 @@
             if (e.button === 0) sendIpc({ type: 'drag_window' });
         });
         el.addEventListener('dblclick', () => sendIpc({ type: 'maximize_window' }));
+    });
+    document.getElementById('win-fs').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        sendIpc({ type: 'toggle_fullscreen' });
     });
     document.getElementById('win-min').addEventListener('click', (e) => {
         e.currentTarget.blur();
