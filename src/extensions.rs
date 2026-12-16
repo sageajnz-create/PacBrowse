@@ -95,7 +95,21 @@ pub fn extension_icon_data_uri(ext_dir: &Path, icon_rel: &str) -> String {
         "svg" => "image/svg+xml",
         _ => return String::new(),
     };
+    // Manifest icon paths are package-controlled: never read outside
+    // the extension folder (../ traversal or a symlink pointing out).
+    if rel.split(['/', '\\']).any(|c| c == "..") {
+        return String::new();
+    }
     let path = ext_dir.join(rel);
+    let (Ok(base), Ok(path)) = (
+        std::fs::canonicalize(ext_dir),
+        std::fs::canonicalize(&path),
+    ) else {
+        return String::new();
+    };
+    if !path.starts_with(&base) {
+        return String::new();
+    }
     let Ok(meta) = std::fs::metadata(&path) else {
         return String::new();
     };
@@ -709,6 +723,9 @@ mod tests {
         // Existing icon file -> data URI with PNG mime.
         let uri = extension_icon_data_uri(&tmp, "icons/a32.png");
         assert!(uri.starts_with("data:image/png;base64,"));
+        // Paths escaping the extension folder are refused.
+        assert_eq!(extension_icon_data_uri(&tmp, "../a32.png"), "");
+        assert_eq!(extension_icon_data_uri(&tmp, "icons/../../a32.png"), "");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

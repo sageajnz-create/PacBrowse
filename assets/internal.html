@@ -960,7 +960,7 @@
                 cb.addEventListener('change', () => sendIpc({ type: 'toggle_extension', id: ext.id, enabled: cb.checked }));
                 card.querySelector('[data-act="pin"]').addEventListener('click', () => sendIpc({ type: 'pin_extension', id: ext.id, pinned: !ext.pinned }));
                 const optBtn = card.querySelector('[data-act="options"]');
-                if (optBtn) optBtn.addEventListener('click', () => sendIpc({ type: 'open_extension_popup', id: ext.id }));
+                if (optBtn) optBtn.addEventListener('click', () => sendIpc({ type: 'open_extension_options', id: ext.id }));
                 card.querySelector('[data-act="details"]').addEventListener('click', () => card.classList.toggle('expanded'));
                 const rmBtn = card.querySelector('[data-act="remove"]');
                 if (rmBtn) rmBtn.addEventListener('click', () => { extRemoveConfirmId = ext.id; renderExtensions(); });

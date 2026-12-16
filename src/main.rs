@@ -408,6 +408,7 @@ enum IpcMsg {
     RemoveExtension { id: String },
     PinExtension { id: String, pinned: bool },
     OpenExtensionPopup { id: String },
+    OpenExtensionOptions { id: String },
     CloseExtensionPopup,
     ControllerOpenOsk {
         source: Option<String>,
@@ -2137,6 +2138,9 @@ fn main() {
                     let msg_json = serde_json::to_string(&message).unwrap_or_else(|_| "\"\"".to_string());
                     let settings_js = format!("window.__onExtensionStatus && window.__onExtensionStatus({ok}, {msg_json});");
                     let cws_js = format!("window.__onPacWebstoreInstallStatus && window.__onPacWebstoreInstallStatus({ok}, {msg_json});");
+                    // Toolbar actions (disabled pin, popup failures) happen
+                    // in the chrome webview, so it needs the toast too.
+                    let _ = chrome_webview.evaluate_script(&settings_js);
                     for t in &tabs {
                         if t.url.starts_with("pacbrowse://settings") {
                             let _ = t.webview.evaluate_script(&settings_js);
@@ -2922,10 +2926,23 @@ fn main() {
                                         });
                                     }
                                     Some(info) => {
-                                        let target = extensions::resolve_open_target(
-                                            &info.popup_path,
-                                            &info.options_page,
-                                        );
+                                        // Only native WebView2 (Windows) can
+                                        // load chrome-extension:// pages.
+                                        // Linux enriches popup/options paths
+                                        // for display, but WebKitGTK has no
+                                        // such scheme, so fall back to the
+                                        // details/manager tab there instead
+                                        // of a blank overlay.
+                                        let target = if cfg!(target_os = "windows")
+                                            && info.mode == "native"
+                                        {
+                                            extensions::resolve_open_target(
+                                                &info.popup_path,
+                                                &info.options_page,
+                                            )
+                                        } else {
+                                            extensions::ExtensionOpenTarget::Details
+                                        };
                                         match target {
                                             extensions::ExtensionOpenTarget::Details => {
                                                 // No popup and no options
@@ -2938,8 +2955,21 @@ fn main() {
                                                     url: "pacbrowse://settings#extensions".to_string(),
                                                 });
                                             }
-                                            extensions::ExtensionOpenTarget::Popup(rel)
-                                            | extensions::ExtensionOpenTarget::Options(rel) => {
+                                            extensions::ExtensionOpenTarget::Options(rel) => {
+                                                if let Some(wv) = &ext_popup {
+                                                    let _ = wv.set_visible(false);
+                                                }
+                                                ext_popup_for.clear();
+                                                // Options pages get a full-size
+                                                // tab, not the popup-sized box.
+                                                let _ = proxy.send_event(UserEvent::OpenNewTab {
+                                                    url: format!(
+                                                        "chrome-extension://{}/{rel}",
+                                                        info.id
+                                                    ),
+                                                });
+                                            }
+                                            extensions::ExtensionOpenTarget::Popup(rel) => {
                                                 let url = format!("chrome-extension://{}/{rel}", info.id);
                                                 let ch = {
                                                     let g = data.read().unwrap();
@@ -2958,16 +2988,15 @@ fn main() {
                                                         #[cfg(target_os = "linux")]
                                                         gtk_container: &tab_container,
                                                     };
-                                                    let proxy_popup = proxy.clone();
                                                     let proxy_newwin = proxy.clone();
+                                                    // No IPC handler: extension pages
+                                                    // must not reach ChromeIpc (no
+                                                    // shipped JS sends
+                                                    // close_extension_popup).
+                                                    #[allow(unused_mut)]
                                                     let mut builder = WebViewBuilder::new_with_web_context(&mut web_context)
                                                         .with_bounds(rect)
-                                                        .with_url(&url)
-                                                        .with_ipc_handler(move |req| {
-                                                            let _ = proxy_popup.send_event(UserEvent::ChromeIpc(
-                                                                req.body().to_string(),
-                                                            ));
-                                                        });
+                                                        .with_url(&url);
                                                     #[cfg(target_os = "windows")]
                                                     {
                                                         use wry::WebViewBuilderExtWindows;
@@ -3008,6 +3037,55 @@ fn main() {
                                         }
                                     }
                                     None => {}
+                                }
+                            }
+                        }
+                        IpcMsg::OpenExtensionOptions { id } => {
+                            if let Some(wv) = &ext_popup {
+                                let _ = wv.set_visible(false);
+                            }
+                            ext_popup_for.clear();
+                            let info = cached_extensions
+                                .read()
+                                .ok()
+                                .and_then(|g| g.iter().find(|e| e.id == id).cloned());
+                            if let Some(info) = info {
+                                let rel = info
+                                    .options_page
+                                    .trim()
+                                    .trim_start_matches('/')
+                                    .to_string();
+                                if !info.enabled {
+                                    let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                                        ok: false,
+                                        message: format!(
+                                            "'{}' is turned off. Enable it to open its options.",
+                                            info.name
+                                        ),
+                                    });
+                                } else if !rel.is_empty()
+                                    && cfg!(target_os = "windows")
+                                    && info.mode == "native"
+                                {
+                                    let _ = proxy.send_event(UserEvent::OpenNewTab {
+                                        url: format!("chrome-extension://{}/{rel}", info.id),
+                                    });
+                                } else {
+                                    // No options page, or this platform
+                                    // cannot load chrome-extension://
+                                    // pages (Linux/WebKitGTK): details tab.
+                                    if !rel.is_empty() {
+                                        let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                                            ok: false,
+                                            message: format!(
+                                                "Options pages for '{}' need Windows/WebView2; opening extension details instead.",
+                                                info.name
+                                            ),
+                                        });
+                                    }
+                                    let _ = proxy.send_event(UserEvent::OpenNewTab {
+                                        url: "pacbrowse://settings#extensions".to_string(),
+                                    });
                                 }
                             }
                         }
