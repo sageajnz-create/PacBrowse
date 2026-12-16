@@ -316,6 +316,185 @@ pub fn extract_crx_or_zip_bytes(bytes: &[u8], dest_dir: &Path) -> Result<PathBuf
     Err("Archive does not contain a Chrome extension manifest.json".to_string())
 }
 
+/// Outcome of attempting to stamp a recovered store key into an
+/// unpacked extension's `manifest.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManifestKeyStatus {
+    /// The manifest had no `key`; the recovered key was written in.
+    Injected,
+    /// The manifest already carried a `key`; left untouched (a
+    /// sideloaded dev key is never overwritten).
+    AlreadyPresent,
+    /// The manifest could not be read or parsed; left untouched.
+    Unreadable,
+}
+
+/// Writes `key_b64` (base64 DER public key from the extension's `.crx`
+/// header) into `manifest.json` as its `key` field, unless the manifest
+/// already has one. WebView2/Chromium derive the extension's ID from
+/// this key, so an extension unpacked from a store `.crx` keeps its
+/// real store ID instead of a fresh self-assigned one.
+pub fn inject_manifest_key(ext_dir: &Path, key_b64: &str) -> ManifestKeyStatus {
+    let manifest_path = ext_dir.join("manifest.json");
+    let Ok(raw) = std::fs::read_to_string(&manifest_path) else {
+        return ManifestKeyStatus::Unreadable;
+    };
+    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return ManifestKeyStatus::Unreadable;
+    };
+    let Some(obj) = val.as_object_mut() else {
+        return ManifestKeyStatus::Unreadable;
+    };
+    if obj
+        .get("key")
+        .and_then(|k| k.as_str())
+        .is_some_and(|k| !k.trim().is_empty())
+    {
+        return ManifestKeyStatus::AlreadyPresent;
+    }
+    obj.insert(
+        "key".to_string(),
+        serde_json::Value::String(key_b64.to_string()),
+    );
+    let Ok(pretty) = serde_json::to_string_pretty(&val) else {
+        return ManifestKeyStatus::Unreadable;
+    };
+    match std::fs::write(&manifest_path, format!("{pretty}\n")) {
+        Ok(()) => ManifestKeyStatus::Injected,
+        Err(_) => ManifestKeyStatus::Unreadable,
+    }
+}
+
+/// The `key` field of an unpacked extension's manifest, if it has one.
+pub fn manifest_key(ext_dir: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(ext_dir.join("manifest.json")).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    val.get("key")?
+        .as_str()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// The ID derived from an unpacked extension's manifest `key`, if it
+/// has a valid one. This is the ID the runtime WILL assign on (re)load,
+/// so it is the only sound basis for deciding a registered extension
+/// sits under the wrong ID: without a key, re-adding the folder would
+/// just derive the same ID again.
+pub fn manifest_key_id(ext_dir: &Path) -> Option<String> {
+    use base64::Engine;
+    let key_b64 = manifest_key(ext_dir)?;
+    let der = base64::engine::general_purpose::STANDARD
+        .decode(&key_b64)
+        .ok()?;
+    if der.is_empty() {
+        return None;
+    }
+    Some(crate::extension_id::extension_id_for_public_key(&der))
+}
+
+/// The ID an unpacked extension is expected to register under: derived
+/// from its manifest `key` when present, else the folder name when that
+/// is a store ID (Web Store installs are foldered by ID), else `None`.
+pub fn expected_extension_id(ext_dir: &Path) -> Option<String> {
+    if let Some(id) = manifest_key_id(ext_dir) {
+        return Some(id);
+    }
+    ext_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| is_valid_extension_id(n))
+        .map(|n| n.to_ascii_lowercase())
+}
+
+/// Recovers the signing key from `.crx` package bytes and stamps it
+/// into the unpacked manifest, so the extension registers under its
+/// real store ID. `expected_id` is the ID the package is believed to
+/// belong to (the Web Store ID it was downloaded by); a mismatch
+/// between the key-derived ID and it is logged, never silently
+/// installed past. Raw ZIPs carry no key and are a no-op.
+fn stamp_crx_key(bytes: &[u8], unpacked_dir: &Path, expected_id: Option<&str>) {
+    let Some(der) = crate::extension_id::crx_public_key(bytes) else {
+        return;
+    };
+    let derived = crate::extension_id::extension_id_for_public_key(&der);
+    if let Some(expected) = expected_id
+        && derived != expected
+    {
+        eprintln!(
+            "pacbrowse: WARNING: key in .crx for {expected} derives extension ID \
+             {derived} instead — the package may be mislabelled; stamping its key anyway \
+             so it registers under the ID its signature actually implies"
+        );
+    }
+    let key_b64 = crate::extension_id::base64_encode(&der);
+    if inject_manifest_key(unpacked_dir, &key_b64) == ManifestKeyStatus::Injected {
+        eprintln!(
+            "pacbrowse: stamped store key into {} (extension ID {derived})",
+            unpacked_dir.display()
+        );
+    }
+}
+
+/// Outcome of the startup repair pass for one installed extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtensionKeyRepair {
+    /// Manifest already carries a key; nothing to do.
+    AlreadyKeyed,
+    /// The key was recovered (by re-downloading the extension's `.crx`
+    /// header from the Web Store) and stamped into the manifest.
+    Repaired,
+    /// No key, and none could be recovered (folder name is not a store
+    /// ID, or the re-download failed). The extension keeps the ID it
+    /// already has.
+    NoKeyAvailable,
+}
+
+/// Repair pass for an already-installed extension whose manifest lacks
+/// the store `key` (installed before keys were stamped, so the runtime
+/// registered it under a self-assigned ID). When the folder name is a
+/// Web Store ID, the `.crx` is re-downloaded purely to recover the
+/// header key; the key is stamped only if it derives exactly that ID.
+pub fn repair_extension_key(ext_dir: &Path) -> ExtensionKeyRepair {
+    if manifest_key(ext_dir).is_some() {
+        return ExtensionKeyRepair::AlreadyKeyed;
+    }
+    let Some(folder_id) = ext_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| is_valid_extension_id(n))
+        .map(|n| n.to_ascii_lowercase())
+    else {
+        return ExtensionKeyRepair::NoKeyAvailable;
+    };
+    let Ok(bytes) = download_crx_bytes(&folder_id) else {
+        return ExtensionKeyRepair::NoKeyAvailable;
+    };
+    let Some(der) = crate::extension_id::crx_public_key(&bytes) else {
+        return ExtensionKeyRepair::NoKeyAvailable;
+    };
+    if crate::extension_id::extension_id_for_public_key(&der) != folder_id {
+        eprintln!(
+            "pacbrowse: WARNING: re-downloaded .crx for {folder_id} derives a different \
+             extension ID — refusing to stamp a mismatched key during repair of {}",
+            ext_dir.display()
+        );
+        return ExtensionKeyRepair::NoKeyAvailable;
+    }
+    let key_b64 = crate::extension_id::base64_encode(&der);
+    match inject_manifest_key(ext_dir, &key_b64) {
+        ManifestKeyStatus::Injected => {
+            eprintln!(
+                "pacbrowse: repaired missing store key for extension {folder_id} \
+                 ({}) — it will re-register under its real ID",
+                ext_dir.display()
+            );
+            ExtensionKeyRepair::Repaired
+        }
+        ManifestKeyStatus::AlreadyPresent => ExtensionKeyRepair::AlreadyKeyed,
+        ManifestKeyStatus::Unreadable => ExtensionKeyRepair::NoKeyAvailable,
+    }
+}
+
 fn resolve_localized_message(ext_dir: &Path, raw: &str, default_locale: Option<&str>) -> String {
     let trimmed = raw.trim();
     if !(trimmed.starts_with("__MSG_") && trimmed.ends_with("__") && trimmed.len() > 8) {
@@ -511,15 +690,9 @@ pub fn parse_manifest(ext_dir: &Path, fallback_id: &str) -> Result<ExtensionMani
     })
 }
 
-/// Downloads a `.crx` archive from Chrome Web Store by extension ID and unpacks it.
-pub fn download_and_unpack_webstore_extension(
-    ext_id: &str,
-    extensions_dir: &Path,
-) -> Result<(PathBuf, ExtensionManifestInfo), String> {
-    if !is_valid_extension_id(ext_id) {
-        return Err("Invalid Chrome extension ID".to_string());
-    }
-    let clean_id = ext_id.to_ascii_lowercase();
+/// Downloads the raw `.crx` bytes for a Web Store extension ID,
+/// trying the current prodversion first, then the legacy one.
+fn download_crx_bytes(clean_id: &str) -> Result<Vec<u8>, String> {
     let tmp_crx = std::env::temp_dir().join(format!("pacbrowse-ext-{clean_id}.crx"));
     let _ = std::fs::remove_file(&tmp_crx);
 
@@ -531,7 +704,7 @@ pub fn download_and_unpack_webstore_extension(
     let mut bytes: Vec<u8> = Vec::new();
     let mut last_status = String::new();
     for prodversion in [CRX_PRODVERSION_PRIMARY, CRX_PRODVERSION_LEGACY] {
-        let url = crx_download_url_for(&clean_id, prodversion);
+        let url = crx_download_url_for(clean_id, prodversion);
         let outcome = download_binary(&url, &tmp_crx)?;
         last_status = outcome.http_status;
         bytes = std::fs::read(&tmp_crx)
@@ -552,10 +725,27 @@ pub fn download_and_unpack_webstore_extension(
             CRX_PRODVERSION_PRIMARY, CRX_PRODVERSION_LEGACY
         ));
     }
+    Ok(bytes)
+}
+
+/// Downloads a `.crx` archive from Chrome Web Store by extension ID and unpacks it.
+pub fn download_and_unpack_webstore_extension(
+    ext_id: &str,
+    extensions_dir: &Path,
+) -> Result<(PathBuf, ExtensionManifestInfo), String> {
+    if !is_valid_extension_id(ext_id) {
+        return Err("Invalid Chrome extension ID".to_string());
+    }
+    let clean_id = ext_id.to_ascii_lowercase();
+    let bytes = download_crx_bytes(&clean_id)?;
 
     let dest_dir = extensions_dir.join(&clean_id);
     let unpacked_dir = extract_crx_or_zip_bytes(&bytes, &dest_dir)
         .map_err(|e| format!("{e} (downloaded {} bytes)", bytes.len()))?;
+    // Stamp the store key from the CRX header into the manifest BEFORE
+    // the folder is registered, so the runtime derives the extension's
+    // real store ID from it (see extension_id.rs).
+    stamp_crx_key(&bytes, &unpacked_dir, Some(&clean_id));
     let info = parse_manifest(&unpacked_dir, &clean_id)?;
     Ok((unpacked_dir, info))
 }
@@ -583,6 +773,10 @@ pub fn install_archive_file(
         .collect::<String>();
     let dest_dir = extensions_dir.join(&stem);
     let unpacked_dir = extract_crx_or_zip_bytes(&bytes, &dest_dir)?;
+    // A local `.crx` carries its signing key in the header just like a
+    // store download; stamp it so the extension keeps its real ID.
+    // (Raw `.zip` archives have no key — no-op for those.)
+    stamp_crx_key(&bytes, &unpacked_dir, None);
     let info = parse_manifest(&unpacked_dir, &stem)?;
     Ok((stem, unpacked_dir, info))
 }
@@ -820,6 +1014,112 @@ mod tests {
         assert_eq!(info.options_page, "opts.html");
         assert_eq!(info.icon_rel_path, "icon.png");
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn injects_key_into_keyless_manifest() {
+        let tmp = std::env::temp_dir().join("pacbrowse-key-inject-test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(
+            tmp.join("manifest.json"),
+            br#"{"manifest_version": 3, "name": "Keyless", "version": "1.0"}"#,
+        )
+        .unwrap();
+        assert_eq!(manifest_key(&tmp), None);
+        assert_eq!(
+            inject_manifest_key(&tmp, "QUJDZA=="),
+            ManifestKeyStatus::Injected
+        );
+        assert_eq!(manifest_key(&tmp), Some("QUJDZA==".to_string()));
+        // The rewritten manifest is still valid JSON with its fields.
+        let info = parse_manifest(&tmp, "fallback").unwrap();
+        assert_eq!(info.name, "Keyless");
+        // Second pass: key now present, no further change.
+        assert_eq!(
+            inject_manifest_key(&tmp, "WFla"),
+            ManifestKeyStatus::AlreadyPresent
+        );
+        assert_eq!(manifest_key(&tmp), Some("QUJDZA==".to_string()));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn existing_manifest_key_is_never_overwritten() {
+        let tmp = std::env::temp_dir().join("pacbrowse-key-preserve-test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let original = br#"{"manifest_version": 3, "name": "Dev Build", "version": "0.1", "key": "b3JpZ2luYWwta2V5"}"#;
+        std::fs::write(tmp.join("manifest.json"), original).unwrap();
+        assert_eq!(
+            inject_manifest_key(&tmp, "bmV3LWtleQ=="),
+            ManifestKeyStatus::AlreadyPresent
+        );
+        assert_eq!(
+            std::fs::read(tmp.join("manifest.json")).unwrap(),
+            original.to_vec()
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn malformed_manifest_is_left_alone() {
+        let tmp = std::env::temp_dir().join("pacbrowse-key-malformed-test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let broken = b"{not json at all";
+        std::fs::write(tmp.join("manifest.json"), broken).unwrap();
+        assert_eq!(
+            inject_manifest_key(&tmp, "QUJDZA=="),
+            ManifestKeyStatus::Unreadable
+        );
+        assert_eq!(
+            std::fs::read(tmp.join("manifest.json")).unwrap(),
+            broken.to_vec()
+        );
+        // A manifest that is valid JSON but not an object is also left alone.
+        std::fs::write(tmp.join("manifest.json"), b"[1, 2, 3]").unwrap();
+        assert_eq!(
+            inject_manifest_key(&tmp, "QUJDZA=="),
+            ManifestKeyStatus::Unreadable
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn expected_id_prefers_manifest_key_then_folder_name() {
+        // Key-derived: "QUJD" is base64 for bytes 0x41 0x42 0x43.
+        let tmp = std::env::temp_dir().join("pacbrowse-expected-id-test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(
+            tmp.join("manifest.json"),
+            br#"{"manifest_version": 3, "name": "Keyed", "version": "1.0", "key": "QUJD"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            expected_extension_id(&tmp),
+            Some(crate::extension_id::extension_id_for_public_key(b"ABC"))
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+
+        // Folder-name fallback: a keyless manifest inside a folder named
+        // by a store ID expects that ID.
+        let named = std::env::temp_dir()
+            .join("pacbrowse-expected-id-test2")
+            .join("jnakhhjmpmoohbjgfccbccfoifnmbdjd");
+        let _ = std::fs::remove_dir_all(named.parent().unwrap());
+        std::fs::create_dir_all(&named).unwrap();
+        std::fs::write(
+            named.join("manifest.json"),
+            br#"{"manifest_version": 3, "name": "Keyless", "version": "1.0"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            expected_extension_id(&named),
+            Some("jnakhhjmpmoohbjgfccbccfoifnmbdjd".to_string())
+        );
+        let _ = std::fs::remove_dir_all(named.parent().unwrap());
     }
 
     #[test]
