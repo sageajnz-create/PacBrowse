@@ -231,14 +231,124 @@ fn proof_public_key(proof: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
+/// The pieces of a CRX3 header this module cares about: every signing
+/// proof's public key, grouped by algorithm in header order, and the
+/// package's declared ID from `signed_header_data`.
+struct Crx3Header {
+    rsa_keys: Vec<Vec<u8>>,
+    ecdsa_keys: Vec<Vec<u8>>,
+    declared_id: Option<String>,
+}
+
+/// Slices the `CrxFileHeader` protobuf out of a CRX3 buffer.
+fn crx3_header_bytes(bytes: &[u8]) -> Option<&[u8]> {
+    if bytes.len() < 12 || &bytes[0..4] != b"Cr24" {
+        return None;
+    }
+    let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+    if version != 3 {
+        return None;
+    }
+    let hdr_len = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+    let hdr_end = 12usize.checked_add(hdr_len)?;
+    bytes.get(12..hdr_end)
+}
+
+/// Parses a `SignedHeaderData` message: field 1 is the `crx_id`
+/// (16 raw bytes), rendered here in extension-ID string form.
+fn signed_header_data_id(signed_data: &[u8]) -> Option<String> {
+    let mut inner = ProtoReader::new(signed_data);
+    while let Some((inner_field, inner_value)) = inner.next_field() {
+        if inner_field == 1
+            && let ProtoValue::Bytes(crx_id) = inner_value
+            && crx_id.len() == 16
+        {
+            return Some(id_string_from_bytes(crx_id));
+        }
+    }
+    None
+}
+
+/// Fully parses a CRX3 header: field 2 is a repeated `sha256_with_rsa`
+/// `AsymmetricKeyProof`, field 3 the repeated `sha256_with_ecdsa`
+/// equivalent, field 4 the `signed_header_data` declaring the
+/// package's real extension ID.
+fn parse_crx3_header(bytes: &[u8]) -> Option<Crx3Header> {
+    let header = crx3_header_bytes(bytes)?;
+    let mut parsed = Crx3Header {
+        rsa_keys: Vec::new(),
+        ecdsa_keys: Vec::new(),
+        declared_id: None,
+    };
+    let mut reader = ProtoReader::new(header);
+    while let Some((field, value)) = reader.next_field() {
+        let ProtoValue::Bytes(payload) = value else {
+            continue;
+        };
+        match field {
+            2 => {
+                if let Some(key) = proof_public_key(payload) {
+                    parsed.rsa_keys.push(key);
+                }
+            }
+            3 => {
+                if let Some(key) = proof_public_key(payload) {
+                    parsed.ecdsa_keys.push(key);
+                }
+            }
+            4 => {
+                if parsed.declared_id.is_none() {
+                    parsed.declared_id = signed_header_data_id(payload);
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(parsed)
+}
+
+/// Every proof key in a CRX3 package, in selection-preference order
+/// (RSA proofs first, then ECDSA, each in header order). Empty for
+/// CRX2 packages and non-CRX buffers.
+fn crx3_proof_keys(parsed: &Crx3Header) -> Vec<&[u8]> {
+    parsed
+        .rsa_keys
+        .iter()
+        .chain(parsed.ecdsa_keys.iter())
+        .map(|k| k.as_slice())
+        .collect()
+}
+
+/// The extension IDs a CRX3 package's signing proofs derive, in
+/// selection-preference order — every identity the package *could*
+/// claim, for diagnostics. The one in `signed_header_data` (see
+/// [`crx_embedded_id`]) is the identity it *does* claim.
+pub fn crx_proof_ids(bytes: &[u8]) -> Vec<String> {
+    let Some(parsed) = parse_crx3_header(bytes) else {
+        return Vec::new();
+    };
+    crx3_proof_keys(&parsed)
+        .iter()
+        .map(|key| extension_id_for_public_key(key))
+        .collect()
+}
+
 /// Extracts the signing public key from a `.crx` package buffer.
 ///
-/// CRX3: the header after the 12-byte preamble is a `CrxFileHeader`
-/// protobuf — field 2 is a repeated `sha256_with_rsa`
-/// `AsymmetricKeyProof` (its field 1 is the public key); field 3 is
-/// the ECDSA equivalent, used as a fallback. CRX2 carries the raw key
-/// directly after its length fields. Returns `None` for raw ZIPs and
-/// anything malformed.
+/// CRX3 packages routinely carry MULTIPLE proofs (e.g. the Web Store
+/// re-signs developer packages, adding its own proof), and only one
+/// proof's key derives the package's real store ID — the ID declared
+/// in the header's `signed_header_data`. Taking the first proof
+/// blindly can therefore stamp a key that registers the extension
+/// under a stranger's ID (this is exactly what happened to the Muse
+/// extension: first RSA proof → `lfoeajg…`, real ID `jnakhhjm…`). So:
+/// derive every proof's ID and select the key whose ID equals the
+/// declared `crx_id`. When there is no usable declaration, or no
+/// proof matches it, fall back to the first RSA proof (else the first
+/// ECDSA proof) so odd packages behave as they always have.
+///
+/// CRX2 carries the raw key directly after its length fields. Returns
+/// `None` for raw ZIPs and anything malformed.
 pub fn crx_public_key(bytes: &[u8]) -> Option<Vec<u8>> {
     if bytes.len() < 12 || &bytes[0..4] != b"Cr24" {
         return None;
@@ -254,30 +364,19 @@ pub fn crx_public_key(bytes: &[u8]) -> Option<Vec<u8>> {
             bytes.get(16..end).map(|s| s.to_vec())
         }
         3 => {
-            let hdr_len = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
-            let hdr_end = 12usize.checked_add(hdr_len)?;
-            let header = bytes.get(12..hdr_end)?;
-            let mut ecdsa_key: Option<Vec<u8>> = None;
-            let mut reader = ProtoReader::new(header);
-            while let Some((field, value)) = reader.next_field() {
-                let ProtoValue::Bytes(proof) = value else {
-                    continue;
-                };
-                match field {
-                    2 => {
-                        if let Some(key) = proof_public_key(proof) {
-                            return Some(key);
-                        }
-                    }
-                    3 => {
-                        if ecdsa_key.is_none() {
-                            ecdsa_key = proof_public_key(proof);
-                        }
-                    }
-                    _ => {}
-                }
+            let parsed = parse_crx3_header(bytes)?;
+            if let Some(declared) = &parsed.declared_id
+                && let Some(key) = crx3_proof_keys(&parsed)
+                    .into_iter()
+                    .find(|key| extension_id_for_public_key(key) == *declared)
+            {
+                return Some(key.to_vec());
             }
-            ecdsa_key
+            parsed
+                .rsa_keys
+                .first()
+                .or_else(|| parsed.ecdsa_keys.first())
+                .cloned()
         }
         _ => None,
     }
@@ -285,36 +384,10 @@ pub fn crx_public_key(bytes: &[u8]) -> Option<Vec<u8>> {
 
 /// The extension ID embedded in a CRX3 package's `signed_header_data`
 /// (`CrxFileHeader` field 4 → `SignedData` field 1, 16 raw bytes).
-/// Useful as a cross-check for the key-derived ID.
+/// This is the ID the package declares for itself — the authoritative
+/// identity [`crx_public_key`] selects a proof to match.
 pub fn crx_embedded_id(bytes: &[u8]) -> Option<String> {
-    if bytes.len() < 12 || &bytes[0..4] != b"Cr24" {
-        return None;
-    }
-    let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-    if version != 3 {
-        return None;
-    }
-    let hdr_len = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
-    let hdr_end = 12usize.checked_add(hdr_len)?;
-    let header = bytes.get(12..hdr_end)?;
-    let mut reader = ProtoReader::new(header);
-    while let Some((field, value)) = reader.next_field() {
-        if field == 4
-            && let ProtoValue::Bytes(signed_data) = value
-        {
-            let mut inner = ProtoReader::new(signed_data);
-            while let Some((inner_field, inner_value)) = inner.next_field() {
-                if inner_field == 1
-                    && let ProtoValue::Bytes(crx_id) = inner_value
-                    && crx_id.len() == 16
-                {
-                    return Some(id_string_from_bytes(crx_id));
-                }
-            }
-            return None;
-        }
-    }
-    None
+    parse_crx3_header(bytes).and_then(|parsed| parsed.declared_id)
 }
 
 #[cfg(test)]
@@ -353,12 +426,39 @@ mod tests {
     /// Builds a synthetic CRX3 around `key`, with a valid
     /// signed_header_data carrying the key's derived ID bytes.
     fn synthetic_crx3(key: &[u8]) -> Vec<u8> {
-        let mut proof = len_field(1, key);
-        proof.extend(len_field(2, b"fake-signature"));
-        let digest = sha256(key);
-        let signed_data = len_field(1, &digest[..16]);
-        let mut header = len_field(2, &proof);
-        header.extend(len_field(4, &signed_data));
+        synthetic_crx3_multi(&[(2, key)], Some(key))
+    }
+
+    /// A second fixture key (180 bytes), with its Python-computed ID.
+    fn fixture_key_b() -> Vec<u8> {
+        (0..180).map(|i| ((i * 91 + 7) % 256) as u8).collect()
+    }
+    const FIXTURE_ID_B: &str = "biljgohhhadplbppkoehcgmcbcagpbcb";
+
+    /// A third, shorter fixture key (91 bytes), with its
+    /// Python-computed ID.
+    fn fixture_key_c() -> Vec<u8> {
+        (0..91).map(|i| ((i * 53 + 3) % 256) as u8).collect()
+    }
+    const FIXTURE_ID_C: &str = "mibbmmbjejgoicpjcmpopdnmohgefmpd";
+
+    /// Builds a synthetic CRX3 with several proofs — `(field, key)`
+    /// pairs, field 2 for RSA and 3 for ECDSA, in the given header
+    /// order — plus, when `declared_for` is given, a
+    /// signed_header_data whose crx_id is that key's derived ID
+    /// bytes. Mirrors the real CRX3 layout: proofs first,
+    /// signed_header_data last.
+    fn synthetic_crx3_multi(proofs: &[(u32, &[u8])], declared_for: Option<&[u8]>) -> Vec<u8> {
+        let mut header = Vec::new();
+        for (field, key) in proofs {
+            let mut proof = len_field(1, key);
+            proof.extend(len_field(2, b"fake-signature"));
+            header.extend(len_field(*field, &proof));
+        }
+        if let Some(key) = declared_for {
+            let digest = sha256(key);
+            header.extend(len_field(4, &len_field(1, &digest[..16])));
+        }
         let mut crx = Vec::new();
         crx.extend_from_slice(b"Cr24");
         crx.extend_from_slice(&3u32.to_le_bytes());
@@ -426,6 +526,66 @@ mod tests {
         // And the extracted key derives the embedded ID.
         let extracted = crx_public_key(&crx).unwrap();
         assert_eq!(extension_id_for_public_key(&extracted), FIXTURE_ID);
+    }
+
+    #[test]
+    fn crx_id_bytes_convert_to_id_string() {
+        // Fixed vector cross-checked with Python: bytes 0x00..=0x0f,
+        // each nibble mapped to a..p.
+        let raw: Vec<u8> = (0u8..16).collect();
+        assert_eq!(
+            id_string_from_bytes(&raw),
+            "aaabacadaeafagahaiajakalamanaoap"
+        );
+    }
+
+    #[test]
+    fn selects_second_rsa_proof_matching_declared_id() {
+        // The Muse failure shape: two RSA proofs, the package's real
+        // ID belongs to the SECOND one. Position must not decide.
+        let (a, b) = (fixture_key(), fixture_key_b());
+        let crx = synthetic_crx3_multi(&[(2, &a), (2, &b)], Some(&b));
+        assert_eq!(crx_embedded_id(&crx), Some(FIXTURE_ID_B.to_string()));
+        assert_eq!(crx_public_key(&crx), Some(b));
+        assert_eq!(
+            crx_proof_ids(&crx),
+            vec![FIXTURE_ID.to_string(), FIXTURE_ID_B.to_string()]
+        );
+    }
+
+    #[test]
+    fn selects_first_proof_when_it_is_the_match() {
+        // Same two proofs, opposite order, first one is the match.
+        let (a, b) = (fixture_key(), fixture_key_b());
+        let crx = synthetic_crx3_multi(&[(2, &b), (2, &a)], Some(&b));
+        assert_eq!(crx_public_key(&crx), Some(b));
+    }
+
+    #[test]
+    fn selects_ecdsa_proof_matching_declared_id() {
+        // RSA proof present but not the identity; the ECDSA proof is.
+        let (a, c) = (fixture_key(), fixture_key_c());
+        let crx = synthetic_crx3_multi(&[(2, &a), (3, &c)], Some(&c));
+        assert_eq!(crx_embedded_id(&crx), Some(FIXTURE_ID_C.to_string()));
+        assert_eq!(crx_public_key(&crx), Some(c));
+    }
+
+    #[test]
+    fn falls_back_to_first_rsa_without_signed_header_data() {
+        let (a, b) = (fixture_key(), fixture_key_b());
+        let crx = synthetic_crx3_multi(&[(2, &a), (2, &b)], None);
+        assert_eq!(crx_embedded_id(&crx), None);
+        assert_eq!(crx_public_key(&crx), Some(a));
+    }
+
+    #[test]
+    fn falls_back_to_first_rsa_when_no_proof_matches_declared_id() {
+        // Declared ID belongs to a key the header does not carry:
+        // selection cannot honour it, so first-RSA behaviour is kept.
+        let (a, b, c) = (fixture_key(), fixture_key_b(), fixture_key_c());
+        let crx = synthetic_crx3_multi(&[(2, &a), (2, &b)], Some(&c));
+        assert_eq!(crx_embedded_id(&crx), Some(FIXTURE_ID_C.to_string()));
+        assert_eq!(crx_public_key(&crx), Some(a));
     }
 
     #[test]

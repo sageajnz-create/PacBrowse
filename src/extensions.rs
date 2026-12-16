@@ -322,6 +322,11 @@ pub fn extract_crx_or_zip_bytes(bytes: &[u8], dest_dir: &Path) -> Result<PathBuf
 pub enum ManifestKeyStatus {
     /// The manifest had no `key`; the recovered key was written in.
     Injected,
+    /// The manifest already carried a different `key`; it was
+    /// overwritten with the recovered one. Only ever produced by
+    /// [`replace_manifest_key`], for store installs whose stamped key
+    /// provably derives the wrong ID.
+    Replaced,
     /// The manifest already carried a `key`; left untouched (a
     /// sideloaded dev key is never overwritten).
     AlreadyPresent,
@@ -329,12 +334,7 @@ pub enum ManifestKeyStatus {
     Unreadable,
 }
 
-/// Writes `key_b64` (base64 DER public key from the extension's `.crx`
-/// header) into `manifest.json` as its `key` field, unless the manifest
-/// already has one. WebView2/Chromium derive the extension's ID from
-/// this key, so an extension unpacked from a store `.crx` keeps its
-/// real store ID instead of a fresh self-assigned one.
-pub fn inject_manifest_key(ext_dir: &Path, key_b64: &str) -> ManifestKeyStatus {
+fn write_manifest_key(ext_dir: &Path, key_b64: &str, overwrite: bool) -> ManifestKeyStatus {
     let manifest_path = ext_dir.join("manifest.json");
     let Ok(raw) = std::fs::read_to_string(&manifest_path) else {
         return ManifestKeyStatus::Unreadable;
@@ -345,13 +345,16 @@ pub fn inject_manifest_key(ext_dir: &Path, key_b64: &str) -> ManifestKeyStatus {
     let Some(obj) = val.as_object_mut() else {
         return ManifestKeyStatus::Unreadable;
     };
-    if obj
+    let existing = obj
         .get("key")
         .and_then(|k| k.as_str())
-        .is_some_and(|k| !k.trim().is_empty())
-    {
-        return ManifestKeyStatus::AlreadyPresent;
+        .filter(|k| !k.trim().is_empty());
+    if let Some(current) = existing {
+        if current == key_b64 || !overwrite {
+            return ManifestKeyStatus::AlreadyPresent;
+        }
     }
+    let replaced = existing.is_some();
     obj.insert(
         "key".to_string(),
         serde_json::Value::String(key_b64.to_string()),
@@ -360,9 +363,34 @@ pub fn inject_manifest_key(ext_dir: &Path, key_b64: &str) -> ManifestKeyStatus {
         return ManifestKeyStatus::Unreadable;
     };
     match std::fs::write(&manifest_path, format!("{pretty}\n")) {
-        Ok(()) => ManifestKeyStatus::Injected,
+        Ok(()) => {
+            if replaced {
+                ManifestKeyStatus::Replaced
+            } else {
+                ManifestKeyStatus::Injected
+            }
+        }
         Err(_) => ManifestKeyStatus::Unreadable,
     }
+}
+
+/// Writes `key_b64` (base64 DER public key from the extension's `.crx`
+/// header) into `manifest.json` as its `key` field, unless the manifest
+/// already has one. WebView2/Chromium derive the extension's ID from
+/// this key, so an extension unpacked from a store `.crx` keeps its
+/// real store ID instead of a fresh self-assigned one.
+pub fn inject_manifest_key(ext_dir: &Path, key_b64: &str) -> ManifestKeyStatus {
+    write_manifest_key(ext_dir, key_b64, false)
+}
+
+/// Like [`inject_manifest_key`], but overwrites an existing `key`.
+/// Reserved for the store repair pass, which only calls this after
+/// proving the existing key derives an ID other than the extension's
+/// known store ID and the replacement derives exactly that ID — a
+/// dev/sideload key on an extension with no known store ID is never
+/// replaced (see `repair_extension_key`).
+pub fn replace_manifest_key(ext_dir: &Path, key_b64: &str) -> ManifestKeyStatus {
+    write_manifest_key(ext_dir, key_b64, true)
 }
 
 /// The `key` field of an unpacked extension's manifest, if it has one.
@@ -417,6 +445,18 @@ fn stamp_crx_key(bytes: &[u8], unpacked_dir: &Path, expected_id: Option<&str>) {
         return;
     };
     let derived = crate::extension_id::extension_id_for_public_key(&der);
+    // Multi-proof packages: say which identities were on offer and
+    // which one the package declares for itself, so a future identity
+    // surprise is diagnosable from the log alone.
+    let candidates = crate::extension_id::crx_proof_ids(bytes);
+    if candidates.len() > 1 {
+        eprintln!(
+            "pacbrowse: .crx carries {} signing proofs (candidate IDs {candidates:?}); \
+             package declares {:?}, selected key derives {derived}",
+            candidates.len(),
+            crate::extension_id::crx_embedded_id(bytes),
+        );
+    }
     if let Some(expected) = expected_id
         && derived != expected
     {
@@ -438,57 +478,103 @@ fn stamp_crx_key(bytes: &[u8], unpacked_dir: &Path, expected_id: Option<&str>) {
 /// Outcome of the startup repair pass for one installed extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtensionKeyRepair {
-    /// Manifest already carries a key; nothing to do.
+    /// Manifest already carries the right key; nothing to do.
     AlreadyKeyed,
-    /// The key was recovered (by re-downloading the extension's `.crx`
-    /// header from the Web Store) and stamped into the manifest.
+    /// The manifest had no key; the recovered store key was stamped
+    /// into it.
     Repaired,
-    /// No key, and none could be recovered (folder name is not a store
-    /// ID, or the re-download failed). The extension keeps the ID it
-    /// already has.
+    /// The manifest carried a key that derived the WRONG ID for a
+    /// store install with a known expected ID; it was replaced with
+    /// the key the extension's `.crx` declares for that ID.
+    Replaced,
+    /// No usable key, and none could be recovered (folder name is not
+    /// a store ID, or the re-download failed). The extension keeps
+    /// the ID it already has.
     NoKeyAvailable,
 }
 
-/// Repair pass for an already-installed extension whose manifest lacks
-/// the store `key` (installed before keys were stamped, so the runtime
-/// registered it under a self-assigned ID). When the folder name is a
-/// Web Store ID, the `.crx` is re-downloaded purely to recover the
-/// header key; the key is stamped only if it derives exactly that ID.
+/// Repair pass for an already-installed extension whose manifest
+/// carries no store `key` — or the WRONG one.
+///
+/// Missing key: the extension was unpacked before keys were stamped,
+/// so the runtime registered it under a self-assigned ID. Wrong key:
+/// an earlier repair stamped the first CRX signing proof, but
+/// multi-proof packages (the Web Store re-signs developer packages)
+/// derive their store ID from a different proof — Muse ended up
+/// stamped with a key deriving `lfoeajg…` instead of `jnakhhjm…`.
+/// Either way, when the folder name is a Web Store ID (the expected
+/// ID), the `.crx` is re-downloaded purely to recover its header key;
+/// `extension_id::crx_public_key` selects the proof matching the
+/// package's declared ID, and the key is written only if it derives
+/// exactly the expected ID. A keyed extension whose folder has no
+/// known expected ID (local/folder/dev install) is never overwritten.
 pub fn repair_extension_key(ext_dir: &Path) -> ExtensionKeyRepair {
-    if manifest_key(ext_dir).is_some() {
-        return ExtensionKeyRepair::AlreadyKeyed;
-    }
-    let Some(folder_id) = ext_dir
+    let folder_id = ext_dir
         .file_name()
         .and_then(|n| n.to_str())
         .filter(|n| is_valid_extension_id(n))
-        .map(|n| n.to_ascii_lowercase())
-    else {
+        .map(|n| n.to_ascii_lowercase());
+    if manifest_key(ext_dir).is_some() {
+        match (&folder_id, &manifest_key_id(ext_dir)) {
+            // Keyed, and the key derives the expected store ID: done.
+            (Some(expected), Some(actual)) if expected == actual => {
+                return ExtensionKeyRepair::AlreadyKeyed;
+            }
+            // Keyed, and no expected ID is known for this folder:
+            // a dev/sideload key — never overwritten.
+            (None, _) => return ExtensionKeyRepair::AlreadyKeyed,
+            // Keyed but wrong (or underivable) for a known store ID:
+            // fall through and replace it below.
+            _ => {}
+        }
+    }
+    let Some(folder_id) = folder_id else {
         return ExtensionKeyRepair::NoKeyAvailable;
     };
     let Ok(bytes) = download_crx_bytes(&folder_id) else {
         return ExtensionKeyRepair::NoKeyAvailable;
     };
-    let Some(der) = crate::extension_id::crx_public_key(&bytes) else {
+    apply_repair_crx(ext_dir, &bytes, &folder_id)
+}
+
+/// The network-free half of [`repair_extension_key`]: given the
+/// extension's re-downloaded `.crx` bytes, select the key the package
+/// declares for `expected_id` and stamp it into the manifest —
+/// replacing an existing key only because this path is reached solely
+/// when the expected ID is known and any existing key is missing or
+/// provably wrong for it.
+fn apply_repair_crx(ext_dir: &Path, bytes: &[u8], expected_id: &str) -> ExtensionKeyRepair {
+    let Some(der) = crate::extension_id::crx_public_key(bytes) else {
         return ExtensionKeyRepair::NoKeyAvailable;
     };
-    if crate::extension_id::extension_id_for_public_key(&der) != folder_id {
+    if crate::extension_id::extension_id_for_public_key(&der) != expected_id {
         eprintln!(
-            "pacbrowse: WARNING: re-downloaded .crx for {folder_id} derives a different \
-             extension ID — refusing to stamp a mismatched key during repair of {}",
+            "pacbrowse: WARNING: re-downloaded .crx for {expected_id} selects a key \
+             deriving a different extension ID (package declares {:?}, proof \
+             candidates {:?}) — refusing to stamp a mismatched key during repair of {}",
+            crate::extension_id::crx_embedded_id(bytes),
+            crate::extension_id::crx_proof_ids(bytes),
             ext_dir.display()
         );
         return ExtensionKeyRepair::NoKeyAvailable;
     }
     let key_b64 = crate::extension_id::base64_encode(&der);
-    match inject_manifest_key(ext_dir, &key_b64) {
+    match replace_manifest_key(ext_dir, &key_b64) {
         ManifestKeyStatus::Injected => {
             eprintln!(
-                "pacbrowse: repaired missing store key for extension {folder_id} \
+                "pacbrowse: repaired missing store key for extension {expected_id} \
                  ({}) — it will re-register under its real ID",
                 ext_dir.display()
             );
             ExtensionKeyRepair::Repaired
+        }
+        ManifestKeyStatus::Replaced => {
+            eprintln!(
+                "pacbrowse: replaced wrong store key for extension {expected_id} \
+                 ({}) — it will re-register under its real ID",
+                ext_dir.display()
+            );
+            ExtensionKeyRepair::Replaced
         }
         ManifestKeyStatus::AlreadyPresent => ExtensionKeyRepair::AlreadyKeyed,
         ManifestKeyStatus::Unreadable => ExtensionKeyRepair::NoKeyAvailable,
@@ -1120,6 +1206,215 @@ mod tests {
             Some("jnakhhjmpmoohbjgfccbccfoifnmbdjd".to_string())
         );
         let _ = std::fs::remove_dir_all(named.parent().unwrap());
+    }
+
+    // --- CRX3 fixtures for the key-repair tests -------------------
+    // Duplicated in miniature from extension_id.rs's test builders:
+    // a proof is a protobuf message {1: key, 2: signature}; the
+    // header is repeated proof fields (2 = RSA, 3 = ECDSA) plus an
+    // optional field 4 signed_header_data {1: crx_id bytes}.
+
+    fn pb_varint(mut v: u64) -> Vec<u8> {
+        let mut out = Vec::new();
+        loop {
+            let byte = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                out.push(byte);
+                return out;
+            }
+            out.push(byte | 0x80);
+        }
+    }
+
+    fn pb_len_field(field: u32, payload: &[u8]) -> Vec<u8> {
+        let mut out = pb_varint(((field as u64) << 3) | 2);
+        out.extend(pb_varint(payload.len() as u64));
+        out.extend_from_slice(payload);
+        out
+    }
+
+    fn fixture_crx3(proofs: &[(u32, &[u8])], declared_for: Option<&[u8]>) -> Vec<u8> {
+        let mut header = Vec::new();
+        for (field, key) in proofs {
+            let mut proof = pb_len_field(1, key);
+            proof.extend(pb_len_field(2, b"fake-signature"));
+            header.extend(pb_len_field(*field, &proof));
+        }
+        if let Some(key) = declared_for {
+            let digest = crate::extension_id::sha256(key);
+            header.extend(pb_len_field(4, &pb_len_field(1, &digest[..16])));
+        }
+        let mut crx = Vec::new();
+        crx.extend_from_slice(b"Cr24");
+        crx.extend_from_slice(&3u32.to_le_bytes());
+        crx.extend_from_slice(&(header.len() as u32).to_le_bytes());
+        crx.extend_from_slice(&header);
+        crx.extend_from_slice(b"PK\x03\x04fake-zip");
+        crx
+    }
+
+    fn pattern_key(mul: u32, add: u32, len: usize) -> Vec<u8> {
+        (0..len)
+            .map(|i| ((i as u32 * mul + add) % 256) as u8)
+            .collect()
+    }
+
+    /// Creates `<tmp>/<folder_name>/manifest.json` with the given
+    /// body and returns the extension dir.
+    fn repair_test_dir(tag: &str, folder_name: &str, manifest: &[u8]) -> PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("pacbrowse-{tag}-test-{}", std::process::id()))
+            .join(folder_name);
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("manifest.json"), manifest).unwrap();
+        dir
+    }
+
+    #[test]
+    fn replace_manifest_key_overwrites_but_keeps_identical() {
+        let tmp = std::env::temp_dir().join("pacbrowse-key-replace-test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let original = br#"{"manifest_version": 3, "name": "Wrong Key", "version": "1.0", "key": "d3Jvbmcta2V5"}"#;
+        std::fs::write(tmp.join("manifest.json"), original).unwrap();
+        // Replacing with the same value is a byte-identical no-op.
+        assert_eq!(
+            replace_manifest_key(&tmp, "d3Jvbmcta2V5"),
+            ManifestKeyStatus::AlreadyPresent
+        );
+        assert_eq!(
+            std::fs::read(tmp.join("manifest.json")).unwrap(),
+            original.to_vec()
+        );
+        // A different value is written over the old one.
+        assert_eq!(
+            replace_manifest_key(&tmp, "cnQtb2YtdGhlLXBhY2thZ2U="),
+            ManifestKeyStatus::Replaced
+        );
+        assert_eq!(
+            manifest_key(&tmp),
+            Some("cnQtb2YtdGhlLXBhY2thZ2U=".to_string())
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn repair_replaces_wrong_key_with_declared_proof() {
+        // Sage's exact state after v0.3.6: the manifest carries the
+        // first proof's key (derives the wrong ID); the package
+        // declares the SECOND proof's ID, which is also the folder's
+        // store ID.
+        let wrong = pattern_key(37, 11, 200);
+        let right = pattern_key(91, 7, 180);
+        let store_id = crate::extension_id::extension_id_for_public_key(&right);
+        let manifest = format!(
+            r#"{{"manifest_version": 3, "name": "Muse", "version": "2.1.99", "key": "{}"}}"#,
+            crate::extension_id::base64_encode(&wrong)
+        );
+        let dir = repair_test_dir("repair-wrong", &store_id, manifest.as_bytes());
+        assert_eq!(
+            manifest_key_id(&dir),
+            Some(crate::extension_id::extension_id_for_public_key(&wrong))
+        );
+        let crx = fixture_crx3(&[(2, &wrong), (2, &right)], Some(&right));
+        assert_eq!(
+            apply_repair_crx(&dir, &crx, &store_id),
+            ExtensionKeyRepair::Replaced
+        );
+        assert_eq!(
+            manifest_key(&dir),
+            Some(crate::extension_id::base64_encode(&right))
+        );
+        assert_eq!(manifest_key_id(&dir), Some(store_id));
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn repair_stamps_keyless_manifest() {
+        let right = pattern_key(91, 7, 180);
+        let store_id = crate::extension_id::extension_id_for_public_key(&right);
+        let dir = repair_test_dir(
+            "repair-keyless",
+            &store_id,
+            br#"{"manifest_version": 3, "name": "Keyless", "version": "1.0"}"#,
+        );
+        let crx = fixture_crx3(&[(2, &right)], Some(&right));
+        assert_eq!(
+            apply_repair_crx(&dir, &crx, &store_id),
+            ExtensionKeyRepair::Repaired
+        );
+        assert_eq!(manifest_key_id(&dir), Some(store_id));
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn repair_leaves_correct_key_byte_identical() {
+        let right = pattern_key(91, 7, 180);
+        let store_id = crate::extension_id::extension_id_for_public_key(&right);
+        let manifest = format!(
+            r#"{{"manifest_version": 3, "name": "Good", "version": "1.0", "key": "{}"}}"#,
+            crate::extension_id::base64_encode(&right)
+        );
+        let dir = repair_test_dir("repair-good", &store_id, manifest.as_bytes());
+        let crx = fixture_crx3(&[(2, &right)], Some(&right));
+        assert_eq!(
+            apply_repair_crx(&dir, &crx, &store_id),
+            ExtensionKeyRepair::AlreadyKeyed
+        );
+        assert_eq!(
+            std::fs::read(dir.join("manifest.json")).unwrap(),
+            manifest.into_bytes()
+        );
+        // And the full pass short-circuits before any download.
+        assert_eq!(repair_extension_key(&dir), ExtensionKeyRepair::AlreadyKeyed);
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn repair_refuses_package_that_derives_a_different_id() {
+        let wrong = pattern_key(37, 11, 200);
+        let other = pattern_key(91, 7, 180);
+        let expected = crate::extension_id::extension_id_for_public_key(&pattern_key(53, 3, 91));
+        let manifest = format!(
+            r#"{{"manifest_version": 3, "name": "Muse", "version": "2.1.99", "key": "{}"}}"#,
+            crate::extension_id::base64_encode(&wrong)
+        );
+        let dir = repair_test_dir("repair-mismatch", &expected, manifest.as_bytes());
+        let before = std::fs::read(dir.join("manifest.json")).unwrap();
+        // The served package declares `other`, not `expected`.
+        let crx = fixture_crx3(&[(2, &other)], Some(&other));
+        assert_eq!(
+            apply_repair_crx(&dir, &crx, &expected),
+            ExtensionKeyRepair::NoKeyAvailable
+        );
+        assert_eq!(std::fs::read(dir.join("manifest.json")).unwrap(), before);
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn repair_never_touches_folders_without_a_store_id() {
+        // Keyed dev folder (name is not a store ID): never
+        // overwritten, and no download is attempted.
+        let dir = repair_test_dir(
+            "repair-dev",
+            "some-dev-extension",
+            br#"{"manifest_version": 3, "name": "Dev", "version": "0.1", "key": "ZGV2LWtleQ=="}"#,
+        );
+        assert_eq!(repair_extension_key(&dir), ExtensionKeyRepair::AlreadyKeyed);
+        // Keyless non-store folder: nothing to recover, no download.
+        let dir2 = repair_test_dir(
+            "repair-plain",
+            "plain-folder",
+            br#"{"manifest_version": 3, "name": "Plain", "version": "0.1"}"#,
+        );
+        assert_eq!(
+            repair_extension_key(&dir2),
+            ExtensionKeyRepair::NoKeyAvailable
+        );
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        let _ = std::fs::remove_dir_all(dir2.parent().unwrap());
     }
 
     #[test]
