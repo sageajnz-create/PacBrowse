@@ -233,11 +233,17 @@ fn proof_public_key(proof: &[u8]) -> Option<Vec<u8>> {
 
 /// The pieces of a CRX3 header this module cares about: every signing
 /// proof's public key, grouped by algorithm in header order, and the
-/// package's declared ID from `signed_header_data`.
+/// package's declared ID(s) from its `signed_header_data` carrier(s).
 struct Crx3Header {
     rsa_keys: Vec<Vec<u8>>,
     ecdsa_keys: Vec<Vec<u8>>,
-    declared_id: Option<String>,
+    /// Declared IDs as `(header field, ID)` pairs, in the order
+    /// selection should try them: field 4 (the documented
+    /// `signed_header_data` slot) before field 10000 (where current
+    /// Web Store packages actually carry it — the genuine Muse
+    /// package's header has no field 4 at all, and its declaration
+    /// lives at field 10000).
+    declared_ids: Vec<(u32, String)>,
 }
 
 /// Slices the `CrxFileHeader` protobuf out of a CRX3 buffer.
@@ -271,15 +277,18 @@ fn signed_header_data_id(signed_data: &[u8]) -> Option<String> {
 
 /// Fully parses a CRX3 header: field 2 is a repeated `sha256_with_rsa`
 /// `AsymmetricKeyProof`, field 3 the repeated `sha256_with_ecdsa`
-/// equivalent, field 4 the `signed_header_data` declaring the
-/// package's real extension ID.
+/// equivalent, and the `signed_header_data` declaring the package's
+/// real extension ID rides in field 4 (documented slot) or field
+/// 10000 (the slot current Web Store packages actually use — the
+/// genuine Muse package carries it only there). Both carriers hold a
+/// `SignedHeaderData` message and are parsed identically; field 4 is
+/// recorded first so selection prefers it when both are present.
 fn parse_crx3_header(bytes: &[u8]) -> Option<Crx3Header> {
     let header = crx3_header_bytes(bytes)?;
-    let mut parsed = Crx3Header {
-        rsa_keys: Vec::new(),
-        ecdsa_keys: Vec::new(),
-        declared_id: None,
-    };
+    let mut rsa_keys = Vec::new();
+    let mut ecdsa_keys = Vec::new();
+    let mut declared_at_4: Option<String> = None;
+    let mut declared_at_10000: Option<String> = None;
     let mut reader = ProtoReader::new(header);
     while let Some((field, value)) = reader.next_field() {
         let ProtoValue::Bytes(payload) = value else {
@@ -288,23 +297,56 @@ fn parse_crx3_header(bytes: &[u8]) -> Option<Crx3Header> {
         match field {
             2 => {
                 if let Some(key) = proof_public_key(payload) {
-                    parsed.rsa_keys.push(key);
+                    rsa_keys.push(key);
                 }
             }
             3 => {
                 if let Some(key) = proof_public_key(payload) {
-                    parsed.ecdsa_keys.push(key);
+                    ecdsa_keys.push(key);
                 }
             }
             4 => {
-                if parsed.declared_id.is_none() {
-                    parsed.declared_id = signed_header_data_id(payload);
+                if declared_at_4.is_none() {
+                    declared_at_4 = signed_header_data_id(payload);
+                }
+            }
+            10000 => {
+                if declared_at_10000.is_none() {
+                    declared_at_10000 = signed_header_data_id(payload);
                 }
             }
             _ => {}
         }
     }
-    Some(parsed)
+    let mut declared_ids = Vec::new();
+    if let Some(id) = declared_at_4 {
+        declared_ids.push((4, id));
+    }
+    if let Some(id) = declared_at_10000 {
+        declared_ids.push((10000, id));
+    }
+    Some(Crx3Header {
+        rsa_keys,
+        ecdsa_keys,
+        declared_ids,
+    })
+}
+
+/// The declaration selection should honour: the first declared ID
+/// (field 4 before field 10000) that some proof in the header
+/// actually derives. If no declaration matches a proof, the first
+/// declaration is still the package's stated identity, so it is what
+/// diagnostics should report.
+fn effective_declared_id(parsed: &Crx3Header) -> Option<&(u32, String)> {
+    parsed
+        .declared_ids
+        .iter()
+        .find(|(_, declared)| {
+            crx3_proof_keys(parsed)
+                .iter()
+                .any(|key| extension_id_for_public_key(key) == *declared)
+        })
+        .or_else(|| parsed.declared_ids.first())
 }
 
 /// Every proof key in a CRX3 package, in selection-preference order
@@ -365,12 +407,16 @@ pub fn crx_public_key(bytes: &[u8]) -> Option<Vec<u8>> {
         }
         3 => {
             let parsed = parse_crx3_header(bytes)?;
-            if let Some(declared) = &parsed.declared_id
-                && let Some(key) = crx3_proof_keys(&parsed)
+            // Try each declared ID in carrier-preference order
+            // (field 4, then field 10000); the first one a proof
+            // matches decides the key.
+            for (_, declared) in &parsed.declared_ids {
+                if let Some(key) = crx3_proof_keys(&parsed)
                     .into_iter()
                     .find(|key| extension_id_for_public_key(key) == *declared)
-            {
-                return Some(key.to_vec());
+                {
+                    return Some(key.to_vec());
+                }
             }
             parsed
                 .rsa_keys
@@ -383,11 +429,24 @@ pub fn crx_public_key(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The extension ID embedded in a CRX3 package's `signed_header_data`
-/// (`CrxFileHeader` field 4 → `SignedData` field 1, 16 raw bytes).
-/// This is the ID the package declares for itself — the authoritative
-/// identity [`crx_public_key`] selects a proof to match.
+/// (`SignedHeaderData` field 1, 16 raw bytes), whichever header field
+/// carried it — the documented field 4, or field 10000 in current Web
+/// Store packages. This is the ID the package declares for itself —
+/// the authoritative identity [`crx_public_key`] selects a proof to
+/// match. When several carriers disagree, the one selection honoured
+/// (see [`effective_declared_id`]) is reported.
 pub fn crx_embedded_id(bytes: &[u8]) -> Option<String> {
-    parse_crx3_header(bytes).and_then(|parsed| parsed.declared_id)
+    parse_crx3_header(bytes)
+        .and_then(|parsed| effective_declared_id(&parsed).map(|(_, id)| id.clone()))
+}
+
+/// The header field (4 or 10000) that supplied the declared ID
+/// reported by [`crx_embedded_id`] — for logs, so a future identity
+/// surprise says where the declaration was found, not just what it
+/// was.
+pub fn crx_embedded_id_field(bytes: &[u8]) -> Option<u32> {
+    parse_crx3_header(bytes)
+        .and_then(|parsed| effective_declared_id(&parsed).map(|(field, _)| *field))
 }
 
 #[cfg(test)]
@@ -445,19 +504,30 @@ mod tests {
     /// Builds a synthetic CRX3 with several proofs — `(field, key)`
     /// pairs, field 2 for RSA and 3 for ECDSA, in the given header
     /// order — plus, when `declared_for` is given, a
-    /// signed_header_data whose crx_id is that key's derived ID
-    /// bytes. Mirrors the real CRX3 layout: proofs first,
+    /// signed_header_data at field 4 whose crx_id is that key's
+    /// derived ID bytes. Mirrors the real CRX3 layout: proofs first,
     /// signed_header_data last.
     fn synthetic_crx3_multi(proofs: &[(u32, &[u8])], declared_for: Option<&[u8]>) -> Vec<u8> {
+        match declared_for {
+            Some(key) => synthetic_crx3_declared(proofs, &[(4, key)]),
+            None => synthetic_crx3_declared(proofs, &[]),
+        }
+    }
+
+    /// Like [`synthetic_crx3_multi`], but with explicit declarations:
+    /// `(header field, key)` pairs, each emitting a signed_header_data
+    /// carrying that key's derived ID at that header field — field 4,
+    /// field 10000, or both.
+    fn synthetic_crx3_declared(proofs: &[(u32, &[u8])], declarations: &[(u32, &[u8])]) -> Vec<u8> {
         let mut header = Vec::new();
         for (field, key) in proofs {
             let mut proof = len_field(1, key);
             proof.extend(len_field(2, b"fake-signature"));
             header.extend(len_field(*field, &proof));
         }
-        if let Some(key) = declared_for {
+        for (field, key) in declarations {
             let digest = sha256(key);
-            header.extend(len_field(4, &len_field(1, &digest[..16])));
+            header.extend(len_field(*field, &len_field(1, &digest[..16])));
         }
         let mut crx = Vec::new();
         crx.extend_from_slice(b"Cr24");
@@ -546,11 +616,57 @@ mod tests {
         let (a, b) = (fixture_key(), fixture_key_b());
         let crx = synthetic_crx3_multi(&[(2, &a), (2, &b)], Some(&b));
         assert_eq!(crx_embedded_id(&crx), Some(FIXTURE_ID_B.to_string()));
+        assert_eq!(crx_embedded_id_field(&crx), Some(4));
         assert_eq!(crx_public_key(&crx), Some(b));
         assert_eq!(
             crx_proof_ids(&crx),
             vec![FIXTURE_ID.to_string(), FIXTURE_ID_B.to_string()]
         );
+    }
+
+    #[test]
+    fn selects_proof_declared_only_at_field_10000() {
+        // The genuine Muse package's exact header shape: RSA, RSA,
+        // ECDSA proofs, NO field 4, and the declaration only at field
+        // 10000 naming the SECOND RSA proof. (Verified against the
+        // real package out-of-tree: proofs derive lfoeajg…, jnakhhjm…,
+        // gbphpck… and field 10000 declares jnakhhjm….)
+        let (a, b, c) = (fixture_key(), fixture_key_b(), fixture_key_c());
+        let crx = synthetic_crx3_declared(&[(2, &a), (2, &b), (3, &c)], &[(10000, &b)]);
+        assert_eq!(crx_embedded_id(&crx), Some(FIXTURE_ID_B.to_string()));
+        assert_eq!(crx_embedded_id_field(&crx), Some(10000));
+        assert_eq!(crx_public_key(&crx), Some(b));
+        assert_eq!(
+            crx_proof_ids(&crx),
+            vec![
+                FIXTURE_ID.to_string(),
+                FIXTURE_ID_B.to_string(),
+                FIXTURE_ID_C.to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn field_4_declaration_wins_over_field_10000() {
+        // Both carriers present and both match a proof: the
+        // documented field-4 slot is preferred.
+        let (a, b) = (fixture_key(), fixture_key_b());
+        let crx = synthetic_crx3_declared(&[(2, &a), (2, &b)], &[(4, &a), (10000, &b)]);
+        assert_eq!(crx_public_key(&crx), Some(a));
+        assert_eq!(crx_embedded_id(&crx), Some(FIXTURE_ID.to_string()));
+        assert_eq!(crx_embedded_id_field(&crx), Some(4));
+    }
+
+    #[test]
+    fn field_10000_declaration_used_when_field_4_matches_no_proof() {
+        // Field 4 declares an ID no proof derives; field 10000
+        // declares the second proof's. Selection must move on to the
+        // field-10000 declaration instead of giving up.
+        let (a, b, c) = (fixture_key(), fixture_key_b(), fixture_key_c());
+        let crx = synthetic_crx3_declared(&[(2, &a), (2, &b)], &[(4, &c), (10000, &b)]);
+        assert_eq!(crx_public_key(&crx), Some(b));
+        assert_eq!(crx_embedded_id(&crx), Some(FIXTURE_ID_B.to_string()));
+        assert_eq!(crx_embedded_id_field(&crx), Some(10000));
     }
 
     #[test]
