@@ -7,6 +7,7 @@ mod events;
 mod extensions;
 mod gamepad;
 mod platform;
+mod side_panel;
 mod state;
 mod vpn;
 mod window_ipc;
@@ -1061,6 +1062,93 @@ fn build_ext_popup_overlay(
     host.build(builder).map_err(|e| e.to_string())
 }
 
+thread_local! {
+    /// The docked side-panel WebView, warmed up blank in the
+    /// ExtensionsUpdated handler (never built in a click handler, for
+    /// the same freeze reason as the popup overlay) and reached only
+    /// via `load_url`. Kept in a thread-local so `layout_views` —
+    /// which is called from many places that do not own the panel —
+    /// can position it on every relayout. The event loop and layout
+    /// all run on this thread.
+    static SIDE_PANEL_WV: std::cell::RefCell<Option<WebView>> = const { std::cell::RefCell::new(None) };
+    /// Whether the side panel is currently docked open. Separate from
+    /// the WebView's own visibility so layout can reserve space for it
+    /// before/without touching the WebView.
+    static SIDE_PANEL_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn side_panel_has_webview() -> bool {
+    SIDE_PANEL_WV.with(|c| c.borrow().is_some())
+}
+
+fn side_panel_is_open() -> bool {
+    SIDE_PANEL_OPEN.with(|c| c.get())
+}
+
+/// Closes the docked panel: clears the open flag and hides the
+/// WebView. The caller relayouts so the tab content reclaims the
+/// width. The WebView itself is kept alive (blank-warm for next use).
+fn close_side_panel_view() {
+    SIDE_PANEL_OPEN.with(|c| c.set(false));
+    SIDE_PANEL_WV.with(|c| {
+        if let Some(wv) = c.borrow().as_ref() {
+            let _ = wv.set_visible(false);
+        }
+    });
+}
+
+/// Bounds of the docked side panel for the current window size, as a
+/// wry `Rect`. Falls back to a small hidden rect when the window is
+/// too small to host a panel.
+fn side_panel_rect(window: &Window, chrome_h: u32) -> Rect {
+    let (win_w, win_h) = platform::window_logical_size(window);
+    match side_panel::panel_rect(win_w, win_h, chrome_h as f64, true, side_panel::DEFAULT_WIDTH) {
+        Some((x, y, w, h)) => Rect {
+            position: LogicalPosition::new(x, y).into(),
+            size: LogicalSize::new(w, h).into(),
+        },
+        None => Rect {
+            position: LogicalPosition::new(0.0, chrome_h as f64).into(),
+            size: LogicalSize::new(200.0, 200.0).into(),
+        },
+    }
+}
+
+/// Builds the docked side-panel webview with a BLANK page, exactly
+/// like the popup overlay: same shared WebContext/profile, browser
+/// extensions enabled on Windows, no IPC handler (extension pages
+/// must not reach ChromeIpc). Unlike the overlay it is NOT dismissed
+/// on focus loss — it docks on the window beside whatever tab is
+/// active, and closes only when its extension's toolbar button is
+/// clicked again (or the extension is removed).
+fn build_side_panel_webview(
+    host: &WebViewHost,
+    web_context: &mut WebContext,
+    proxy: &EventLoopProxy<UserEvent>,
+    rect: Rect,
+) -> Result<WebView, String> {
+    let proxy_newwin = proxy.clone();
+    #[allow(unused_mut)]
+    let mut builder = WebViewBuilder::new_with_web_context(web_context)
+        .with_bounds(rect)
+        .with_visible(false)
+        .with_url("about:blank");
+    #[cfg(target_os = "windows")]
+    {
+        use wry::WebViewBuilderExtWindows;
+        builder = builder.with_browser_extensions_enabled(true);
+        builder = builder.with_new_window_req_handler(move |uri, _features| {
+            if uri.starts_with("http://") || uri.starts_with("https://") {
+                let _ = proxy_newwin.send_event(UserEvent::OpenNewTab { url: uri });
+            }
+            wry::NewWindowResponse::Deny
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = proxy_newwin;
+    host.build(builder).map_err(|e| e.to_string())
+}
+
 fn chrome_height(data: &BrowserData, find_open: bool, dl_bar_open: bool) -> u32 {
     let mut h = 40 + 44; // custom titlebar + nav bar
     if data.settings.show_bookmarks_bar && !data.bookmarks.is_empty() {
@@ -1285,16 +1373,22 @@ fn layout_views(
         platform::sync_chrome_overlay_size(chrome, win_w, chrome_total_h, chrome_h, dropdown_rect);
     }
 
+    // When the extension side panel is docked, tab/split content only
+    // gets the width left of it (panel + gap reserved at the right
+    // edge). The chrome bar still spans the full window width above.
+    let panel_open = side_panel_is_open();
+    let avail_w = side_panel::content_width(win_w, panel_open, side_panel::DEFAULT_WIDTH);
+
     let active_split = split_groups
         .iter()
         .find(|sg| sg.left_id == active_tab_id || sg.right_id == active_tab_id);
 
     if let Some(sg) = active_split {
         let divider_w = 6.0;
-        let max_left = (win_w - 220.0 - divider_w).max(220.0);
-        let left_w = ((win_w - divider_w) * sg.ratio).round().clamp(220.0, max_left);
+        let max_left = (avail_w - 220.0 - divider_w).max(220.0);
+        let left_w = ((avail_w - divider_w) * sg.ratio).round().clamp(220.0, max_left);
         let right_x = left_w + divider_w;
-        let right_w = (win_w - right_x).max(220.0);
+        let right_w = (avail_w - right_x).max(220.0);
 
         for tab in tabs {
             if tab.id == sg.left_id {
@@ -1313,7 +1407,7 @@ fn layout_views(
                 let _ = tab.webview.set_visible(false);
             }
         }
-        platform::update_split_divider(true, left_w, ch, content_h, win_w);
+        platform::update_split_divider(true, left_w, ch, content_h, avail_w);
     } else {
         for tab in tabs {
             let is_active = tab.id == active_tab_id;
@@ -1321,12 +1415,32 @@ fn layout_views(
             if is_active {
                 let _ = tab.webview.set_bounds(Rect {
                     position: LogicalPosition::new(0.0, ch).into(),
-                    size: LogicalSize::new(win_w, content_h).into(),
+                    size: LogicalSize::new(avail_w, content_h).into(),
                 });
             }
         }
-        platform::update_split_divider(false, 0.0, ch, content_h, win_w);
+        platform::update_split_divider(false, 0.0, ch, content_h, avail_w);
     }
+    // Position the docked side panel (or keep it hidden). It docks on
+    // the window, not on a tab, so it survives tab switches and is
+    // repositioned by every relayout, resizes included. It is never
+    // hidden by the popup overlay's focus-loss dismissal.
+    SIDE_PANEL_WV.with(|c| {
+        if let Some(wv) = c.borrow().as_ref() {
+            match side_panel::panel_rect(win_w, win_h, ch, panel_open, side_panel::DEFAULT_WIDTH) {
+                Some((x, y, w, h)) => {
+                    let _ = wv.set_bounds(Rect {
+                        position: LogicalPosition::new(x, y).into(),
+                        size: LogicalSize::new(w, h).into(),
+                    });
+                    let _ = wv.set_visible(true);
+                }
+                None => {
+                    let _ = wv.set_visible(false);
+                }
+            }
+        }
+    });
     if dropdown_extra > 0 {
         platform::bring_to_front(chrome);
     }
@@ -1803,6 +1917,10 @@ fn main() {
     // extension id currently shown; empty means hidden.
     let mut ext_popup: Option<WebView> = None;
     let mut ext_popup_for: String = String::new();
+    // Extension id whose side panel is currently docked; empty means
+    // no panel is open. The panel WebView itself lives in the
+    // SIDE_PANEL_WV thread-local (see build_side_panel_webview).
+    let mut side_panel_for: String = String::new();
     // Re-entrancy guard for the popup-open path (see OpenExtensionPopup).
     let mut ext_popup_busy = false;
     let mut ctrl_host_focused = false;
@@ -1835,7 +1953,9 @@ fn main() {
             } => {
                 if !focused_ev && !ext_popup_for.is_empty() {
                     // Extension popups dismiss when the app loses focus,
-                    // like Chrome's.
+                    // like Chrome's. The docked side panel deliberately
+                    // does NOT: it stays docked on the window until its
+                    // extension's toolbar button is clicked again.
                     if let Some(wv) = &ext_popup {
                         let _ = wv.set_visible(false);
                     }
@@ -2214,6 +2334,33 @@ fn main() {
                             }
                             Err(e) => {
                                 eprintln!("extension popup overlay warm-up failed: {e}");
+                            }
+                        }
+                    }
+                    // Same warm-up for the docked side panel: built
+                    // blank here, never in a click handler, for any
+                    // native extension that declares a side panel
+                    // (side-panel-only extensions like Muse need it
+                    // even though they have no popup at all).
+                    if !side_panel_has_webview()
+                        && list.iter().any(|e| e.mode == "native" && !e.side_panel_path.is_empty())
+                    {
+                        let rect = {
+                            let g = data.read().unwrap();
+                            side_panel_rect(&window, chrome_height(&g, find_bar_open, dl_bar_open))
+                        };
+                        let panel_host = WebViewHost {
+                            window: &window,
+                            #[cfg(target_os = "linux")]
+                            gtk_container: &tab_container,
+                        };
+                        match build_side_panel_webview(&panel_host, &mut web_context, &proxy, rect) {
+                            Ok(wv) => {
+                                let _ = wv.set_visible(false);
+                                SIDE_PANEL_WV.with(|c| *c.borrow_mut() = Some(wv));
+                            }
+                            Err(e) => {
+                                eprintln!("extension side panel warm-up failed: {e}");
                             }
                         }
                     }
@@ -2959,6 +3106,16 @@ fn main() {
                                 }
                                 ext_popup_for.clear();
                             }
+                            // Nor keep its side panel docked.
+                            if side_panel_for == id {
+                                close_side_panel_view();
+                                side_panel_for.clear();
+                                let ch = {
+                                    let g = data.read().unwrap();
+                                    chrome_height(&g, find_bar_open, dl_bar_open)
+                                };
+                                layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                            }
                             {
                                 let mut g = data.write().unwrap();
                                 if g.settings.is_extension_pinned(&id) {
@@ -3010,8 +3167,16 @@ fn main() {
                             } else {
                             ext_popup_busy = true;
                             // Clicking the same extension again closes its
-                            // popup, like Chrome.
-                            if ext_popup_for == id {
+                            // docked side panel, like Chrome.
+                            if side_panel_for == id {
+                                close_side_panel_view();
+                                side_panel_for.clear();
+                                let ch = {
+                                    let g = data.read().unwrap();
+                                    chrome_height(&g, find_bar_open, dl_bar_open)
+                                };
+                                layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                            } else if ext_popup_for == id {
                                 if let Some(wv) = &ext_popup {
                                     let _ = wv.set_visible(false);
                                 }
@@ -3069,30 +3234,71 @@ fn main() {
                                                     let _ = wv.set_visible(false);
                                                 }
                                                 ext_popup_for.clear();
-                                                // Side-panel-only extensions
-                                                // (Muse from Meta is one):
-                                                // Chrome docks their panel
-                                                // page beside the tab, but
-                                                // WebView2 gives hosts no
-                                                // side-panel surface, so open
-                                                // the panel page in a full
-                                                // tab — same page, same
-                                                // profile, and no overlay
-                                                // controller work on the
-                                                // click path.
-                                                let _ = proxy.send_event(UserEvent::ExtensionStatus {
-                                                    ok: true,
-                                                    message: format!(
-                                                        "'{}' is a side-panel extension; opening its panel in a tab.",
-                                                        info.name
-                                                    ),
-                                                });
-                                                let _ = proxy.send_event(UserEvent::OpenNewTab {
-                                                    url: format!(
+                                                // Dock the panel page in the
+                                                // side-panel WebView beside
+                                                // the active tab. The panel
+                                                // WebView was warmed up
+                                                // blank in the
+                                                // ExtensionsUpdated handler,
+                                                // so this is only a
+                                                // load_url — no controller
+                                                // work on the click path.
+                                                // Crucially the panel page
+                                                // is NOT the active tab: a
+                                                // real host tab stays
+                                                // active beside it, which
+                                                // is the context side-panel
+                                                // extensions expect (as a
+                                                // full tab, Muse's panel
+                                                // had no host tab to
+                                                // connect to and stalled on
+                                                // "Couldn't connect").
+                                                if side_panel_has_webview() {
+                                                    let url = format!(
                                                         "chrome-extension://{}/{rel}",
                                                         info.id
-                                                    ),
-                                                });
+                                                    );
+                                                    SIDE_PANEL_WV.with(|c| {
+                                                        if let Some(wv) = c.borrow().as_ref() {
+                                                            let _ = wv.load_url(&url);
+                                                        }
+                                                    });
+                                                    SIDE_PANEL_OPEN.with(|c| c.set(true));
+                                                    side_panel_for = info.id.clone();
+                                                    let ch = {
+                                                        let g = data.read().unwrap();
+                                                        chrome_height(&g, find_bar_open, dl_bar_open)
+                                                    };
+                                                    layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                                                    SIDE_PANEL_WV.with(|c| {
+                                                        if let Some(wv) = c.borrow().as_ref() {
+                                                            let _ = wv.focus();
+                                                        }
+                                                    });
+                                                } else {
+                                                    // The panel WebView was
+                                                    // not warmed up (warm-up
+                                                    // failed). Never build a
+                                                    // WebView2 controller
+                                                    // synchronously inside
+                                                    // this click handler —
+                                                    // fall back to the v0.3.2
+                                                    // tab behaviour and say
+                                                    // so.
+                                                    let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                                                        ok: true,
+                                                        message: format!(
+                                                            "'{}' is a side-panel extension; opening its panel in a tab.",
+                                                            info.name
+                                                        ),
+                                                    });
+                                                    let _ = proxy.send_event(UserEvent::OpenNewTab {
+                                                        url: format!(
+                                                            "chrome-extension://{}/{rel}",
+                                                            info.id
+                                                        ),
+                                                    });
+                                                }
                                             }
                                             extensions::ExtensionOpenTarget::Options(rel) => {
                                                 if let Some(wv) = &ext_popup {
