@@ -760,6 +760,14 @@ pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopPro
         let handler = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(
             move |res, list| {
                 let mut existing_names = std::collections::HashSet::new();
+                // (lowercased name, registered ID, extension object) for
+                // every profile extension, so a folder whose extension is
+                // registered under the WRONG ID can be migrated below.
+                let mut existing_exts: Vec<(
+                    String,
+                    String,
+                    ICoreWebView2BrowserExtension,
+                )> = Vec::new();
                 let mut items = Vec::new();
                 if res.is_ok()
                     && let Some(list) = list
@@ -772,6 +780,11 @@ pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopPro
                                 && !is_builtin_component_extension(&info.id)
                             {
                                 existing_names.insert(info.name.to_lowercase());
+                                existing_exts.push((
+                                    info.name.to_lowercase(),
+                                    info.id.clone(),
+                                    ext,
+                                ));
                                 items.push(info);
                             }
                         }
@@ -786,6 +799,19 @@ pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopPro
                         if !path.is_dir() || !manifest.exists() {
                             continue;
                         }
+                        // Repair pass: extensions unpacked from a store
+                        // .crx before keys were stamped have no manifest
+                        // "key", so the runtime registered them under a
+                        // self-assigned ID instead of their store ID —
+                        // and ID-allowlisting servers (muse.ai) refuse
+                        // them. Recover the key (re-downloads the .crx
+                        // header for store-ID folders; one-time, the key
+                        // persists in the manifest afterwards).
+                        let _ = crate::extensions::repair_extension_key(&path);
+                        let expected_id = crate::extensions::expected_extension_id(&path);
+                        // The ID the folder will derive on (re)load —
+                        // only set when it carries a manifest key.
+                        let keyed_id = crate::extensions::manifest_key_id(&path);
                         // Compare RESOLVED names: WebView2 reports the
                         // localized extension name, while manifest.json often
                         // only contains a "__MSG_...__" placeholder. Using the
@@ -798,6 +824,72 @@ pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopPro
                         if let Some(ref mname) = manifest_name
                             && existing_names.contains(mname)
                         {
+                            // Already registered — unless under the wrong
+                            // ID, in which case migrate: remove the stale
+                            // registration, then re-add the (now keyed)
+                            // folder so it comes back under its real ID.
+                            // Gated on the folder actually carrying a key:
+                            // without one a re-add would derive the same
+                            // ID again, churning the registration on every
+                            // launch (e.g. when the repair re-download
+                            // failed because the machine was offline).
+                            let wrong_id_ext = keyed_id.as_ref().and_then(|keyed| {
+                                existing_exts
+                                    .iter()
+                                    .find(|(name, id, _)| name == mname && id != keyed)
+                            });
+                            if wrong_id_ext.is_none()
+                                && keyed_id.is_none()
+                                && let (Some(expected), Some((_, registered_id, _))) = (
+                                    &expected_id,
+                                    existing_exts.iter().find(|(name, _, _)| name == mname),
+                                )
+                                && expected != registered_id
+                            {
+                                eprintln!(
+                                    "pacbrowse: extension {} is registered under {registered_id}, expected {expected}, but no manifest key is available to migrate it",
+                                    path.display()
+                                );
+                            }
+                            if let Some((_, _, ext)) = wrong_id_ext {
+                                let ext_remove = ext.clone();
+                                let prof_rm = profile_list.clone();
+                                let proxy_rm = proxy.clone();
+                                let path_rm = path.clone();
+                                let rm_h = BrowserExtensionRemoveCompletedHandler::create(
+                                    Box::new(move |_res| {
+                                        let path_hs = HSTRING::from(path_rm.as_os_str());
+                                        let prof_done = prof_rm.clone();
+                                        let proxy_done = proxy_rm.clone();
+                                        let path_done = path_rm.clone();
+                                        let add_h =
+                                            ProfileAddBrowserExtensionCompletedHandler::create(
+                                                Box::new(move |res, _ext| {
+                                                    if let Err(err) = res {
+                                                        let _ = proxy_done.send_event(
+                                                            UserEvent::ExtensionStatus {
+                                                                ok: false,
+                                                                message: format!(
+                                                                    "Failed to re-register extension from {} under its real ID: {err}",
+                                                                    path_done.display()
+                                                                ),
+                                                            },
+                                                        );
+                                                    }
+                                                    list_extensions_from_profile(
+                                                        prof_done.clone(),
+                                                        proxy_done.clone(),
+                                                    );
+                                                    Ok(())
+                                                }),
+                                            );
+                                        let _ = prof_rm.AddBrowserExtension(&path_hs, &add_h);
+                                        Ok(())
+                                    }),
+                                );
+                                let _ = ext_remove.Remove(&rm_h);
+                                added_any = true;
+                            }
                             continue;
                         }
                         let path_hs = HSTRING::from(path.as_os_str());

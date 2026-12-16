@@ -5,6 +5,7 @@ mod browser_import;
 mod credential_store;
 mod diagnostics;
 mod events;
+mod extension_id;
 mod extensions;
 mod fullscreen;
 mod gamepad;
