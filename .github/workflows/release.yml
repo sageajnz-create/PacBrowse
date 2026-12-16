@@ -116,6 +116,9 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      - name: Generate SHA-256 checksums
+        working-directory: artifacts
+        run: sha256sum PacBrowseSetup.exe pacbrowse-windows-x86_64.exe PacBrowseSetup-linux-x86_64 PacBrowse-linux-x86_64.tar.gz PacBrowse-android.apk > SHA256SUMS.txt
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -126,3 +129,4 @@ jobs:
             artifacts/PacBrowseSetup-linux-x86_64
             artifacts/PacBrowse-linux-x86_64.tar.gz
             artifacts/PacBrowse-android.apk
+            artifacts/SHA256SUMS.txt
