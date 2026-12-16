@@ -1327,6 +1327,22 @@
     .ext-confirm-yes { background: #e11d48; color: #fff; }
     .ext-confirm-no { background: rgba(148, 163, 184, 0.25); color: inherit; }
     .ext-empty { padding: 14px 10px; font-size: 12.5px; opacity: 0.65; line-height: 1.5; }
+    .ext-toast {
+        display: none;
+        position: fixed;
+        top: 84px;
+        right: 44px;
+        max-width: 356px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 12px;
+        padding: 10px 12px;
+        box-shadow: 0 20px 54px rgba(0, 0, 0, 0.78), 0 0 24px var(--accent-glow);
+        font-size: 12.5px;
+        line-height: 1.45;
+        z-index: 57;
+    }
+    .ext-toast.visible { display: block; }
     .ext-manage-btn {
         margin-top: 6px;
         border: 1px solid var(--border-subtle);
@@ -2665,8 +2681,10 @@
                 e.stopPropagation();
                 if (!ext.enabled) {
                     // Disabled extensions have no popup to open; surface
-                    // the panel so the toggle is one click away.
-                    if (extBtn) extBtn.click();
+                    // the panel so the toggle is one click away. Open
+                    // only — extBtn.click() would toggle it shut if the
+                    // panel is already visible.
+                    if (extBtn && extPanel && !extPanel.classList.contains('visible')) extBtn.click();
                     return;
                 }
                 sendIpc({ type: 'open_extension_popup', id: ext.id });
@@ -2812,8 +2830,39 @@
     window.__onExtensionsUpdated = function(list) {
         cachedExtensions = Array.isArray(list) ? list : [];
         renderPinnedExts();
-        if (extPanel && extPanel.classList.contains('visible')) renderExtPanel();
+        if (extPanel && extPanel.classList.contains('visible')) {
+            renderExtPanel();
+            // The list may have grown/shrunk since the panel opened
+            // (refresh, install, pin); re-send the overlay height or
+            // the panel clips at the height measured on open.
+            positionExtPanel();
+            const h = Math.max(200, Math.min(560, extPanel.offsetHeight + 36));
+            sendDropdown(h, extPanel);
+        }
         if (typeof prevOnExtensionsUpdated === 'function') prevOnExtensionsUpdated(list);
+    };
+    // Status toasts for toolbar-originated extension actions (the
+    // settings page shows the same message in its status line).
+    let extToastTimer = null;
+    window.__onExtensionStatus = function(ok, msg) {
+        if (!msg) return;
+        let toast = document.getElementById('ext-toast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.id = 'ext-toast';
+            toast.className = 'ext-toast';
+            document.body.appendChild(toast);
+        }
+        toast.textContent = msg;
+        toast.style.color = ok ? '#6ee7b7' : '#fda4af';
+        toast.classList.add('visible');
+        sendDropdown(200, toast);
+        if (extToastTimer) clearTimeout(extToastTimer);
+        extToastTimer = setTimeout(() => {
+            toast.classList.remove('visible');
+            // Only collapse the overlay if the panel is not using it.
+            if (!extPanel || !extPanel.classList.contains('visible')) sendDropdown(0);
+        }, 4500);
     };
     sendIpc({ type: 'get_extensions' });
     document.getElementById('dl-drop-all').addEventListener('click', () => {
