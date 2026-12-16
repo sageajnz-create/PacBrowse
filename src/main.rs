@@ -5,6 +5,7 @@ mod browser_import;
 mod credential_store;
 mod events;
 mod extensions;
+mod fullscreen;
 mod gamepad;
 mod platform;
 mod side_panel;
@@ -97,6 +98,15 @@ const SHORTCUT_INIT_SCRIPT: &str = r#"
     if (window.__pacbrowseShortcuts) return;
     window.__pacbrowseShortcuts = true;
     window.addEventListener('keydown', function(e) {
+        if (e.key === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            // True fullscreen, like other browsers. The host puts the
+            // window itself into borderless fullscreen; the page never
+            // sees the key. Injected into tab pages AND the chrome UI,
+            // so F11 works whichever of them has focus.
+            e.preventDefault();
+            window.ipc.postMessage(JSON.stringify({ type: 'shortcut', action: 'toggle_fullscreen' }));
+            return;
+        }
         if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey) {
             const p = location.protocol || '';
             const h = location.hostname || '';
@@ -403,6 +413,7 @@ enum IpcMsg {
     DragWindow,
     MinimizeWindow,
     MaximizeWindow,
+    ToggleFullscreen,
     CloseWindow,
     ChromeReady,
     Shortcut { action: String },
@@ -1376,7 +1387,10 @@ fn layout_views(
     // When the extension side panel is docked, tab/split content only
     // gets the width left of it (panel + gap reserved at the right
     // edge). The chrome bar still spans the full window width above.
-    let panel_open = side_panel_is_open();
+    // Fullscreen overrides the dock: content takes the whole window
+    // and the panel hides, but its open flag is left untouched, so
+    // exiting fullscreen docks it again exactly as it was.
+    let panel_open = side_panel_is_open() && !is_fs;
     let avail_w = side_panel::content_width(win_w, panel_open, side_panel::DEFAULT_WIDTH);
 
     let active_split = split_groups
@@ -2046,15 +2060,47 @@ fn main() {
                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                 }
                 UserEvent::FullscreenChanged { fullscreen } => {
-                    FULLSCREEN_ACTIVE.store(fullscreen, std::sync::atomic::Ordering::Relaxed);
-                    if fullscreen {
-                        dropdown_extra = 0;
-                    CHROME_DROPDOWN_RECT.with(|c| c.set(None));}
-                    let ch = {
-                        let g = data.read().unwrap();
-                        chrome_height(&g, find_bar_open, dl_bar_open)
+                    // The one apply path for every fullscreen driver:
+                    // F11 / titlebar button / Esc (via the shortcut
+                    // arms) and page HTML5 fullscreen requests (via
+                    // the platform hooks). Duplicate reports resolve
+                    // to a no-op so drivers can't fight each other.
+                    let action = if fullscreen {
+                        fullscreen::FullscreenAction::Enter
+                    } else {
+                        fullscreen::FullscreenAction::Exit
                     };
-                    layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                    let current = FULLSCREEN_ACTIVE.load(std::sync::atomic::Ordering::Relaxed);
+                    if let Some(target) = fullscreen::resolve(current, action) {
+                        FULLSCREEN_ACTIVE.store(target, std::sync::atomic::Ordering::Relaxed);
+                        // True fullscreen: the window itself goes
+                        // borderless on its current monitor, not just
+                        // the content filling a windowed frame.
+                        // Clearing it restores the pre-fullscreen
+                        // placement (maximised stays maximised).
+                        window.set_fullscreen(if target {
+                            Some(tao::window::Fullscreen::Borderless(None))
+                        } else {
+                            None
+                        });
+                        if target {
+                            dropdown_extra = 0;
+                            CHROME_DROPDOWN_RECT.with(|c| c.set(None));
+                            // The extension popup overlay never
+                            // floats over fullscreen content.
+                            if !ext_popup_for.is_empty() {
+                                if let Some(wv) = &ext_popup {
+                                    let _ = wv.set_visible(false);
+                                }
+                                ext_popup_for.clear();
+                            }
+                        }
+                        let ch = {
+                            let g = data.read().unwrap();
+                            chrome_height(&g, find_bar_open, dl_bar_open)
+                        };
+                        layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                    }
                 }
                 UserEvent::PageTitleChanged { tab_id, title } => {
                     let clean_title = if title.trim().is_empty() {
@@ -3923,6 +3969,21 @@ fn main() {
                                 let _ = t.webview.focus();
                             }
                         }
+                        IpcMsg::ToggleFullscreen => {
+                            // Same single apply path as F11 and page
+                            // fullscreen requests: the FullscreenChanged
+                            // handler owns the window state change.
+                            let current = FULLSCREEN_ACTIVE
+                                .load(std::sync::atomic::Ordering::Relaxed);
+                            if let Some(target) = fullscreen::resolve(
+                                current,
+                                fullscreen::FullscreenAction::Toggle,
+                            ) {
+                                let _ = proxy.send_event(UserEvent::FullscreenChanged {
+                                    fullscreen: target,
+                                });
+                            }
+                        }
                         IpcMsg::CloseWindow => {
                             window_ipc::cleanup_self();
                             window.set_visible(false);
@@ -4082,8 +4143,36 @@ fn main() {
                                 let _ = chrome_webview.focus();
                                 let _ = chrome_webview.evaluate_script("window.focusOmnibox && window.focusOmnibox()");
                             }
+                            "toggle_fullscreen" => {
+                                // F11, from a page or the chrome UI (the
+                                // shortcut init script is injected into
+                                // both). Applied by the FullscreenChanged
+                                // handler, the one owner of the state.
+                                let current = FULLSCREEN_ACTIVE
+                                    .load(std::sync::atomic::Ordering::Relaxed);
+                                if let Some(target) = fullscreen::resolve(
+                                    current,
+                                    fullscreen::FullscreenAction::Toggle,
+                                ) {
+                                    let _ = proxy.send_event(UserEvent::FullscreenChanged {
+                                        fullscreen: target,
+                                    });
+                                }
+                            }
                             "escape_focus" => {
-                                if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
+                                // Esc exits true fullscreen, like other
+                                // browsers. When a page element is in
+                                // HTML5 fullscreen the engine usually
+                                // consumes Esc itself and reports the
+                                // exit through the platform hook; if the
+                                // key does reach this script, exiting
+                                // here is still correct and the later
+                                // platform event resolves to a no-op.
+                                if FULLSCREEN_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+                                    let _ = proxy.send_event(UserEvent::FullscreenChanged {
+                                        fullscreen: false,
+                                    });
+                                } else if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                     if t.url.starts_with("pacbrowse://newtab") || t.url.starts_with("pacbrowse://arcade") {
                                         let _ = t.webview.focus();
                                         let _ = t.webview.evaluate_script("window.__focusHomeSearch && window.__focusHomeSearch()");

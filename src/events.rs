@@ -38,7 +38,11 @@ pub enum UserEvent {
     FocusWindow,
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Relayout,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    /// True-fullscreen state changes: page HTML5 fullscreen requests
+    /// (WebKitGTK signals on Linux, WebView2's
+    /// ContainsFullScreenElementChanged on Windows) and the host's
+    /// own F11 / Esc / titlebar drivers. The main.rs handler is the
+    /// single applier and also drives the tao window state.
     FullscreenChanged { fullscreen: bool },
     OtherWindows(Vec<crate::window_ipc::WindowInfo>),
     ExtensionsUpdated(Vec<BrowserExtensionInfo>),
