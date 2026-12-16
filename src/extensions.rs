@@ -452,9 +452,10 @@ fn stamp_crx_key(bytes: &[u8], unpacked_dir: &Path, expected_id: Option<&str>) {
     if candidates.len() > 1 {
         eprintln!(
             "pacbrowse: .crx carries {} signing proofs (candidate IDs {candidates:?}); \
-             package declares {:?}, selected key derives {derived}",
+             package declares {:?} (header field {:?}), selected key derives {derived}",
             candidates.len(),
             crate::extension_id::crx_embedded_id(bytes),
+            crate::extension_id::crx_embedded_id_field(bytes),
         );
     }
     if let Some(expected) = expected_id
@@ -550,9 +551,11 @@ fn apply_repair_crx(ext_dir: &Path, bytes: &[u8], expected_id: &str) -> Extensio
     if crate::extension_id::extension_id_for_public_key(&der) != expected_id {
         eprintln!(
             "pacbrowse: WARNING: re-downloaded .crx for {expected_id} selects a key \
-             deriving a different extension ID (package declares {:?}, proof \
-             candidates {:?}) — refusing to stamp a mismatched key during repair of {}",
+             deriving a different extension ID (package declares {:?} via header \
+             field {:?}, proof candidates {:?}) — refusing to stamp a mismatched \
+             key during repair of {}",
             crate::extension_id::crx_embedded_id(bytes),
+            crate::extension_id::crx_embedded_id_field(bytes),
             crate::extension_id::crx_proof_ids(bytes),
             ext_dir.display()
         );
