@@ -1103,6 +1103,7 @@ fn to_browser_ext_info(rec: &LinuxExtensionRecord) -> BrowserExtensionInfo {
         icon_data_uri: String::new(),
         popup_path: String::new(),
         options_page: String::new(),
+        side_panel_path: String::new(),
         pinned: false,
     };
     // Linux records know their on-disk folder, so the UI details

@@ -35,6 +35,11 @@ pub struct BrowserExtensionInfo {
     /// Options page relative to the extension root ("" = none).
     #[serde(default)]
     pub options_page: String,
+    /// Side panel page (`side_panel.default_path`) relative to the
+    /// extension root ("" = none). The only UI surface of
+    /// side-panel-only extensions such as Muse from Meta.
+    #[serde(default)]
+    pub side_panel_path: String,
     /// Pinned to the toolbar. Not known by the platform layer; merged
     /// from profile settings in main.rs before the list reaches the UI.
     #[serde(default)]
@@ -50,6 +55,7 @@ pub fn enrich_extension_info(info: &mut BrowserExtensionInfo, ext_dir: &Path) {
     info.icon_data_uri = details.icon_data_uri;
     info.popup_path = details.popup_path;
     info.options_page = details.options_page;
+    info.side_panel_path = details.side_panel_path;
     // Backfill the version from the manifest when the platform API did
     // not report one (WebView2's extension object has no version).
     if info.version.is_empty()

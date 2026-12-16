@@ -649,6 +649,7 @@ fn read_extension_info(ext: &ICoreWebView2BrowserExtension) -> Option<BrowserExt
             icon_data_uri: String::new(),
             popup_path: String::new(),
             options_page: String::new(),
+            side_panel_path: String::new(),
             pinned: false,
         })
     }

@@ -27,6 +27,11 @@ pub struct ExtensionManifestInfo {
     /// `options_page` or `options_ui.page`, relative to the extension
     /// root. Empty when the extension has no options page.
     pub options_page: String,
+    /// `side_panel.default_path`, relative to the extension root.
+    /// Empty when the extension declares no side panel. Side-panel-only
+    /// extensions (e.g. Muse from Meta) have no action popup and no
+    /// options page; this path is their only UI surface.
+    pub side_panel_path: String,
     /// Best toolbar icon file, relative to the extension root ("" if the
     /// manifest declares no usable icon).
     pub icon_rel_path: String,
@@ -39,16 +44,28 @@ pub struct ExtensionManifestInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtensionOpenTarget {
     Popup(String),
+    SidePanel(String),
     Options(String),
     Details,
 }
 
-/// The popup -> options -> details fallback ladder, kept pure so it is
-/// unit-testable without a browser.
-pub fn resolve_open_target(popup_path: &str, options_page: &str) -> ExtensionOpenTarget {
+/// The popup -> side panel -> options -> details fallback ladder, kept
+/// pure so it is unit-testable without a browser. The side-panel rung
+/// matters: side-panel-only extensions (Muse from Meta is one) declare
+/// no popup and no options page, so without it they can never open
+/// their UI at all.
+pub fn resolve_open_target(
+    popup_path: &str,
+    side_panel_path: &str,
+    options_page: &str,
+) -> ExtensionOpenTarget {
     let popup = popup_path.trim().trim_start_matches('/');
     if !popup.is_empty() {
         return ExtensionOpenTarget::Popup(popup.to_string());
+    }
+    let panel = side_panel_path.trim().trim_start_matches('/');
+    if !panel.is_empty() {
+        return ExtensionOpenTarget::SidePanel(panel.to_string());
     }
     let options = options_page.trim().trim_start_matches('/');
     if !options.is_empty() {
@@ -65,6 +82,7 @@ pub struct ExtensionUiDetails {
     pub icon_data_uri: String,
     pub popup_path: String,
     pub options_page: String,
+    pub side_panel_path: String,
 }
 
 pub fn extension_ui_details(ext_dir: &Path, fallback_id: &str) -> ExtensionUiDetails {
@@ -76,6 +94,7 @@ pub fn extension_ui_details(ext_dir: &Path, fallback_id: &str) -> ExtensionUiDet
         icon_data_uri: extension_icon_data_uri(ext_dir, &info.icon_rel_path),
         popup_path: info.default_popup.clone(),
         options_page: info.options_page.clone(),
+        side_panel_path: info.side_panel_path.clone(),
     }
 }
 
@@ -399,6 +418,14 @@ pub fn parse_manifest(ext_dir: &Path, fallback_id: &str) -> Result<ExtensionMani
                 .filter(|s| !s.is_empty())
         })
         .unwrap_or_default();
+    let side_panel_path = val
+        .get("side_panel")
+        .and_then(|sp| sp.get("default_path"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches('/')
+        .to_string();
     // Icon preference: the action's own icon (what Chrome shows in the
     // toolbar), then the top-level `icons` map.
     let mut icon_rel_path = action_obj
@@ -478,6 +505,7 @@ pub fn parse_manifest(ext_dir: &Path, fallback_id: &str) -> Result<ExtensionMani
         has_action,
         default_popup,
         options_page,
+        side_panel_path,
         icon_rel_path,
         content_scripts,
     })
@@ -673,22 +701,63 @@ mod tests {
     #[test]
     fn open_target_ladder_prefers_popup_then_options_then_details() {
         assert_eq!(
-            resolve_open_target("popup.html", "options.html"),
+            resolve_open_target("popup.html", "", "options.html"),
             ExtensionOpenTarget::Popup("popup.html".to_string())
         );
         assert_eq!(
-            resolve_open_target("", "options.html"),
+            resolve_open_target("", "", "options.html"),
             ExtensionOpenTarget::Options("options.html".to_string())
         );
         assert_eq!(
-            resolve_open_target("  ", ""),
+            resolve_open_target("  ", " ", ""),
             ExtensionOpenTarget::Details
         );
         // Leading slashes in manifests are normalized away.
         assert_eq!(
-            resolve_open_target("/ui/popup.html", ""),
+            resolve_open_target("/ui/popup.html", "", ""),
             ExtensionOpenTarget::Popup("ui/popup.html".to_string())
         );
+    }
+
+    #[test]
+    fn side_panel_only_extension_resolves_to_side_panel() {
+        // Muse from Meta's shape: action with only an icon, no
+        // default_popup, no options page, side_panel.default_path set.
+        assert_eq!(
+            resolve_open_target("", "panel/index.html", ""),
+            ExtensionOpenTarget::SidePanel("panel/index.html".to_string())
+        );
+        // A real popup still outranks the side panel.
+        assert_eq!(
+            resolve_open_target("popup.html", "panel/index.html", "options.html"),
+            ExtensionOpenTarget::Popup("popup.html".to_string())
+        );
+    }
+
+    #[test]
+    fn parses_side_panel_default_path() {
+        let tmp = std::env::temp_dir().join("pacbrowse-manifest-sidepanel-test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(
+            tmp.join("manifest.json"),
+            br#"{
+                "manifest_version": 3,
+                "name": "Panel Only",
+                "version": "2.1",
+                "action": { "default_icon": { "32": "icons/a32.png" } },
+                "side_panel": { "default_path": "panel/index.html" }
+            }"#,
+        )
+        .unwrap();
+        let info = parse_manifest(&tmp, "fallback").unwrap();
+        assert_eq!(info.default_popup, "");
+        assert_eq!(info.options_page, "");
+        assert_eq!(info.side_panel_path, "panel/index.html");
+        assert!(info.has_side_panel);
+        let details = extension_ui_details(&tmp, "fallback");
+        assert_eq!(details.side_panel_path, "panel/index.html");
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
