@@ -724,6 +724,27 @@
 
             ${!/Android/i.test(navigator.userAgent || '') ? `
             <div class="card">
+                <div class="card-title">Diagnostics — Muse Pairing <span class="stat-badge">${(s.diagnostics_remote_debugging || s.diagnostics_chrome_user_agent) ? 'ON (NEXT START)' : 'OFF'}</span></div>
+                <p class="row-desc" style="margin-bottom:8px">Tools for diagnosing why the Muse extension won't pair inside GridCade (its pairing request is refused with HTTP 403, while the same extension pairs in Chrome, Edge and Opera GX). Both switches are Windows/WebView2 only and <strong>take effect on restart</strong> — flip one, restart GridCade, then open the Muse panel and hit “Try again”.</p>
+                <div class="row">
+                    <div>
+                        <div class="row-label">Remote Debugging (port 9229)</div>
+                        <div class="row-desc">Exposes DevTools targets for every page and extension service worker at <code>http://localhost:9229/</code>, so the failing pairing request, its response and the worker console can be read live. While diagnostics is on, a “Debugging targets” entry appears in the main (Pac) menu. <strong>⚠ Warning: while this is on, any program running on this PC can inspect GridCade's internals — pages, cookies and extension workers. Turn it off as soon as you're done.</strong></div>
+                    </div>
+                    <label class="switch"><input type="checkbox" id="set-diag-debug" ${s.diagnostics_remote_debugging ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+                <div class="row">
+                    <div>
+                        <div class="row-label">Present as Chrome (user agent)</div>
+                        <div class="row-desc">Experiment for the same pairing problem: GridCade identifies itself to websites and extension services as Chrome 142 instead of WebView2/Edge. A/B it against Remote Debugging — if pairing suddenly works with this on, the server was refusing the WebView2 fingerprint. Some sites may render differently while it's on.</div>
+                    </div>
+                    <label class="switch"><input type="checkbox" id="set-diag-chrome-ua" ${s.diagnostics_chrome_user_agent ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+            </div>
+            ` : ''}
+
+            ${!/Android/i.test(navigator.userAgent || '') ? `
+            <div class="card">
                 <div class="card-title">WireGuard VPN <span class="stat-badge">${s.vpn_enabled ? 'ON' : 'OFF'}</span></div>
                 <p class="row-desc" style="margin-bottom:8px">System-wide WireGuard tunnel (kernel-fast; tunnels the whole device, not just GridCade). GridCade ships no servers — paste a <code>.conf</code> from a free tier (e.g. Proton VPN free) or your own server, install the free WireGuard app once (<code>wireguard.com/install</code>), then connect; you'll get a system admin prompt. The private key stays in your local profile and is never sent anywhere.</p>
                 <textarea id="vpn-config" rows="9" spellcheck="false" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = ...&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = ...&#10;AllowedIPs = 0.0.0.0/0, ::/0" style="width:100%;margin-bottom:10px;font-family:ui-monospace,monospace;font-size:12px">${esc(s.vpn_wireguard_config || '')}</textarea>
@@ -769,10 +790,13 @@
                 theme_mode: mode,
                 crt_enabled: document.getElementById('set-crt').checked,
                 work_mode: document.getElementById('set-workmode').checked,
+                diagnostics_remote_debugging: document.getElementById('set-diag-debug') ? document.getElementById('set-diag-debug').checked : undefined,
+                diagnostics_chrome_user_agent: document.getElementById('set-diag-chrome-ua') ? document.getElementById('set-diag-chrome-ua').checked : undefined,
             });
         };
-        ['set-adblock', 'set-cosmetic', 'set-popups', 'set-bmbar', 'set-engine', 'set-lb-endpoint', 'set-theme', 'set-mode', 'set-crt', 'set-workmode'].forEach(id => {
-            document.getElementById(id).addEventListener('change', sendSettings);
+        ['set-adblock', 'set-cosmetic', 'set-popups', 'set-bmbar', 'set-engine', 'set-lb-endpoint', 'set-theme', 'set-mode', 'set-crt', 'set-workmode', 'set-diag-debug', 'set-diag-chrome-ua'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.addEventListener('change', sendSettings);
         });
         document.querySelectorAll('select').forEach(sel => {
             if (sel.dataset.pbEnhanced) return;

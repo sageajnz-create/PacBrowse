@@ -3,6 +3,7 @@
 mod adblock;
 mod browser_import;
 mod credential_store;
+mod diagnostics;
 mod events;
 mod extensions;
 mod fullscreen;
@@ -343,6 +344,10 @@ enum IpcMsg {
         crt_enabled: Option<bool>,
         #[serde(default)]
         work_mode: Option<bool>,
+        #[serde(default)]
+        diagnostics_remote_debugging: Option<bool>,
+        #[serde(default)]
+        diagnostics_chrome_user_agent: Option<bool>,
     },
     UpdatePacStyle {
         color: String,
@@ -1778,6 +1783,28 @@ fn main() {
     // clear the persisted field so it isn't re-offered until the next exit/crash.
     initial_data.pending_restore_session = std::mem::take(&mut initial_data.last_session);
     initial_data.save();
+    // Pairing diagnostics (Windows/WebView2 only, see `diagnostics`):
+    // when a diagnostics toggle is on, hand the runtime its extra
+    // browser arguments through the environment BEFORE the WebContext
+    // — and with it the WebView2 environment — is created below; the
+    // runtime reads the variable once, at environment creation. Both
+    // toggles off (the default) returns `None` and the environment is
+    // left exactly as found.
+    #[cfg(target_os = "windows")]
+    {
+        let existing = std::env::var(diagnostics::ENV_VAR).ok();
+        if let Some(args) = diagnostics::build_browser_args(
+            existing.as_deref(),
+            initial_data.settings.diagnostics_remote_debugging,
+            initial_data.settings.diagnostics_chrome_user_agent,
+        ) {
+            // SAFETY: this runs before any WebView2 environment or
+            // webview exists in the process, the value is a plain
+            // string built by `build_browser_args`, and nothing else
+            // in the process writes this variable.
+            unsafe { std::env::set_var(diagnostics::ENV_VAR, args) };
+        }
+    }
     let shared_blocker = Arc::new(RwLock::new(SharedBlockerState {
         adblock_enabled: initial_data.settings.adblock_enabled,
         block_popups: initial_data.settings.block_popups,
@@ -3499,6 +3526,8 @@ fn main() {
                             theme_mode,
                             crt_enabled,
                             work_mode,
+                            diagnostics_remote_debugging,
+                            diagnostics_chrome_user_agent,
                         } => {
                             let mut g = data.write().unwrap();
                             g.settings.adblock_enabled = adblock_enabled;
@@ -3520,6 +3549,16 @@ fn main() {
                             }
                             if let Some(wm) = work_mode {
                                 g.settings.work_mode = wm;
+                            }
+                            // Diagnostics toggles are restart-required:
+                            // they are only read at startup (see the
+                            // WebView2 environment setup in `main`), so
+                            // storing them here is the whole job.
+                            if let Some(diag) = diagnostics_remote_debugging {
+                                g.settings.diagnostics_remote_debugging = diag;
+                            }
+                            if let Some(ua) = diagnostics_chrome_user_agent {
+                                g.settings.diagnostics_chrome_user_agent = ua;
                             }
                             g.save();
                             sync_shared_blocker(&shared_blocker, &g);

@@ -60,6 +60,18 @@ pub struct Settings {
     /// display order. Lives in the profile so pins survive restarts.
     #[serde(default)]
     pub pinned_extension_ids: Vec<String>,
+    /// Pairing diagnostics (see `crate::diagnostics`): on startup,
+    /// expose every WebView2 target in the profile — pages and
+    /// extension service workers — to DevTools on
+    /// http://localhost:9229/. Windows only, restart-required,
+    /// default off.
+    #[serde(default)]
+    pub diagnostics_remote_debugging: bool,
+    /// Pairing diagnostics A/B: on startup, present a plain Chrome
+    /// user agent to the whole WebView2 environment instead of the
+    /// WebView2/Edge one. Windows only, restart-required, default off.
+    #[serde(default)]
+    pub diagnostics_chrome_user_agent: bool,
 }
 
 impl Settings {
@@ -99,6 +111,8 @@ impl Default for Settings {
             vpn_enabled: false,
             vpn_wireguard_config: String::new(),
             pinned_extension_ids: Vec::new(),
+            diagnostics_remote_debugging: false,
+            diagnostics_chrome_user_agent: false,
         }
     }
 }
