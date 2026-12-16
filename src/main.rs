@@ -827,7 +827,7 @@ fn build_tab_webview(
     register_pacbrowse_protocol: bool,
     active_tab_atomic: &Arc<std::sync::atomic::AtomicU64>,
     extensions: &Arc<RwLock<Vec<platform::BrowserExtensionInfo>>>,
-) -> WebView {
+) -> Option<WebView> {
     let data_proto = data.clone();
     let retry_proto = retry_urls.clone();
     let active_proto = active_tab_atomic.clone();
@@ -971,13 +971,23 @@ fn build_tab_webview(
                 raw: req.body().to_string(),
             });
         });
-    let webview = host.build(builder).expect("Failed to build tab WebView");
+    let webview = match host.build(builder) {
+        Ok(wv) => wv,
+        Err(e) => {
+            // No panic on the tab-creation path: extension clicks
+            // (popup fallback, options, side panel) all land here, and
+            // a failed controller creation must degrade to "no new
+            // tab", never take the whole browser down.
+            eprintln!("failed to build tab webview for {initial_url}: {e}");
+            return None;
+        }
+    };
 
     platform::install_tab_hooks(&webview, tab_id, shared_blocker.clone(), proxy.clone());
     if let Ok(g) = data.read() {
         platform::set_webview_color_scheme(&webview, &g.settings.theme_mode);
     }
-    webview
+    Some(webview)
 }
 
 /// Merges persisted toolbar pins into an extension list before it is
@@ -1002,6 +1012,48 @@ fn ext_popup_rect(window: &Window, chrome_h: u32) -> Rect {
         position: LogicalPosition::new((win_w - w - 12.0).max(0.0), chrome_h as f64 + 4.0).into(),
         size: LogicalSize::new(w, h).into(),
     }
+}
+
+/// Builds the extension popup overlay webview with a BLANK page.
+///
+/// wry's `build_as_child` creates the WebView2 controller
+/// synchronously: it blocks the event-loop thread until the runtime
+/// hands the controller back. Doing that inside a click handler with
+/// a `chrome-extension://` page as the initial load can stall the
+/// whole UI indefinitely (Windows reports the app "not responding")
+/// when the extension's service worker is slow to spin up. So the
+/// overlay is only ever built blank (see the warm-up in the
+/// ExtensionsUpdated handler) and extension pages are reached via
+/// `load_url`, an async navigation that cannot block the UI thread.
+fn build_ext_popup_overlay(
+    host: &WebViewHost,
+    web_context: &mut WebContext,
+    proxy: &EventLoopProxy<UserEvent>,
+    rect: Rect,
+) -> Result<WebView, String> {
+    let proxy_newwin = proxy.clone();
+    // No IPC handler: extension pages must not reach ChromeIpc.
+    #[allow(unused_mut)]
+    let mut builder = WebViewBuilder::new_with_web_context(web_context)
+        .with_bounds(rect)
+        .with_visible(false)
+        .with_url("about:blank");
+    #[cfg(target_os = "windows")]
+    {
+        use wry::WebViewBuilderExtWindows;
+        builder = builder.with_browser_extensions_enabled(true);
+        // Links a popup opens in a new window become tabs instead of
+        // dying in the overlay.
+        builder = builder.with_new_window_req_handler(move |uri, _features| {
+            if uri.starts_with("http://") || uri.starts_with("https://") {
+                let _ = proxy_newwin.send_event(UserEvent::OpenNewTab { url: uri });
+            }
+            wry::NewWindowResponse::Deny
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = proxy_newwin;
+    host.build(builder).map_err(|e| e.to_string())
 }
 
 fn chrome_height(data: &BrowserData, find_open: bool, dl_bar_open: bool) -> u32 {
@@ -1724,7 +1776,8 @@ fn main() {
         true,
         &active_tab_atomic,
         &cached_extensions,
-    );
+    )
+    .expect("Failed to build initial tab WebView");
 
     let mut tabs = vec![Tab {
         id: first_tab_id,
@@ -1745,6 +1798,8 @@ fn main() {
     // extension id currently shown; empty means hidden.
     let mut ext_popup: Option<WebView> = None;
     let mut ext_popup_for: String = String::new();
+    // Re-entrancy guard for the popup-open path (see OpenExtensionPopup).
+    let mut ext_popup_busy = false;
     let mut ctrl_host_focused = false;
     let ipc_port = window_ipc::start_listener(proxy.clone());
     publish_self_window(ipc_port, &tabs, active_tab_id);
@@ -1972,7 +2027,7 @@ fn main() {
                         #[cfg(target_os = "linux")]
                         gtk_container: &tab_container,
                     };
-                    let wv = build_tab_webview(
+                    let wv = match build_tab_webview(
                         &tab_host,
                         &mut web_context,
                         id,
@@ -1985,7 +2040,14 @@ fn main() {
                         cfg!(target_os = "windows"),
                         &active_tab_atomic,
                         &cached_extensions,
-                    );
+                    ) {
+                        Some(wv) => wv,
+                        None => {
+                            // Controller creation failed; skip the tab
+                            // instead of panicking (see build_tab_webview).
+                            return;
+                        }
+                    };
                     let is_newtab = url == "pacbrowse://newtab";
                     tabs.push(Tab {
                         id,
@@ -2119,6 +2181,36 @@ fn main() {
                     }
                     if let Ok(mut guard) = cached_extensions.write() {
                         *guard = list.clone();
+                    }
+                    // Warm up the popup overlay NOW, with a blank page,
+                    // instead of building its WebView2 controller inside
+                    // a toolbar click later: controller creation is
+                    // synchronous and blocks this event loop, and doing
+                    // it with an extension page as the first load is the
+                    // freeze path (see build_ext_popup_overlay). Only
+                    // native (WebView2) extensions with a real popup
+                    // need the overlay at all.
+                    if ext_popup.is_none()
+                        && list.iter().any(|e| e.mode == "native" && !e.popup_path.is_empty())
+                    {
+                        let rect = {
+                            let g = data.read().unwrap();
+                            ext_popup_rect(&window, chrome_height(&g, find_bar_open, dl_bar_open))
+                        };
+                        let popup_host = WebViewHost {
+                            window: &window,
+                            #[cfg(target_os = "linux")]
+                            gtk_container: &tab_container,
+                        };
+                        match build_ext_popup_overlay(&popup_host, &mut web_context, &proxy, rect) {
+                            Ok(wv) => {
+                                let _ = wv.set_visible(false);
+                                ext_popup = Some(wv);
+                            }
+                            Err(e) => {
+                                eprintln!("extension popup overlay warm-up failed: {e}");
+                            }
+                        }
                     }
                     for t in &tabs {
                         platform::refresh_extensions(&t.webview);
@@ -2901,6 +2993,17 @@ fn main() {
                             }
                         }
                         IpcMsg::OpenExtensionPopup { id } => {
+                            // Re-entrancy guard: wry/WebView2 calls on
+                            // this path can pump the Windows message
+                            // queue, which can deliver a second click's
+                            // IPC before the first open finishes.
+                            // Interleaved show/hide calls on the overlay
+                            // are a freeze risk, so a click that arrives
+                            // mid-open is dropped.
+                            if ext_popup_busy {
+                                // dropped: an open for a previous click is in flight
+                            } else {
+                            ext_popup_busy = true;
                             // Clicking the same extension again closes its
                             // popup, like Chrome.
                             if ext_popup_for == id {
@@ -2938,6 +3041,7 @@ fn main() {
                                         {
                                             extensions::resolve_open_target(
                                                 &info.popup_path,
+                                                &info.side_panel_path,
                                                 &info.options_page,
                                             )
                                         } else {
@@ -2953,6 +3057,36 @@ fn main() {
                                                 // away.
                                                 let _ = proxy.send_event(UserEvent::OpenNewTab {
                                                     url: "pacbrowse://settings#extensions".to_string(),
+                                                });
+                                            }
+                                            extensions::ExtensionOpenTarget::SidePanel(rel) => {
+                                                if let Some(wv) = &ext_popup {
+                                                    let _ = wv.set_visible(false);
+                                                }
+                                                ext_popup_for.clear();
+                                                // Side-panel-only extensions
+                                                // (Muse from Meta is one):
+                                                // Chrome docks their panel
+                                                // page beside the tab, but
+                                                // WebView2 gives hosts no
+                                                // side-panel surface, so open
+                                                // the panel page in a full
+                                                // tab — same page, same
+                                                // profile, and no overlay
+                                                // controller work on the
+                                                // click path.
+                                                let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                                                    ok: true,
+                                                    message: format!(
+                                                        "'{}' is a side-panel extension; opening its panel in a tab.",
+                                                        info.name
+                                                    ),
+                                                });
+                                                let _ = proxy.send_event(UserEvent::OpenNewTab {
+                                                    url: format!(
+                                                        "chrome-extension://{}/{rel}",
+                                                        info.id
+                                                    ),
                                                 });
                                             }
                                             extensions::ExtensionOpenTarget::Options(rel) => {
@@ -2983,61 +3117,38 @@ fn main() {
                                                     platform::bring_to_front(wv);
                                                     ext_popup_for = info.id.clone();
                                                 } else {
-                                                    let popup_host = WebViewHost {
-                                                        window: &window,
-                                                        #[cfg(target_os = "linux")]
-                                                        gtk_container: &tab_container,
-                                                    };
-                                                    let proxy_newwin = proxy.clone();
-                                                    // No IPC handler: extension pages
-                                                    // must not reach ChromeIpc (no
-                                                    // shipped JS sends
-                                                    // close_extension_popup).
-                                                    #[allow(unused_mut)]
-                                                    let mut builder = WebViewBuilder::new_with_web_context(&mut web_context)
-                                                        .with_bounds(rect)
-                                                        .with_url(&url);
-                                                    #[cfg(target_os = "windows")]
-                                                    {
-                                                        use wry::WebViewBuilderExtWindows;
-                                                        builder = builder.with_browser_extensions_enabled(true);
-                                                        // Links a popup opens in a
-                                                        // new window become tabs
-                                                        // instead of dying in the
-                                                        // overlay.
-                                                        builder = builder.with_new_window_req_handler(move |uri, _features| {
-                                                            if uri.starts_with("http://") || uri.starts_with("https://") {
-                                                                let _ = proxy_newwin.send_event(UserEvent::OpenNewTab { url: uri });
-                                                            }
-                                                            wry::NewWindowResponse::Deny
-                                                        });
-                                                    }
-                                                    #[cfg(not(target_os = "windows"))]
-                                                    let _ = proxy_newwin;
-                                                    match popup_host.build(builder) {
-                                                        Ok(wv) => {
-                                                            let _ = wv.set_visible(true);
-                                                            platform::bring_to_front(&wv);
-                                                            ext_popup = Some(wv);
-                                                            ext_popup_for = info.id.clone();
-                                                        }
-                                                        Err(e) => {
-                                                            eprintln!("failed to open extension popup: {e}");
-                                                            let _ = proxy.send_event(UserEvent::ExtensionStatus {
-                                                                ok: false,
-                                                                message: format!(
-                                                                    "Could not open the popup for '{}': {e}",
-                                                                    info.name
-                                                                ),
-                                                            });
-                                                        }
-                                                    }
+                                                    // The overlay was not warmed
+                                                    // up (warm-up failed, or the
+                                                    // list arrived without this
+                                                    // extension in it). Never
+                                                    // build a WebView2
+                                                    // controller synchronously
+                                                    // inside this click handler
+                                                    // with an extension page as
+                                                    // its first load — that is
+                                                    // the freeze this arm used
+                                                    // to risk. Fall back to a
+                                                    // normal tab (the app's
+                                                    // proven creation path) and
+                                                    // say so.
+                                                    let _ = proxy.send_event(UserEvent::ExtensionStatus {
+                                                        ok: false,
+                                                        message: format!(
+                                                            "Opening '{}' in a tab instead of the popup overlay.",
+                                                            info.name
+                                                        ),
+                                                    });
+                                                    let _ = proxy.send_event(UserEvent::OpenNewTab {
+                                                        url: url.clone(),
+                                                    });
                                                 }
                                             }
                                         }
                                     }
                                     None => {}
                                 }
+                            }
+                            ext_popup_busy = false;
                             }
                         }
                         IpcMsg::OpenExtensionOptions { id } => {
