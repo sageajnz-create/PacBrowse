@@ -1206,6 +1206,34 @@ fn persist_split_ratio(data: &Arc<RwLock<BrowserData>>, ratio: f64) {
     }
 }
 
+/// Serves the split divider page over its own custom protocol, the
+/// same way the chrome page is served. The divider used to be the
+/// app's only `with_html` WebView — and the only one that never
+/// painted at runtime (v0.3.10 click-test: no strip, no dots, drags
+/// went nowhere), while every URL-loaded WebView in the app paints.
+/// Factored out of the builder so a unit test can pin the exact
+/// bytes the protocol hands the strip.
+#[cfg(not(target_os = "linux"))]
+fn divider_protocol_response() -> Response<Cow<'static, [u8]>> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("Content-Type", "text/html; charset=utf-8")
+        .body(Cow::Borrowed(SPLIT_DIVIDER_HTML.as_bytes()))
+        .unwrap()
+}
+
+/// Where a divider build failure is recorded (see the build site in
+/// `run`): the app data dir, next to the WebView profile. The
+/// release GUI has no visible stderr, so without this file a failed
+/// build would leave no trace at all.
+#[cfg(not(target_os = "linux"))]
+fn divider_error_path() -> std::path::PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("PacBrowse")
+        .join("divider-error.txt")
+}
+
 /// Handles IPC from the split divider page: drag moves arrive as
 /// absolute left-edge positions (the page knows the divider's
 /// current geometry because the host pushes it in), are converted to
@@ -1256,6 +1284,12 @@ fn position_split_divider(geom: Option<(f64, f64)>, y: f64, h: f64) {
                     size: LogicalSize::new(split_view::DIVIDER_WIDTH, h).into(),
                 });
                 let _ = wv.set_visible(true);
+                // The strip is built before every tab WebView, so in
+                // child-window z-order it starts underneath them and
+                // can end up painted over / unhittable; raise it
+                // whenever it is (re)positioned so it stays topmost
+                // in the gap.
+                platform::bring_to_front(wv);
                 let key = (left_w.round() as i64, avail_w.round() as i64);
                 if SPLIT_DIVIDER_GEOM.with(|g| g.get()) != Some(key) {
                     SPLIT_DIVIDER_GEOM.with(|g| g.set(Some(key)));
@@ -2055,7 +2089,10 @@ fn main() {
     // divider in its overlay). Built once here — never inside a
     // click handler — hidden, and positioned by layout_views in the
     // gap whenever a split is active. Its IPC takes the same
-    // ResizeSplit path as the Linux divider drag.
+    // ResizeSplit path as the Linux divider drag. The page is served
+    // over a custom protocol and loaded by URL, exactly like the
+    // chrome page: the previous `with_html` build was the app's only
+    // WebView that never painted at runtime.
     #[cfg(not(target_os = "linux"))]
     {
         let proxy_divider = proxy.clone();
@@ -2066,13 +2103,24 @@ fn main() {
             })
             .with_visible(false)
             .with_background_color((11, 17, 32, 255))
-            .with_html(SPLIT_DIVIDER_HTML)
+            .with_custom_protocol("pacbrowse-divider".to_string(), |_id, _req| {
+                divider_protocol_response()
+            })
+            .with_url("pacbrowse-divider://index.html")
             .with_ipc_handler(move |req| {
                 handle_split_divider_ipc(req.body(), &proxy_divider);
             });
         match init_host.build(divider_builder) {
-            Ok(wv) => SPLIT_DIVIDER_WV.with(|c| *c.borrow_mut() = Some(wv)),
-            Err(e) => eprintln!("failed to build split divider WebView: {e}"),
+            Ok(wv) => {
+                SPLIT_DIVIDER_WV.with(|c| *c.borrow_mut() = Some(wv));
+                // Clear any earlier failure report so the file's
+                // presence means the latest start failed to build it.
+                let _ = std::fs::remove_file(divider_error_path());
+            }
+            Err(e) => {
+                eprintln!("failed to build split divider WebView: {e}");
+                let _ = std::fs::write(divider_error_path(), format!("{e}\n"));
+            }
         }
     }
 
@@ -4535,6 +4583,16 @@ mod tests {
         assert_eq!(extract_pacbrowse_page("pacbrowse.downloads", "/"), "downloads");
         assert_eq!(extract_pacbrowse_page("pacbrowse.localhost", "/settings"), "settings");
         assert_eq!(extract_pacbrowse_page("newtab", ""), "newtab");
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn test_divider_protocol_serves_divider_html() {
+        // The divider strip's whole UI rides on this response: the
+        // custom protocol must hand the page the divider HTML bytes.
+        let resp = divider_protocol_response();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.body().as_ref(), SPLIT_DIVIDER_HTML.as_bytes());
     }
 
     #[test]
