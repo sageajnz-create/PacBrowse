@@ -860,7 +860,7 @@ pub fn setup_overlay_containers(
     );
     let css = gtk::CssProvider::new();
     let _ = css.load_from_data(
-        b"eventbox { background: #1e293b; border-left: 1px solid #334155; border-right: 1px solid #334155; } eventbox:hover { background: #ffd700; }",
+        b"eventbox { background: #0b1120; border-left: 1px solid #26365c; border-right: 1px solid #26365c; } eventbox:hover { background: #ffd700; }",
     );
     divider
         .style_context()

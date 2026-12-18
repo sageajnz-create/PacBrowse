@@ -11,6 +11,7 @@ mod fullscreen;
 mod gamepad;
 mod platform;
 mod side_panel;
+mod split_view;
 mod state;
 mod vpn;
 mod window_ipc;
@@ -31,6 +32,76 @@ use wry::http::{Response, StatusCode};
 use wry::{Rect, WebContext, WebView, WebViewBuilder};
 
 const CHROME_HTML: &str = include_str!("../assets/chrome.html");
+
+/// The split-view divider strip (Windows and other non-Linux
+/// platforms; Linux draws a native GTK divider instead). A thin
+/// WebView filled with this page sits in the gap between the two
+/// panes: themed to match the chrome (deep navy, gold accent on
+/// hover/drag), with a dotted grip so it reads as draggable. The
+/// host pushes the current geometry in via `__dividerGeom`; the page
+/// reports drags back over IPC as absolute left-edge positions and
+/// lets the host do the ratio math (`split_view::ratio_for_left`).
+/// Double-click resets to an even split.
+const SPLIT_DIVIDER_HTML: &str = r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+    html, body {
+        margin: 0; padding: 0; height: 100%; overflow: hidden;
+    }
+    body {
+        box-sizing: border-box;
+        background: #0b1120;
+        border-left: 1px solid rgba(96, 165, 250, 0.28);
+        border-right: 1px solid rgba(96, 165, 250, 0.28);
+        cursor: ew-resize;
+        display: flex; align-items: center; justify-content: center;
+        -webkit-user-select: none; user-select: none;
+        touch-action: none;
+    }
+    body:hover, body.drag { background: #131f3d; }
+    .grip { display: flex; flex-direction: column; gap: 5px; align-items: center; }
+    .grip i {
+        width: 2px; height: 2px; border-radius: 50%;
+        background: #5b6b8c; display: block;
+    }
+    body:hover .grip i, body.drag .grip i { background: #ffd700; }
+</style>
+</head>
+<body>
+<div class="grip"><i></i><i></i><i></i><i></i><i></i></div>
+<script>
+    var geom = { x: 0, avail: 0 };
+    window.__dividerGeom = function(x, avail) { geom.x = x; geom.avail = avail; };
+    var dragging = false, grab = 0;
+    function post(o) { if (window.ipc) window.ipc.postMessage(JSON.stringify(o)); }
+    document.addEventListener('pointerdown', function(e) {
+        if (e.button !== 0) return;
+        dragging = true;
+        grab = e.clientX;
+        document.body.classList.add('drag');
+        if (document.body.setPointerCapture) {
+            try { document.body.setPointerCapture(e.pointerId); } catch (err) {}
+        }
+        e.preventDefault();
+    });
+    document.addEventListener('pointermove', function(e) {
+        if (!dragging) return;
+        post({ type: 'split_drag', left: geom.x + (e.clientX - grab), avail: geom.avail });
+    });
+    function endDrag() {
+        if (!dragging) return;
+        dragging = false;
+        document.body.classList.remove('drag');
+    }
+    document.addEventListener('pointerup', endDrag);
+    document.addEventListener('pointercancel', endDrag);
+    document.addEventListener('dblclick', function() { post({ type: 'split_reset' }); });
+</script>
+</body>
+</html>
+"##;
 /// Work-mode ASCII backdrop. Two variants ship in the binary:
 /// `assets/newtab.html` = simplified/low-lag (this Linux Mint build), and
 /// `assets/newtab.detailed.html` = original detailed rendering.
@@ -1092,6 +1163,15 @@ thread_local! {
     /// the WebView's own visibility so layout can reserve space for it
     /// before/without touching the WebView.
     static SIDE_PANEL_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The split-view divider strip WebView (non-Linux only; Linux
+    /// draws a native GTK divider). Built once at startup, hidden
+    /// unless a split is active, and positioned by `layout_views` in
+    /// the gap between the panes, exactly like the side panel.
+    static SPLIT_DIVIDER_WV: std::cell::RefCell<Option<WebView>> = const { std::cell::RefCell::new(None) };
+    /// Last geometry pushed into the divider page as
+    /// `(left_w, avail_w)` (rounded), so `layout_views` only pays an
+    /// `evaluate_script` when the divider actually moved.
+    static SPLIT_DIVIDER_GEOM: std::cell::Cell<Option<(i64, i64)>> = const { std::cell::Cell::new(None) };
 }
 
 fn side_panel_has_webview() -> bool {
@@ -1110,6 +1190,85 @@ fn close_side_panel_view() {
     SIDE_PANEL_WV.with(|c| {
         if let Some(wv) = c.borrow().as_ref() {
             let _ = wv.set_visible(false);
+        }
+    });
+}
+
+/// Remembers the split ratio in Settings (debounced save) so new
+/// splits open where the user left the divider, across restarts.
+/// Only writes when the value actually changed, so a drag does not
+/// queue a save per pointer move.
+fn persist_split_ratio(data: &Arc<RwLock<BrowserData>>, ratio: f64) {
+    let mut g = data.write().unwrap();
+    if (g.settings.split_ratio - ratio).abs() > f64::EPSILON {
+        g.settings.split_ratio = ratio;
+        g.save_debounced();
+    }
+}
+
+/// Handles IPC from the split divider page: drag moves arrive as
+/// absolute left-edge positions (the page knows the divider's
+/// current geometry because the host pushes it in), are converted to
+/// a ratio with the pure `split_view` math, and then take exactly
+/// the same path as a Linux GTK divider drag (`ResizeSplit` clamps,
+/// relayouts, persists, and updates the chrome ratio label). A
+/// double-click on the strip resets to an even split.
+#[cfg(not(target_os = "linux"))]
+fn handle_split_divider_ipc(body: &str, proxy: &EventLoopProxy<UserEvent>) {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
+        return;
+    };
+    match v.get("type").and_then(|t| t.as_str()) {
+        Some("split_drag") => {
+            let (Some(left), Some(avail)) = (
+                v.get("left").and_then(|n| n.as_f64()),
+                v.get("avail").and_then(|n| n.as_f64()),
+            ) else {
+                return;
+            };
+            let ratio = split_view::ratio_for_left(avail, left);
+            let _ = proxy.send_event(UserEvent::ResizeSplit { ratio });
+        }
+        Some("split_reset") => {
+            let _ = proxy.send_event(UserEvent::ResizeSplit {
+                ratio: split_view::DEFAULT_RATIO,
+            });
+        }
+        _ => {}
+    }
+}
+
+/// Positions the split divider WebView in the gap between the panes
+/// (or hides it). `geom` is `(left_w, avail_w)` when a split is on
+/// screen; `None` hides the strip. Called from `layout_views` on
+/// every relayout, mirroring the side panel block there.
+#[cfg(not(target_os = "linux"))]
+fn position_split_divider(geom: Option<(f64, f64)>, y: f64, h: f64) {
+    SPLIT_DIVIDER_WV.with(|c| {
+        let borrowed = c.borrow();
+        let Some(wv) = borrowed.as_ref() else {
+            return;
+        };
+        match geom {
+            Some((left_w, avail_w)) => {
+                let _ = wv.set_bounds(Rect {
+                    position: LogicalPosition::new(left_w, y).into(),
+                    size: LogicalSize::new(split_view::DIVIDER_WIDTH, h).into(),
+                });
+                let _ = wv.set_visible(true);
+                let key = (left_w.round() as i64, avail_w.round() as i64);
+                if SPLIT_DIVIDER_GEOM.with(|g| g.get()) != Some(key) {
+                    SPLIT_DIVIDER_GEOM.with(|g| g.set(Some(key)));
+                    let js = format!(
+                        "window.__dividerGeom && window.__dividerGeom({left_w}, {avail_w});"
+                    );
+                    let _ = wv.evaluate_script(&js);
+                }
+            }
+            None => {
+                let _ = wv.set_visible(false);
+                SPLIT_DIVIDER_GEOM.with(|g| g.set(None));
+            }
         }
     });
 }
@@ -1403,12 +1562,11 @@ fn layout_views(
         .iter()
         .find(|sg| sg.left_id == active_tab_id || sg.right_id == active_tab_id);
 
+    // Geometry for the WebView divider strip (non-Linux), filled in
+    // when a split is laid out below.
+    let mut divider_geom: Option<(f64, f64)> = None;
     if let Some(sg) = active_split {
-        let divider_w = 6.0;
-        let max_left = (avail_w - 220.0 - divider_w).max(220.0);
-        let left_w = ((avail_w - divider_w) * sg.ratio).round().clamp(220.0, max_left);
-        let right_x = left_w + divider_w;
-        let right_w = (avail_w - right_x).max(220.0);
+        let (left_w, right_x, right_w) = split_view::pane_geometry(avail_w, sg.ratio);
 
         for tab in tabs {
             if tab.id == sg.left_id {
@@ -1428,6 +1586,11 @@ fn layout_views(
             }
         }
         platform::update_split_divider(true, left_w, ch, content_h, avail_w);
+        // Fullscreen hides the divider strip like the rest of the
+        // chrome; the split itself keeps its ratio underneath.
+        if !is_fs {
+            divider_geom = Some((left_w, avail_w));
+        }
     } else {
         for tab in tabs {
             let is_active = tab.id == active_tab_id;
@@ -1441,6 +1604,10 @@ fn layout_views(
         }
         platform::update_split_divider(false, 0.0, ch, content_h, avail_w);
     }
+    #[cfg(target_os = "linux")]
+    let _ = divider_geom;
+    #[cfg(not(target_os = "linux"))]
+    position_split_divider(divider_geom, ch, content_h);
     // Position the docked side panel (or keep it hidden). It docks on
     // the window, not on a tab, so it survives tab switches and is
     // repositioned by every relayout, resizes included. It is never
@@ -1883,6 +2050,31 @@ fn main() {
     let chrome_webview = chrome_host
         .build(chrome_builder)
         .expect("Failed to build chrome WebView");
+
+    // Split-view divider strip (non-Linux; Linux draws a native GTK
+    // divider in its overlay). Built once here — never inside a
+    // click handler — hidden, and positioned by layout_views in the
+    // gap whenever a split is active. Its IPC takes the same
+    // ResizeSplit path as the Linux divider drag.
+    #[cfg(not(target_os = "linux"))]
+    {
+        let proxy_divider = proxy.clone();
+        let divider_builder = WebViewBuilder::new_with_web_context(&mut web_context)
+            .with_bounds(Rect {
+                position: LogicalPosition::new(0.0, init_ch as f64).into(),
+                size: LogicalSize::new(split_view::DIVIDER_WIDTH, 200.0).into(),
+            })
+            .with_visible(false)
+            .with_background_color((11, 17, 32, 255))
+            .with_html(SPLIT_DIVIDER_HTML)
+            .with_ipc_handler(move |req| {
+                handle_split_divider_ipc(req.body(), &proxy_divider);
+            });
+        match init_host.build(divider_builder) {
+            Ok(wv) => SPLIT_DIVIDER_WV.with(|c| *c.borrow_mut() = Some(wv)),
+            Err(e) => eprintln!("failed to build split divider WebView: {e}"),
+        }
+    }
 
     let extensions_dir = dirs::data_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
@@ -2507,12 +2699,13 @@ fn main() {
                     );
                 }
                 UserEvent::ResizeSplit { ratio } => {
-                    let clamped = ratio.clamp(0.2, 0.8);
+                    let clamped = split_view::clamp_ratio(ratio);
                     if let Some(sg) = split_groups
                         .iter_mut()
                         .find(|sg| sg.left_id == active_tab_id || sg.right_id == active_tab_id)
                     {
                         sg.ratio = clamped;
+                        persist_split_ratio(&data, clamped);
                         let g = data.read().unwrap();
                         let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                         layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
@@ -2692,10 +2885,14 @@ fn main() {
                                         tabs.push(src_tab);
                                     }
                                 }
+                                let stored_ratio = {
+                                    let g = data.read().unwrap();
+                                    split_view::clamp_ratio(g.settings.split_ratio)
+                                };
                                 split_groups.push(SplitGroup {
                                     left_id: target_id,
                                     right_id: source_id,
-                                    ratio: 0.5,
+                                    ratio: stored_ratio,
                                 });
                                 active_tab_id = source_id;
                                 active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
@@ -2720,7 +2917,8 @@ fn main() {
                                 .find(|sg| sg.left_id == id || sg.right_id == id)
                             {
                                 std::mem::swap(&mut sg.left_id, &mut sg.right_id);
-                                sg.ratio = (1.0 - sg.ratio).clamp(0.2, 0.8);
+                                sg.ratio = split_view::clamp_ratio(1.0 - sg.ratio);
+                                persist_split_ratio(&data, sg.ratio);
                                 let left = sg.left_id;
                                 let right = sg.right_id;
                                 if let Some(l_pos) = tabs.iter().position(|t| t.id == left)
@@ -2736,12 +2934,13 @@ fn main() {
                             }
                         }
                         IpcMsg::SetSplitRatio { ratio } => {
-                            let clamped = ratio.clamp(0.2, 0.8);
+                            let clamped = split_view::clamp_ratio(ratio);
                             if let Some(sg) = split_groups
                                 .iter_mut()
                                 .find(|sg| sg.left_id == active_tab_id || sg.right_id == active_tab_id)
                             {
                                 sg.ratio = clamped;
+                                persist_split_ratio(&data, clamped);
                                 let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
