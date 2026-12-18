@@ -37,6 +37,13 @@ pub struct DownloadEntry {
     pub total_bytes: u64,
 }
 
+/// Default split-view ratio: the left pane's share of the split
+/// width when the user has never dragged the divider. Lives here,
+/// not in `split_view`, because the setup binary includes this file
+/// without the `split_view` module; `split_view` re-exports it as
+/// its `DEFAULT_RATIO` so there is a single source of truth.
+pub const DEFAULT_SPLIT_RATIO: f64 = 0.5;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -121,7 +128,7 @@ impl Default for Settings {
             pinned_extension_ids: Vec::new(),
             diagnostics_remote_debugging: false,
             diagnostics_chrome_user_agent: false,
-            split_ratio: crate::split_view::DEFAULT_RATIO,
+            split_ratio: DEFAULT_SPLIT_RATIO,
         }
     }
 }

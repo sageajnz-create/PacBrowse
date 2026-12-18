@@ -20,8 +20,11 @@ pub const MIN_RATIO: f64 = 0.2;
 pub const MAX_RATIO: f64 = 0.8;
 
 /// Splits open at an even share unless the user has dragged the
-/// divider before (the last ratio is persisted in Settings).
-pub const DEFAULT_RATIO: f64 = 0.5;
+/// divider before (the last ratio is persisted in Settings). The
+/// value itself is defined in `state` (the setup binary includes
+/// `state` without this module) and re-exported here so existing
+/// `split_view::DEFAULT_RATIO` paths keep working.
+pub use crate::state::DEFAULT_SPLIT_RATIO as DEFAULT_RATIO;
 
 /// Clamps a stored/requested ratio into the draggable range.
 /// Non-finite input (a hand-edited profile, a NaN from a stray
