@@ -72,6 +72,14 @@ pub struct Settings {
     /// WebView2/Edge one. Windows only, restart-required, default off.
     #[serde(default)]
     pub diagnostics_chrome_user_agent: bool,
+    /// Split-view divider position: the left pane's share of the
+    /// split width (see `crate::split_view`). Updated on every
+    /// divider drag, and new splits open at this ratio, so the
+    /// user's preferred split survives restarts. Always stored
+    /// clamped to the draggable range. No field-level serde
+    /// default: the container default supplies 0.5 from the
+    /// `Default` impl (a field-level one would give 0.0).
+    pub split_ratio: f64,
 }
 
 impl Settings {
@@ -113,6 +121,7 @@ impl Default for Settings {
             pinned_extension_ids: Vec::new(),
             diagnostics_remote_debugging: false,
             diagnostics_chrome_user_agent: false,
+            split_ratio: crate::split_view::DEFAULT_RATIO,
         }
     }
 }
