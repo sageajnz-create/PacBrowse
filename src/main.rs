@@ -2092,11 +2092,16 @@ fn main() {
     // ResizeSplit path as the Linux divider drag. The page is served
     // over a custom protocol and loaded by URL, exactly like the
     // chrome page: the previous `with_html` build was the app's only
-    // WebView that never painted at runtime.
+    // WebView that never painted at runtime. Browser extensions are
+    // enabled on Windows like every other builder on this shared
+    // WebContext: without the flag, WebView2 refused to create the
+    // divider's controller at all (HRESULT 0x8007139F, surfaced via
+    // divider-error.txt at the v0.3.11 launch).
     #[cfg(not(target_os = "linux"))]
     {
         let proxy_divider = proxy.clone();
-        let divider_builder = WebViewBuilder::new_with_web_context(&mut web_context)
+        #[allow(unused_mut)]
+        let mut divider_builder = WebViewBuilder::new_with_web_context(&mut web_context)
             .with_bounds(Rect {
                 position: LogicalPosition::new(0.0, init_ch as f64).into(),
                 size: LogicalSize::new(split_view::DIVIDER_WIDTH, 200.0).into(),
@@ -2110,6 +2115,11 @@ fn main() {
             .with_ipc_handler(move |req| {
                 handle_split_divider_ipc(req.body(), &proxy_divider);
             });
+        #[cfg(target_os = "windows")]
+        {
+            use wry::WebViewBuilderExtWindows;
+            divider_builder = divider_builder.with_browser_extensions_enabled(true);
+        }
         match init_host.build(divider_builder) {
             Ok(wv) => {
                 SPLIT_DIVIDER_WV.with(|c| *c.borrow_mut() = Some(wv));
