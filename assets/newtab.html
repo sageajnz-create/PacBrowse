@@ -1403,7 +1403,7 @@
                     <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
                     </svg>
-                    <input id="google-search-input" class="search-input" type="text" placeholder="Search Google or enter a web address..." autocomplete="off" />
+                    <input id="google-search-input" class="search-input" type="text" placeholder="Search or enter a site..." autocomplete="off" />
                     <button class="search-submit" type="submit">Search</button>
                 </form>
                 <div class="search-suggestions" id="nt-suggestions"></div>
@@ -1429,7 +1429,7 @@
             </div>
 
             <button class="play-prompt-btn" id="launch-pacman-btn" type="button">
-                <span>▶ Click Background or Press Arrow Keys to Play Pac-Man</span>
+                <span>▶ Play Pac-Man (1/2/3 or Enter)</span>
             </button>
 
             <div class="daily-run-chip" id="daily-run-chip" style="display:none">
@@ -1473,7 +1473,7 @@
                             <div class="overlay-sub" id="pacman-overlay-sub">Click here or press any Arrow Key to start!</div>
                             <div class="pac-ov-results" id="pac-ov-results"></div>
                             <form class="pause-search-form" id="pause-search-form">
-                                <input id="pause-search-input" type="text" placeholder="Search Google or open URL in new tab..." autocomplete="off" />
+                                <input id="pause-search-input" type="text" placeholder="Search or open a site in a new tab..." autocomplete="off" />
                                 <button class="pause-search-btn" type="submit">Open Tab</button>
                             </form>
                             <div class="overlay-actions">
@@ -2594,10 +2594,10 @@
             const span = launchBtn.querySelector('span');
             if (span) {
                 span.textContent = game === 'invaders'
-                    ? '▶ Click Background or Press Space / Enter to Play Neon Invaders'
+                    ? '▶ Play Neon Invaders (1/2/3 or Enter)'
                     : game === 'chess'
-                        ? '▶ Click Background or Press Enter to Play Chess'
-                        : '▶ Click Background or Press Arrow Keys to Play Pac-Man';
+                        ? '▶ Play Chess (1/2/3 or Enter)'
+                        : '▶ Play Pac-Man (1/2/3 or Enter)';
             }
         }
     }
@@ -3038,7 +3038,7 @@
             seen.add(key);
             out.push(item);
         };
-        addUnique({ icon: '🔍', title: `Search Google for "${q.trim()}"`, url: q.trim() }, `q:${ql}`);
+        addUnique({ icon: '🔍', title: `Search for "${q.trim()}"`, url: q.trim() }, `q:${ql}`);
         if (!ql.includes(' ') && ql.includes('.')) {
             const u = ql.startsWith('http') ? q.trim() : `https://${q.trim()}`;
             addUnique({ icon: '🌐', title: u, url: u }, canonicalUrlKey(u));
