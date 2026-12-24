@@ -1332,4 +1332,52 @@ mod tests {
         assert!(on_disk.contains("saved-login:cred-synthetic-3"));
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
+
+    #[test]
+    fn test_settings_diagnostics_default_off() {
+        let defaults = Settings::default();
+        assert!(!defaults.diagnostics_remote_debugging);
+        assert!(!defaults.diagnostics_chrome_user_agent);
+
+        let legacy: Settings = serde_json::from_str(r#"{"adblock_enabled": true}"#).unwrap();
+        assert!(!legacy.diagnostics_remote_debugging);
+        assert!(!legacy.diagnostics_chrome_user_agent);
+    }
+
+    #[test]
+    fn test_pacbrowse_save_excludes_credentials() {
+        let mut data = BrowserData::default();
+        data.pacman.high_score = 12345;
+        data.invaders.high_score = 23456;
+        data.chess.high_score = 34567;
+        // Synthetic credentials only — must never leak into .pacbrowse exports.
+        data.upsert_credential(
+            "secret-vault.example.test".to_string(),
+            "synthetic-login-user".to_string(),
+            "synthetic-top-secret-pass-999".to_string(),
+        );
+        assert_eq!(data.saved_credentials.len(), 1);
+
+        let json = data.export_save_json();
+        let parsed: PacBrowseSave = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.pacman.high_score, 12345);
+        assert_eq!(parsed.invaders.high_score, 23456);
+        assert_eq!(parsed.chess.high_score, 34567);
+        assert!(json.contains("12345"));
+        assert!(json.contains("23456"));
+        assert!(json.contains("34567"));
+
+        for forbidden in [
+            "saved_credentials",
+            "secret-vault.example.test",
+            "synthetic-login-user",
+            "synthetic-top-secret-pass-999",
+            "password",
+        ] {
+            assert!(
+                !json.contains(forbidden),
+                ".pacbrowse save export must not contain `{forbidden}`"
+            );
+        }
+    }
 }

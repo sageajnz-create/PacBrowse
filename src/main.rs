@@ -5414,4 +5414,217 @@ mod tests {
         assert!(!cache.update_scale_factor(1.0));
         assert!(cache.update_scale_factor(1.5));
     }
+
+    #[test]
+    fn test_invaders_sfx_and_art_embedded() {
+        let invaders_sfx = [
+            "invaders/shoot.wav",
+            "invaders/invaderkilled.wav",
+            "invaders/explosion.wav",
+            "invaders/fastinvader1.wav",
+            "invaders/fastinvader2.wav",
+            "invaders/fastinvader3.wav",
+            "invaders/fastinvader4.wav",
+            "invaders/ufo_highpitch.wav",
+            "invaders/ufo_lowpitch.wav",
+        ];
+        for n in invaders_sfx {
+            let bytes = lookup_sfx_wav(&format!("/sfx/{n}")).expect(n);
+            assert!(bytes.starts_with(b"RIFF"), "{n} should be RIFF WAV");
+        }
+
+        let invaders_art = [
+            "zone-1-cyan-nebula.webp",
+            "zone-2-solar-forge.webp",
+            "zone-3-emerald-expanse.webp",
+            "zone-4-crimson-void.webp",
+            "zone-5-frostbite-belt.webp",
+            "enemy-scout.webp",
+            "enemy-armored.webp",
+            "enemy-bomber.webp",
+            "enemy-boss.webp",
+        ];
+        for name in invaders_art {
+            let (bytes, mime) = lookup_art(name).expect(name);
+            assert_eq!(mime, "image/webp", "{name} should have image/webp mime");
+            assert!(bytes.starts_with(b"RIFF"), "{name} should be RIFF WebP");
+        }
+        assert!(lookup_art("missing.webp").is_none());
+
+        let chess_art: serde_json::Value =
+            serde_json::from_str(chess_art_json()).expect("chess_art_json should be valid JSON");
+        for key in ["backdrop", "divider", "emblem", "victory"] {
+            let uri = chess_art
+                .get(key)
+                .and_then(|v| v.as_str())
+                .unwrap_or_else(|| panic!("chess_art_json missing key `{key}`"));
+            assert!(
+                uri.starts_with("data:image/jpeg;base64,") && uri.len() > 64,
+                "chess_art_json[{key}] should be a non-empty JPEG data URI"
+            );
+        }
+    }
+
+    #[test]
+    fn test_newtab_templates_parity_and_placeholders() {
+        let placeholders = [
+            "/*ADBLOCK_JSON*/",
+            "/*ARCADE_BG_DATA_URI*/",
+            "/*BOOKMARKS_JSON*/",
+            "/*CHESS_JS*/",
+            "/*CHESS_STATS_JSON*/",
+            "/*HIGH_SCORE*/",
+            "/*HISTORY_JSON*/",
+            "/*ICON_DATA_URI*/",
+            "/*INVADERS_JS*/",
+            "/*INVADERS_STATS_JSON*/",
+            "/*LEADERBOARD_ENDPOINT_JSON*/",
+            "/*PACMAN_CSS*/",
+            "/*PACMAN_JS*/",
+            "/*PACMAN_STATS_JSON*/",
+            "/*RESTORE_SESSION_JSON*/",
+            "/*THEME_JSON*/",
+        ];
+        let templates = [
+            ("assets/newtab.html", include_str!("../assets/newtab.html")),
+            (
+                "assets/newtab.detailed.html",
+                include_str!("../assets/newtab.detailed.html"),
+            ),
+        ];
+        for (name, html) in templates {
+            for token in placeholders {
+                assert!(html.contains(token), "{name} missing placeholder {token}");
+            }
+            for marker in [
+                "arcade-fire-btn",
+                "__setTvMode",
+                "daily-run-chip",
+                "tab-best",
+            ] {
+                assert!(html.contains(marker), "{name} missing parity marker `{marker}`");
+            }
+            assert!(
+                !html.contains("Segoe UI"),
+                "{name} must not reference legacy `Segoe UI`"
+            );
+            assert!(
+                !html.to_ascii_lowercase().contains("#fefce8"),
+                "{name} must not reference legacy `#fefce8`"
+            );
+        }
+    }
+
+    #[test]
+    fn test_chrome_html_contracts() {
+        for id in [
+            "btn-extensions",
+            "pinned-exts",
+            "ext-panel",
+            "split-pill",
+            "pm-find",
+            "pm-debug-targets",
+            "btn-adblock",
+            "btn-update",
+        ] {
+            let attr = format!("id=\"{id}\"");
+            assert!(CHROME_HTML.contains(&attr), "CHROME_HTML missing {attr}");
+        }
+        assert!(
+            CHROME_HTML.contains("function closeOtherPopups("),
+            "CHROME_HTML must define closeOtherPopups"
+        );
+        assert!(
+            CHROME_HTML.contains("__openExtPanelFromShortcut"),
+            "CHROME_HTML must define __openExtPanelFromShortcut"
+        );
+        assert!(
+            !CHROME_HTML.contains("0.1.34"),
+            "CHROME_HTML must not contain stale 0.1.34 fallback string"
+        );
+        let html_body_idx = CHROME_HTML
+            .find("html, body {")
+            .expect("CHROME_HTML missing `html, body {` rule");
+        let html_body_block = &CHROME_HTML[html_body_idx..];
+        let close_brace = html_body_block
+            .find('}')
+            .expect("unclosed `html, body {` CSS block");
+        assert!(
+            html_body_block[..close_brace].contains("background: transparent;"),
+            "CHROME_HTML must keep `html, body` transparent"
+        );
+    }
+
+    #[test]
+    fn test_internal_html_trust_and_diagnostics_contracts() {
+        for id in [
+            "set-diag-debug",
+            "set-diag-chrome-ua",
+            "extensions-card",
+            "vpn-config",
+            "wl-list",
+            "custom-rules",
+            "set-lb-endpoint",
+        ] {
+            let attr = format!("id=\"{id}\"");
+            assert!(INTERNAL_HTML.contains(&attr), "INTERNAL_HTML missing {attr}");
+        }
+
+        let marker = "id=\"bm-import-logins\"";
+        let pos = INTERNAL_HTML
+            .find(marker)
+            .expect("INTERNAL_HTML missing bm-import-logins checkbox");
+        let tag_start = INTERNAL_HTML[..pos]
+            .rfind('<')
+            .expect("bm-import-logins must be inside an HTML tag");
+        let tag_end = INTERNAL_HTML[pos..]
+            .find('>')
+            .map(|offset| pos + offset + 1)
+            .expect("unclosed bm-import-logins tag");
+        let tag = &INTERNAL_HTML[tag_start..tag_end];
+        assert!(
+            tag.to_ascii_lowercase().starts_with("<input"),
+            "bm-import-logins should be an <input> element, got: {tag}"
+        );
+        assert!(
+            !tag.to_ascii_lowercase().contains("checked"),
+            "bm-import-logins must stay unchecked by default (opt-in trust invariant), got: {tag}"
+        );
+    }
+
+    #[test]
+    fn test_shortcuts_script_actions_handled() {
+        for action in [
+            "open_settings",
+            "open_extensions_panel",
+            "toggle_adblock",
+            "toggle_work_mode",
+            "focus_omnibox",
+        ] {
+            assert!(
+                SHORTCUT_INIT_SCRIPT.contains(action),
+                "SHORTCUT_INIT_SCRIPT missing action `{action}`"
+            );
+        }
+        assert!(
+            !SHORTCUT_INIT_SCRIPT.contains("e.key === '/'")
+                && !SHORTCUT_INIT_SCRIPT.contains("k === '/'"),
+            "SHORTCUT_INIT_SCRIPT must not bind `/` to focus search"
+        );
+    }
+
+    #[test]
+    fn test_readme_disclosure_intact() {
+        let readme = include_str!("../README.md");
+        for required in ["unticked by default", "SHA256SUMS.txt", "DPAPI"] {
+            assert!(
+                readme.contains(required),
+                "README.md missing required disclosure text `{required}`"
+            );
+        }
+        assert!(
+            !readme.contains("checksum generation is being added"),
+            "README.md must not contain outdated `checksum generation is being added` text"
+        );
+    }
 }

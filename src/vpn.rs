@@ -101,4 +101,45 @@ Endpoint = example.com:51820\n";
         assert!(!s.vpn_enabled);
         assert!(s.vpn_wireguard_config.is_empty());
     }
+
+    #[test]
+    fn test_validate_wireguard_config_comments_and_whitespace() {
+        let commented = "\n\
+# Top-level comment\n\
+   [Interface]   # inline comment\n\
+\n\
+   PrivateKey   =   aGVsbG8td29ybGRoZWxsby13b3JsZC1oZWxsby13b3JsZA==   # key comment\n\
+   Address = 10.2.0.2/32  \n\
+   ; Semicolon comment\n\
+\n\
+   [Peer]   \n\
+   PublicKey = aGVsbG8td29ybGRoZWxsby13b3JsZC1oZWxsby13b3JsZA==  \n\
+   Endpoint = example.com:51820   # server endpoint\n\
+\n";
+        assert!(validate_wireguard_config(commented).is_ok());
+
+        // Missing or empty PrivateKey value
+        let empty_priv = commented.replace(
+            "aGVsbG8td29ybGRoZWxsby13b3JsZC1oZWxsby13b3JsZA==   # key comment",
+            "   # commented out",
+        );
+        let err = validate_wireguard_config(&empty_priv).unwrap_err();
+        assert!(err.contains("PrivateKey"), "unexpected error: {err}");
+
+        // Missing or empty PublicKey value
+        let empty_pub = commented.replace(
+            "PublicKey = aGVsbG8td29ybGRoZWxsby13b3JsZC1oZWxsby13b3JsZA==",
+            "PublicKey =   ",
+        );
+        let err = validate_wireguard_config(&empty_pub).unwrap_err();
+        assert!(err.contains("PublicKey"), "unexpected error: {err}");
+
+        // Missing or empty Endpoint value
+        let empty_endpoint = commented.replace(
+            "Endpoint = example.com:51820   # server endpoint",
+            "Endpoint = # missing host",
+        );
+        let err = validate_wireguard_config(&empty_endpoint).unwrap_err();
+        assert!(err.contains("Endpoint"), "unexpected error: {err}");
+    }
 }
