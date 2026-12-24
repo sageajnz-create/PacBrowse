@@ -155,34 +155,41 @@ thread_local! {
     /// One-entry cache: dozens of resource requests share the same top-level
     /// page, so the page URL is parsed (and its host lowercased) once per
     /// navigation instead of on every request.
-    static PAGE_HOST_CACHE: RefCell<Option<(String, Option<String>)>> = const { RefCell::new(None) };
+    static PAGE_HOST_CACHE: RefCell<Option<(String, Option<String>, bool)>> = const { RefCell::new(None) };
 }
 
-fn page_is_youtube(page_url: &str) -> bool {
-    Url::parse(page_url)
-        .ok()
-        .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
-        .is_some_and(|h| {
-            h == "youtube.com"
-                || h.ends_with(".youtube.com")
-                || h == "youtube-nocookie.com"
-                || h.ends_with(".youtube-nocookie.com")
-        })
+fn is_youtube_host(host: &str) -> bool {
+    host == "youtube.com"
+        || host.ends_with(".youtube.com")
+        || host == "youtube-nocookie.com"
+        || host.ends_with(".youtube-nocookie.com")
 }
 
-fn page_host_is_whitelisted(page_url: &str, whitelisted: &HashSet<String>) -> bool {
+fn with_cached_page<R>(page_url: &str, f: impl FnOnce(Option<&str>, bool) -> R) -> R {
     PAGE_HOST_CACHE.with(|cache| {
         let mut c = cache.borrow_mut();
-        let fresh = !matches!(c.as_ref(), Some((url, _)) if url == page_url);
+        let fresh = !matches!(c.as_ref(), Some((url, _, _)) if url == page_url);
         if fresh {
             let host = Url::parse(page_url)
                 .ok()
                 .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()));
-            *c = Some((page_url.to_string(), host));
+            let is_yt = host.as_deref().is_some_and(is_youtube_host);
+            *c = Some((page_url.to_string(), host, is_yt));
         }
-        c.as_ref()
-            .and_then(|(_, host)| host.as_deref())
-            .is_some_and(|h| domain_matches_owned(h, whitelisted))
+        match c.as_ref() {
+            Some((_, host, is_yt)) => f(host.as_deref(), *is_yt),
+            None => f(None, false),
+        }
+    })
+}
+
+fn page_is_youtube(page_url: &str) -> bool {
+    with_cached_page(page_url, |_, is_yt| is_yt)
+}
+
+fn page_host_is_whitelisted(page_url: &str, whitelisted: &HashSet<String>) -> bool {
+    with_cached_page(page_url, |host, _| {
+        host.is_some_and(|h| domain_matches_owned(h, whitelisted))
     })
 }
 
@@ -616,6 +623,8 @@ impl AdBlocker {
                         if (hasAdTag || hasSponsoredText) {
                             card.style.setProperty('display', 'none', 'important');
                             if (checked) checked.add(card);
+                        } else if (checked && card.querySelector('a#video-title, a#video-title-link, h3, #meta')) {
+                            checked.add(card);
                         }
                     });
                 };
@@ -875,5 +884,61 @@ mod tests {
             &wl,
             &[]
         ));
+    }
+
+    #[test]
+    fn test_page_host_cache_switches_youtube_and_whitelist() {
+        let empty = HashSet::new();
+        let mut wl = HashSet::new();
+        wl.insert("example.com".to_string());
+
+        let yt = "https://WWW.YouTube.COM/watch?v=cache1";
+        let yt_nocookie = "https://www.youtube-nocookie.com/embed/cache2";
+        let ex = "https://sub.example.com/article";
+        let other = "https://other.org/page";
+        let probe = "https://googleads.g.doubleclick.net/pagead/id";
+        let ad = "https://doubleclick.net/ad.js";
+
+        // YouTube probe allowed (cold + cached), non-probe ad still blocked.
+        assert!(!AdBlocker::should_block(true, probe, Some(yt), &empty, &[]));
+        assert!(!AdBlocker::should_block(true, probe, Some(yt), &empty, &[]));
+        assert!(AdBlocker::should_block(true, ad, Some(yt), &empty, &[]));
+
+        // Switching to non-YouTube blocks the probe; switching to youtube-nocookie allows it.
+        assert!(AdBlocker::should_block(true, probe, Some(other), &empty, &[]));
+        assert!(!AdBlocker::should_block(
+            true,
+            probe,
+            Some(yt_nocookie),
+            &empty,
+            &[]
+        ));
+
+        // None top-level URL blocks the probe.
+        assert!(AdBlocker::should_block(true, probe, None, &empty, &[]));
+
+        // Switching between whitelisted, non-whitelisted, and YouTube with a non-empty whitelist.
+        assert!(!AdBlocker::should_block(true, ad, Some(ex), &wl, &[]));
+        assert!(AdBlocker::should_block(true, ad, Some(other), &wl, &[]));
+        assert!(!AdBlocker::should_block(true, probe, Some(yt), &wl, &[]));
+        assert!(AdBlocker::should_block(true, ad, Some(yt), &wl, &[]));
+        assert!(!AdBlocker::should_block(true, ad, Some(ex), &wl, &[]));
+    }
+
+    #[test]
+    fn test_cosmetic_script_caches_checked_yt_cards() {
+        let s = AdBlocker::cosmetic_css(&HashSet::new());
+        assert!(s.contains("const hideYtFeedAds"));
+        assert!(s.contains("if (checked && checked.has(card)) return;"));
+        assert!(s.contains(
+            "else if (checked && card.querySelector('a#video-title, a#video-title-link, h3, #meta'))"
+        ));
+        assert!(s.matches("checked.add(card);").count() == 2);
+        // Stealth guards stay intact.
+        assert!(!s.contains("JSON.parse"));
+        assert!(!s.contains(".click()"));
+        assert!(!s.contains("playbackRate"));
+        assert!(s.contains("ytd-app ytd-rich-item-renderer"));
+        assert!(s.contains("#movie_player"));
     }
 }
