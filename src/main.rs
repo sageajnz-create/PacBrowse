@@ -76,11 +76,21 @@ const SPLIT_DIVIDER_HTML: &str = r##"<!DOCTYPE html>
     var geom = { x: 0, avail: 0 };
     window.__dividerGeom = function(x, avail) { geom.x = x; geom.avail = avail; };
     var dragging = false, grab = 0;
+    var rafId = 0, pendingX = null;
     function post(o) { if (window.ipc) window.ipc.postMessage(JSON.stringify(o)); }
+    function flushDrag() {
+        rafId = 0;
+        if (pendingX === null) return;
+        var x = pendingX;
+        pendingX = null;
+        post({ type: 'split_drag', left: geom.x + (x - grab), avail: geom.avail });
+    }
     document.addEventListener('pointerdown', function(e) {
         if (e.button !== 0) return;
         dragging = true;
         grab = e.clientX;
+        pendingX = null;
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
         document.body.classList.add('drag');
         if (document.body.setPointerCapture) {
             try { document.body.setPointerCapture(e.pointerId); } catch (err) {}
@@ -89,12 +99,24 @@ const SPLIT_DIVIDER_HTML: &str = r##"<!DOCTYPE html>
     });
     document.addEventListener('pointermove', function(e) {
         if (!dragging) return;
-        post({ type: 'split_drag', left: geom.x + (e.clientX - grab), avail: geom.avail });
+        pendingX = e.clientX;
+        if (!rafId) {
+            if (window.requestAnimationFrame) {
+                rafId = window.requestAnimationFrame(flushDrag);
+            } else {
+                flushDrag();
+            }
+        }
     });
-    function endDrag() {
+    function endDrag(e) {
         if (!dragging) return;
         dragging = false;
         document.body.classList.remove('drag');
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        if (e && e.type === 'pointerup' && typeof e.clientX === 'number' && (pendingX !== null || e.clientX !== grab)) {
+            pendingX = e.clientX;
+        }
+        flushDrag();
     }
     document.addEventListener('pointerup', endDrag);
     document.addEventListener('pointercancel', endDrag);
@@ -595,6 +617,7 @@ fn switch_relative_tab(
         *active_tab_id = tabs[next_pos].id;
         active_tab_atomic.store(*active_tab_id, std::sync::atomic::Ordering::Relaxed);
         let ch = chrome_height(data, find_bar_open, dl_bar_open);
+        invalidate_divider_z();
         layout_views(window, chrome, tabs, *active_tab_id, split_groups, ch, 0);
         sync_chrome_ui(chrome, tabs, *active_tab_id, split_groups, data);
         sync_controller_tab_states(tabs, *active_tab_id, platform::is_window_focused(window));
@@ -783,6 +806,67 @@ fn lookup_art(name: &str) -> Option<(&'static [u8], &'static str)> {
     })
 }
 
+const DETECTED_BROWSERS_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+static DETECTED_BROWSERS_CACHE: OnceLock<
+    std::sync::Mutex<Option<(std::time::Instant, Vec<state::DetectedBrowser>)>>,
+> = OnceLock::new();
+static DETECTED_BROWSERS_REFRESHING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn detected_browsers_cache()
+-> &'static std::sync::Mutex<Option<(std::time::Instant, Vec<state::DetectedBrowser>)>> {
+    DETECTED_BROWSERS_CACHE.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+struct BrowserRefreshGuard;
+impl Drop for BrowserRefreshGuard {
+    fn drop(&mut self) {
+        DETECTED_BROWSERS_REFRESHING.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+fn refresh_detected_browsers_async() {
+    if DETECTED_BROWSERS_REFRESHING
+        .compare_exchange(
+            false,
+            true,
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Relaxed,
+        )
+        .is_err()
+    {
+        return;
+    }
+    std::thread::spawn(|| {
+        let _guard = BrowserRefreshGuard;
+        let detected = state::detect_installed_browsers();
+        if let Ok(mut cache) = detected_browsers_cache().lock() {
+            *cache = Some((std::time::Instant::now(), detected));
+        }
+    });
+}
+
+fn get_detected_browsers_cached() -> Vec<state::DetectedBrowser> {
+    if let Ok(cache) = detected_browsers_cache().lock()
+        && let Some((updated_at, list)) = cache.as_ref()
+    {
+        let out = list.clone();
+        let stale = updated_at.elapsed() >= DETECTED_BROWSERS_TTL;
+        drop(cache);
+        if stale {
+            refresh_detected_browsers_async();
+        }
+        return out;
+    }
+    // Cold miss before startup warm finishes: scan synchronously so Settings
+    // and Bookmarks never render an empty browser list, then seed the cache.
+    let detected = state::detect_installed_browsers();
+    if let Ok(mut cache) = detected_browsers_cache().lock() {
+        *cache = Some((std::time::Instant::now(), detected.clone()));
+    }
+    detected
+}
+
 fn render_custom_page(
     page: &str,
     data: &BrowserData,
@@ -824,7 +908,7 @@ fn render_custom_page(
             let browsers_json = if page == "bookmarks" || page == "settings" {
                 let detected = {
                     let _s_db = perf::span("render.detect_browsers");
-                    state::detect_installed_browsers()
+                    get_detected_browsers_cached()
                 };
                 serde_json::to_string(&detected)
                     .unwrap_or_else(|_| "[]".to_string())
@@ -1182,6 +1266,206 @@ thread_local! {
     /// `(left_w, avail_w)` (rounded), so `layout_views` only pays an
     /// `evaluate_script` when the divider actually moved.
     static SPLIT_DIVIDER_GEOM: std::cell::Cell<Option<(i64, i64)>> = const { std::cell::Cell::new(None) };
+    static LAYOUT_CACHE: std::cell::RefCell<LayoutCache> = std::cell::RefCell::new(LayoutCache::new());
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct AppliedWvState {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    visible: bool,
+}
+
+impl AppliedWvState {
+    const EPS: f64 = 0.01;
+
+    fn rect_eq(&self, x: f64, y: f64, width: f64, height: f64) -> bool {
+        (self.x - x).abs() <= Self::EPS
+            && (self.y - y).abs() <= Self::EPS
+            && (self.width - width).abs() <= Self::EPS
+            && (self.height - height).abs() <= Self::EPS
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct ApplyActions {
+    set_bounds: bool,
+    set_visible: bool,
+}
+
+fn plan_slot_show(
+    slot: &mut Option<AppliedWvState>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> ApplyActions {
+    match slot {
+        Some(prev) => {
+            let (set_bounds, next_rect) = if prev.rect_eq(x, y, width, height) {
+                (false, (prev.x, prev.y, prev.width, prev.height))
+            } else {
+                (true, (x, y, width, height))
+            };
+            let set_visible = !prev.visible;
+            *slot = Some(AppliedWvState {
+                x: next_rect.0,
+                y: next_rect.1,
+                width: next_rect.2,
+                height: next_rect.3,
+                visible: true,
+            });
+            ApplyActions {
+                set_bounds,
+                set_visible,
+            }
+        }
+        None => {
+            *slot = Some(AppliedWvState {
+                x,
+                y,
+                width,
+                height,
+                visible: true,
+            });
+            ApplyActions {
+                set_bounds: true,
+                set_visible: true,
+            }
+        }
+    }
+}
+
+fn plan_slot_hide(slot: &mut Option<AppliedWvState>) -> ApplyActions {
+    match slot {
+        Some(prev) => {
+            let set_visible = prev.visible;
+            prev.visible = false;
+            ApplyActions {
+                set_bounds: false,
+                set_visible,
+            }
+        }
+        None => {
+            // NaN sentinel guarantees a never-positioned hidden slot cannot
+            // falsely match a subsequent show at (0, 0, 0, 0).
+            *slot = Some(AppliedWvState {
+                x: f64::NAN,
+                y: f64::NAN,
+                width: f64::NAN,
+                height: f64::NAN,
+                visible: false,
+            });
+            ApplyActions {
+                set_bounds: false,
+                set_visible: true,
+            }
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct LayoutCache {
+    chrome: Option<AppliedWvState>,
+    tabs: HashMap<u64, AppliedWvState>,
+    side_panel: Option<AppliedWvState>,
+    divider: Option<AppliedWvState>,
+    divider_z_dirty: bool,
+    scale_factor: Option<f64>,
+}
+
+impl LayoutCache {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn invalidate(&mut self) {
+        self.chrome = None;
+        self.tabs.clear();
+        self.side_panel = None;
+        self.divider = None;
+        self.divider_z_dirty = true;
+    }
+
+    fn invalidate_divider_z(&mut self) {
+        self.divider_z_dirty = true;
+    }
+
+    fn update_scale_factor(&mut self, scale_factor: f64) -> bool {
+        let changed = match self.scale_factor {
+            Some(prev) => (prev - scale_factor).abs() > 1e-4,
+            None => true,
+        };
+        self.scale_factor = Some(scale_factor);
+        changed
+    }
+
+    fn plan_chrome_show(&mut self, x: f64, y: f64, width: f64, height: f64) -> ApplyActions {
+        plan_slot_show(&mut self.chrome, x, y, width, height)
+    }
+
+    fn plan_chrome_hide(&mut self) -> ApplyActions {
+        plan_slot_hide(&mut self.chrome)
+    }
+
+    fn plan_tab_show(&mut self, id: u64, x: f64, y: f64, width: f64, height: f64) -> ApplyActions {
+        let mut slot = self.tabs.get(&id).copied();
+        let actions = plan_slot_show(&mut slot, x, y, width, height);
+        if let Some(state) = slot {
+            self.tabs.insert(id, state);
+        }
+        actions
+    }
+
+    fn plan_tab_hide(&mut self, id: u64) -> ApplyActions {
+        let mut slot = self.tabs.get(&id).copied();
+        let actions = plan_slot_hide(&mut slot);
+        if let Some(state) = slot {
+            self.tabs.insert(id, state);
+        }
+        actions
+    }
+
+    fn remove_tab(&mut self, id: u64) {
+        self.tabs.remove(&id);
+    }
+
+    fn plan_side_panel_show(&mut self, x: f64, y: f64, width: f64, height: f64) -> ApplyActions {
+        plan_slot_show(&mut self.side_panel, x, y, width, height)
+    }
+
+    fn plan_side_panel_hide(&mut self) -> ApplyActions {
+        plan_slot_hide(&mut self.side_panel)
+    }
+
+    /// Returns `(actions, bring_to_front)` for showing the split divider.
+    fn plan_divider_show(
+        &mut self,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    ) -> (ApplyActions, bool) {
+        let actions = plan_slot_show(&mut self.divider, x, y, width, height);
+        let raise = actions.set_bounds || actions.set_visible || self.divider_z_dirty;
+        self.divider_z_dirty = false;
+        (actions, raise)
+    }
+
+    fn plan_divider_hide(&mut self) -> ApplyActions {
+        self.divider_z_dirty = false;
+        plan_slot_hide(&mut self.divider)
+    }
+}
+
+fn invalidate_layout_cache() {
+    LAYOUT_CACHE.with(|c| c.borrow_mut().invalidate());
+}
+
+fn invalidate_divider_z() {
+    LAYOUT_CACHE.with(|c| c.borrow_mut().invalidate_divider_z());
 }
 
 fn side_panel_has_webview() -> bool {
@@ -1202,6 +1486,7 @@ fn close_side_panel_view() {
             let _ = wv.set_visible(false);
         }
     });
+    invalidate_layout_cache();
 }
 
 /// Remembers the split ratio in Settings (debounced save) so new
@@ -1290,17 +1575,27 @@ fn position_split_divider(geom: Option<(f64, f64)>, y: f64, h: f64) {
         };
         match geom {
             Some((left_w, avail_w)) => {
-                let _ = wv.set_bounds(Rect {
-                    position: LogicalPosition::new(left_w, y).into(),
-                    size: LogicalSize::new(split_view::DIVIDER_WIDTH, h).into(),
+                let (actions, need_raise) = LAYOUT_CACHE.with(|lc| {
+                    lc.borrow_mut()
+                        .plan_divider_show(left_w, y, split_view::DIVIDER_WIDTH, h)
                 });
-                let _ = wv.set_visible(true);
+                if actions.set_bounds {
+                    let _ = wv.set_bounds(Rect {
+                        position: LogicalPosition::new(left_w, y).into(),
+                        size: LogicalSize::new(split_view::DIVIDER_WIDTH, h).into(),
+                    });
+                }
+                if actions.set_visible {
+                    let _ = wv.set_visible(true);
+                }
                 // The strip is built before every tab WebView, so in
                 // child-window z-order it starts underneath them and
                 // can end up painted over / unhittable; raise it
-                // whenever it is (re)positioned so it stays topmost
-                // in the gap.
-                platform::bring_to_front(wv);
+                // whenever it is shown, moved, resized, or its z-order
+                // is invalidated.
+                if need_raise {
+                    platform::bring_to_front(wv);
+                }
                 let key = (left_w.round() as i64, avail_w.round() as i64);
                 if SPLIT_DIVIDER_GEOM.with(|g| g.get()) != Some(key) {
                     SPLIT_DIVIDER_GEOM.with(|g| g.set(Some(key)));
@@ -1311,7 +1606,10 @@ fn position_split_divider(geom: Option<(f64, f64)>, y: f64, h: f64) {
                 }
             }
             None => {
-                let _ = wv.set_visible(false);
+                let actions = LAYOUT_CACHE.with(|lc| lc.borrow_mut().plan_divider_hide());
+                if actions.set_visible {
+                    let _ = wv.set_visible(false);
+                }
                 SPLIT_DIVIDER_GEOM.with(|g| g.set(None));
             }
         }
@@ -1578,19 +1876,23 @@ fn layout_views(
 
     let prev_hidden = CHROME_HIDDEN.swap(is_fs, std::sync::atomic::Ordering::Relaxed);
     if is_fs {
-        if !prev_hidden {
+        let actions = LAYOUT_CACHE.with(|lc| lc.borrow_mut().plan_chrome_hide());
+        if actions.set_visible || !prev_hidden {
             let _ = chrome.set_visible(false);
             platform::set_chrome_overlay_visible(chrome, false);
         }
     } else {
-        if prev_hidden {
+        let actions = LAYOUT_CACHE.with(|lc| lc.borrow_mut().plan_chrome_show(0.0, 0.0, win_w, chrome_total_h));
+        if actions.set_visible || prev_hidden {
             let _ = chrome.set_visible(true);
             platform::set_chrome_overlay_visible(chrome, true);
         }
-        let _ = chrome.set_bounds(Rect {
-            position: LogicalPosition::new(0.0, 0.0).into(),
-            size: LogicalSize::new(win_w, chrome_total_h).into(),
-        });
+        if actions.set_bounds {
+            let _ = chrome.set_bounds(Rect {
+                position: LogicalPosition::new(0.0, 0.0).into(),
+                size: LogicalSize::new(win_w, chrome_total_h).into(),
+            });
+        }
         let dropdown_rect = CHROME_DROPDOWN_RECT.with(|c| c.get());
         platform::sync_chrome_overlay_size(chrome, win_w, chrome_total_h, chrome_h, dropdown_rect);
     }
@@ -1616,19 +1918,32 @@ fn layout_views(
 
         for tab in tabs {
             if tab.id == sg.left_id {
-                let _ = tab.webview.set_visible(true);
-                let _ = tab.webview.set_bounds(Rect {
-                    position: LogicalPosition::new(0.0, ch).into(),
-                    size: LogicalSize::new(left_w, content_h).into(),
-                });
+                let actions = LAYOUT_CACHE.with(|lc| lc.borrow_mut().plan_tab_show(tab.id, 0.0, ch, left_w, content_h));
+                if actions.set_visible {
+                    let _ = tab.webview.set_visible(true);
+                }
+                if actions.set_bounds {
+                    let _ = tab.webview.set_bounds(Rect {
+                        position: LogicalPosition::new(0.0, ch).into(),
+                        size: LogicalSize::new(left_w, content_h).into(),
+                    });
+                }
             } else if tab.id == sg.right_id {
-                let _ = tab.webview.set_visible(true);
-                let _ = tab.webview.set_bounds(Rect {
-                    position: LogicalPosition::new(right_x, ch).into(),
-                    size: LogicalSize::new(right_w, content_h).into(),
-                });
+                let actions = LAYOUT_CACHE.with(|lc| lc.borrow_mut().plan_tab_show(tab.id, right_x, ch, right_w, content_h));
+                if actions.set_visible {
+                    let _ = tab.webview.set_visible(true);
+                }
+                if actions.set_bounds {
+                    let _ = tab.webview.set_bounds(Rect {
+                        position: LogicalPosition::new(right_x, ch).into(),
+                        size: LogicalSize::new(right_w, content_h).into(),
+                    });
+                }
             } else {
-                let _ = tab.webview.set_visible(false);
+                let actions = LAYOUT_CACHE.with(|lc| lc.borrow_mut().plan_tab_hide(tab.id));
+                if actions.set_visible {
+                    let _ = tab.webview.set_visible(false);
+                }
             }
         }
         platform::update_split_divider(true, left_w, ch, content_h, avail_w);
@@ -1640,12 +1955,22 @@ fn layout_views(
     } else {
         for tab in tabs {
             let is_active = tab.id == active_tab_id;
-            let _ = tab.webview.set_visible(is_active);
             if is_active {
-                let _ = tab.webview.set_bounds(Rect {
-                    position: LogicalPosition::new(0.0, ch).into(),
-                    size: LogicalSize::new(avail_w, content_h).into(),
-                });
+                let actions = LAYOUT_CACHE.with(|lc| lc.borrow_mut().plan_tab_show(tab.id, 0.0, ch, avail_w, content_h));
+                if actions.set_visible {
+                    let _ = tab.webview.set_visible(true);
+                }
+                if actions.set_bounds {
+                    let _ = tab.webview.set_bounds(Rect {
+                        position: LogicalPosition::new(0.0, ch).into(),
+                        size: LogicalSize::new(avail_w, content_h).into(),
+                    });
+                }
+            } else {
+                let actions = LAYOUT_CACHE.with(|lc| lc.borrow_mut().plan_tab_hide(tab.id));
+                if actions.set_visible {
+                    let _ = tab.webview.set_visible(false);
+                }
             }
         }
         platform::update_split_divider(false, 0.0, ch, content_h, avail_w);
@@ -1662,20 +1987,30 @@ fn layout_views(
         if let Some(wv) = c.borrow().as_ref() {
             match side_panel::panel_rect(win_w, win_h, ch, panel_open, side_panel::DEFAULT_WIDTH) {
                 Some((x, y, w, h)) => {
-                    let _ = wv.set_bounds(Rect {
-                        position: LogicalPosition::new(x, y).into(),
-                        size: LogicalSize::new(w, h).into(),
-                    });
-                    let _ = wv.set_visible(true);
+                    let actions = LAYOUT_CACHE.with(|lc| lc.borrow_mut().plan_side_panel_show(x, y, w, h));
+                    if actions.set_bounds {
+                        let _ = wv.set_bounds(Rect {
+                            position: LogicalPosition::new(x, y).into(),
+                            size: LogicalSize::new(w, h).into(),
+                        });
+                    }
+                    if actions.set_visible {
+                        let _ = wv.set_visible(true);
+                    }
                 }
                 None => {
-                    let _ = wv.set_visible(false);
+                    let actions = LAYOUT_CACHE.with(|lc| lc.borrow_mut().plan_side_panel_hide());
+                    if actions.set_visible {
+                        let _ = wv.set_visible(false);
+                    }
                 }
             }
         }
     });
     if dropdown_extra > 0 {
         platform::bring_to_front(chrome);
+        // Ensure the split divider re-raises once the dropdown closes.
+        invalidate_divider_z();
     }
 }
 
@@ -2257,6 +2592,9 @@ fn main() {
 
     {
         let g = data.read().unwrap();
+        LAYOUT_CACHE.with(|c| {
+            c.borrow_mut().update_scale_factor(window.scale_factor());
+        });
         layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, init_ch, 0);
         sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
     }
@@ -2292,6 +2630,7 @@ fn main() {
                         let _ = wv.set_visible(false);
                     }
                     ext_popup_for.clear();
+                    invalidate_layout_cache();
                 }
                 if focused_ev {
                     publish_self_window(ipc_port, &tabs, active_tab_id);
@@ -2306,15 +2645,44 @@ fn main() {
             Event::WindowEvent {
                 event:
                     WindowEvent::Resized(_)
-                    | WindowEvent::Moved(_)
                     | WindowEvent::ScaleFactorChanged { .. },
                 ..
             } => {
+                let sf = window.scale_factor();
+                LAYOUT_CACHE.with(|c| {
+                    let mut cache = c.borrow_mut();
+                    cache.update_scale_factor(sf);
+                    cache.invalidate();
+                });
                 let ch = {
                     let g = data.read().unwrap();
                     chrome_height(&g, find_bar_open, dl_bar_open)
                 };
                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Moved(_),
+                ..
+            } => {
+                // Ordinary moves on the same monitor keep identical logical
+                // rects; only relayout when the window crosses DPI scales.
+                let sf = window.scale_factor();
+                let sf_changed = LAYOUT_CACHE.with(|c| {
+                    let mut cache = c.borrow_mut();
+                    if cache.update_scale_factor(sf) {
+                        cache.invalidate();
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if sf_changed {
+                    let ch = {
+                        let g = data.read().unwrap();
+                        chrome_height(&g, find_bar_open, dl_bar_open)
+                    };
+                    layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                }
             }
             Event::UserEvent(ue) => match ue {
                 UserEvent::Gamepad(ev) => {
@@ -2417,6 +2785,7 @@ fn main() {
                             let g = data.read().unwrap();
                             chrome_height(&g, find_bar_open, dl_bar_open)
                         };
+                        invalidate_layout_cache();
                         layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                     }
                 }
@@ -2569,6 +2938,7 @@ fn main() {
                     publish_self_window(ipc_port, &tabs, active_tab_id);
                     {
                         let _s_lv = perf::span("tab.layout_views");
+                        invalidate_divider_z();
                         layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                     }
                     {
@@ -2758,6 +3128,7 @@ fn main() {
                             Ok(wv) => {
                                 let _ = wv.set_visible(false);
                                 SIDE_PANEL_WV.with(|c| *c.borrow_mut() = Some(wv));
+                                invalidate_layout_cache();
                             }
                             Err(e) => {
                                 eprintln!("extension side panel warm-up failed: {e}");
@@ -2949,12 +3320,14 @@ fn main() {
                                         let _ = wv.set_visible(false);
                                     }
                                     ext_popup_for.clear();
+                                    invalidate_layout_cache();
                                 }
                                 active_tab_id = id;
                                 active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
                                 dropdown_extra = 0;
                                 CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                invalidate_divider_z();
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                 refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
@@ -2967,6 +3340,7 @@ fn main() {
                             if let Some(pos) = tabs.iter().position(|t| t.id == id) {
                                 let _s = perf::span("tab.close");
                                 let removed = tabs.remove(pos);
+                                LAYOUT_CACHE.with(|c| c.borrow_mut().remove_tab(id));
                                 closed_urls.push(removed.url);
                                 split_groups.retain(|sg| sg.left_id != id && sg.right_id != id);
                                 if tabs.is_empty() {
@@ -3002,6 +3376,7 @@ fn main() {
                                 let url = tabs[pos].url.clone();
                                 if std::process::Command::new(exe).arg(&url).spawn().is_ok() {
                                     tabs.remove(pos);
+                                    LAYOUT_CACHE.with(|c| c.borrow_mut().remove_tab(id));
                                     split_groups.retain(|sg| sg.left_id != id && sg.right_id != id);
                                     if active_tab_id == id {
                                         let next_idx = pos.min(tabs.len() - 1);
@@ -3053,6 +3428,7 @@ fn main() {
                                 dropdown_extra = 0;
                                 CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                invalidate_divider_z();
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                 refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
@@ -3085,6 +3461,7 @@ fn main() {
                                 }
                                 let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                invalidate_divider_z();
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             }
@@ -3136,6 +3513,7 @@ fn main() {
                                 }
                                 let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                invalidate_divider_z();
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             }
@@ -3152,6 +3530,7 @@ fn main() {
                                 if let Some(id) = tab_id {
                                     if let Some(pos) = tabs.iter().position(|t| t.id == id) {
                                         tabs.remove(pos);
+                                        LAYOUT_CACHE.with(|c| c.borrow_mut().remove_tab(id));
                                         split_groups.retain(|sg| sg.left_id != id && sg.right_id != id);
                                     }
                                     if tabs.is_empty() {
@@ -3549,6 +3928,7 @@ fn main() {
                                     let _ = wv.set_visible(false);
                                 }
                                 ext_popup_for.clear();
+                                invalidate_layout_cache();
                             }
                             // Nor keep its side panel docked.
                             if side_panel_for == id {
@@ -3625,6 +4005,7 @@ fn main() {
                                     let _ = wv.set_visible(false);
                                 }
                                 ext_popup_for.clear();
+                                invalidate_layout_cache();
                             } else {
                                 let info = cached_extensions
                                     .read()
@@ -3713,6 +4094,7 @@ fn main() {
                                                         let g = data.read().unwrap();
                                                         chrome_height(&g, find_bar_open, dl_bar_open)
                                                     };
+                                                    invalidate_layout_cache();
                                                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                                                     SIDE_PANEL_WV.with(|c| {
                                                         if let Some(wv) = c.borrow().as_ref() {
@@ -3745,10 +4127,13 @@ fn main() {
                                                 }
                                             }
                                             extensions::ExtensionOpenTarget::Options(rel) => {
-                                                if let Some(wv) = &ext_popup {
-                                                    let _ = wv.set_visible(false);
+                                                if !ext_popup_for.is_empty() {
+                                                    if let Some(wv) = &ext_popup {
+                                                        let _ = wv.set_visible(false);
+                                                    }
+                                                    ext_popup_for.clear();
+                                                    invalidate_layout_cache();
                                                 }
-                                                ext_popup_for.clear();
                                                 // Options pages get a full-size
                                                 // tab, not the popup-sized box.
                                                 let _ = proxy.send_event(UserEvent::OpenNewTab {
@@ -3771,6 +4156,7 @@ fn main() {
                                                     let _ = wv.set_visible(true);
                                                     platform::bring_to_front(wv);
                                                     ext_popup_for = info.id.clone();
+                                                    invalidate_layout_cache();
                                                 } else {
                                                     // The overlay was not warmed
                                                     // up (warm-up failed, or the
@@ -3807,10 +4193,13 @@ fn main() {
                             }
                         }
                         IpcMsg::OpenExtensionOptions { id } => {
-                            if let Some(wv) = &ext_popup {
-                                let _ = wv.set_visible(false);
+                            if !ext_popup_for.is_empty() {
+                                if let Some(wv) = &ext_popup {
+                                    let _ = wv.set_visible(false);
+                                }
+                                ext_popup_for.clear();
+                                invalidate_layout_cache();
                             }
-                            ext_popup_for.clear();
                             let info = cached_extensions
                                 .read()
                                 .ok()
@@ -3856,10 +4245,13 @@ fn main() {
                             }
                         }
                         IpcMsg::CloseExtensionPopup => {
-                            if let Some(wv) = &ext_popup {
-                                let _ = wv.set_visible(false);
+                            if !ext_popup_for.is_empty() {
+                                if let Some(wv) = &ext_popup {
+                                    let _ = wv.set_visible(false);
+                                }
+                                ext_popup_for.clear();
+                                invalidate_layout_cache();
                             }
-                            ext_popup_for.clear();
                         }
                         IpcMsg::ToggleWorkMode | IpcMsg::SetCrt { .. } => {
                             let theme_json = {
@@ -4526,6 +4918,7 @@ fn main() {
                         }
                         IpcMsg::ChromeReady => {
                             LAST_CHROME_UI_JS.with(|last| *last.borrow_mut() = None);
+                            invalidate_layout_cache();
                             let g = data.read().unwrap();
                             let ch = chrome_height(&g, find_bar_open, dl_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
@@ -4535,6 +4928,7 @@ fn main() {
                                 std::sync::atomic::AtomicBool::new(false);
                             if !CHROME_READY_MARKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
                                 perf::mark("startup.chrome_ready", "");
+                                refresh_detected_browsers_async();
                             }
                             refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                             refresh_other_windows_async(&proxy);
@@ -4773,5 +5167,201 @@ mod tests {
             assert!(bytes.starts_with(b"RIFF"), "{n} should be RIFF WAV");
         }
         assert!(lookup_sfx_wav("/sfx/missing.wav").is_none());
+    }
+
+    #[test]
+    fn test_layout_cache_skips_unchanged_and_applies_moved_or_resized() {
+        let mut cache = LayoutCache::new();
+        assert_eq!(
+            cache.plan_chrome_show(0.0, 0.0, 1280.0, 84.0),
+            ApplyActions {
+                set_bounds: true,
+                set_visible: true,
+            }
+        );
+        // Identical rect and tiny sub-0.01 drift are skipped.
+        assert_eq!(
+            cache.plan_chrome_show(0.0, 0.0, 1280.0, 84.0),
+            ApplyActions {
+                set_bounds: false,
+                set_visible: false,
+            }
+        );
+        assert_eq!(
+            cache.plan_chrome_show(0.005, -0.004, 1280.009, 83.995),
+            ApplyActions {
+                set_bounds: false,
+                set_visible: false,
+            }
+        );
+        // Move or resize beyond 0.01 px reapplies bounds only.
+        assert_eq!(
+            cache.plan_chrome_show(0.0, 0.0, 1280.5, 84.0),
+            ApplyActions {
+                set_bounds: true,
+                set_visible: false,
+            }
+        );
+        assert_eq!(
+            cache.plan_tab_show(1, 0.0, 84.0, 1280.0, 636.0),
+            ApplyActions {
+                set_bounds: true,
+                set_visible: true,
+            }
+        );
+        assert_eq!(
+            cache.plan_tab_show(1, 0.0, 84.0, 1280.0, 636.0),
+            ApplyActions {
+                set_bounds: false,
+                set_visible: false,
+            }
+        );
+        assert_eq!(
+            cache.plan_tab_show(1, 10.0, 84.0, 1270.0, 636.0),
+            ApplyActions {
+                set_bounds: true,
+                set_visible: false,
+            }
+        );
+        // Divider skips bounds, visibility, and z-raise when unchanged.
+        assert_eq!(
+            cache.plan_divider_show(640.0, 84.0, 6.0, 636.0),
+            (
+                ApplyActions {
+                    set_bounds: true,
+                    set_visible: true,
+                },
+                true
+            )
+        );
+        assert_eq!(
+            cache.plan_divider_show(640.0, 84.0, 6.0, 636.0),
+            (
+                ApplyActions {
+                    set_bounds: false,
+                    set_visible: false,
+                },
+                false
+            )
+        );
+    }
+
+    #[test]
+    fn test_layout_cache_visibility_toggles_and_invalidate() {
+        let mut cache = LayoutCache::new();
+        assert_eq!(
+            cache.plan_tab_show(7, 0.0, 84.0, 1280.0, 636.0),
+            ApplyActions {
+                set_bounds: true,
+                set_visible: true,
+            }
+        );
+        // First hide toggles visibility only; second hide is a no-op.
+        assert_eq!(
+            cache.plan_tab_hide(7),
+            ApplyActions {
+                set_bounds: false,
+                set_visible: true,
+            }
+        );
+        assert_eq!(
+            cache.plan_tab_hide(7),
+            ApplyActions {
+                set_bounds: false,
+                set_visible: false,
+            }
+        );
+        // Re-showing at the same rect toggles visibility without set_bounds.
+        assert_eq!(
+            cache.plan_tab_show(7, 0.0, 84.0, 1280.0, 636.0),
+            ApplyActions {
+                set_bounds: false,
+                set_visible: true,
+            }
+        );
+        // Side panel starts unpositioned; hiding records hidden and never
+        // falsely matches a zero rect on a later show.
+        assert_eq!(
+            cache.plan_side_panel_hide(),
+            ApplyActions {
+                set_bounds: false,
+                set_visible: true,
+            }
+        );
+        assert_eq!(
+            cache.plan_side_panel_hide(),
+            ApplyActions {
+                set_bounds: false,
+                set_visible: false,
+            }
+        );
+        assert_eq!(
+            cache.plan_side_panel_show(0.0, 0.0, 0.0, 0.0),
+            ApplyActions {
+                set_bounds: true,
+                set_visible: true,
+            }
+        );
+        // Divider z-order invalidation raises without touching bounds/visibility.
+        assert_eq!(
+            cache.plan_divider_show(640.0, 84.0, 6.0, 636.0),
+            (
+                ApplyActions {
+                    set_bounds: true,
+                    set_visible: true,
+                },
+                true
+            )
+        );
+        cache.invalidate_divider_z();
+        assert_eq!(
+            cache.plan_divider_show(640.0, 84.0, 6.0, 636.0),
+            (
+                ApplyActions {
+                    set_bounds: false,
+                    set_visible: false,
+                },
+                true
+            )
+        );
+        // Full invalidation forces reapply across every slot.
+        cache.invalidate();
+        assert_eq!(
+            cache.plan_tab_show(7, 0.0, 84.0, 1280.0, 636.0),
+            ApplyActions {
+                set_bounds: true,
+                set_visible: true,
+            }
+        );
+        assert_eq!(
+            cache.plan_divider_show(640.0, 84.0, 6.0, 636.0),
+            (
+                ApplyActions {
+                    set_bounds: true,
+                    set_visible: true,
+                },
+                true
+            )
+        );
+    }
+
+    #[test]
+    fn test_layout_cache_remove_tab_and_scale_factor() {
+        let mut cache = LayoutCache::new();
+        cache.plan_tab_show(42, 0.0, 84.0, 1280.0, 636.0);
+        assert!(cache.tabs.contains_key(&42));
+        cache.remove_tab(42);
+        assert!(!cache.tabs.contains_key(&42));
+        // After pruning, showing the same id again reapplies bounds & visibility.
+        assert_eq!(
+            cache.plan_tab_show(42, 0.0, 84.0, 1280.0, 636.0),
+            ApplyActions {
+                set_bounds: true,
+                set_visible: true,
+            }
+        );
+        assert!(cache.update_scale_factor(1.0));
+        assert!(!cache.update_scale_factor(1.0));
+        assert!(cache.update_scale_factor(1.5));
     }
 }
