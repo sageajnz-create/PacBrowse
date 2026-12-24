@@ -5,16 +5,55 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>No Internet — GridCade</title>
 <style>
+    :root {
+        --font-display: 'Bahnschrift', 'Franklin Gothic Medium', 'Trebuchet MS', sans-serif;
+        --font-mono: 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace;
+        --font-ui: 'Bahnschrift', 'Trebuchet MS', 'Corbel', sans-serif;
+        --c-void: #0c0d10;
+        --c-chassis: #0e1014;
+        --c-panel: #16191f;
+        --c-panel-hi: #1e222a;
+        --ink-1: #e8e2d4;
+        --ink-2: #bfb7a6;
+        --ink-3: #999182;
+        --accent: #df7d44;
+        --accent-2: #52b8ae;
+        --signal-ok: #7fb87a;
+        --signal-err: #d95c4f;
+        --rule: rgba(232, 226, 212, 0.13);
+        --rule-hi: rgba(82, 184, 174, 0.42);
+        --crosshatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath d='M0 8L8 0M-2 2L2 -2M6 10L10 6' stroke='%23e8e2d4' stroke-opacity='0.05' stroke-width='0.75'/%3E%3Cpath d='M0 0L8 8M-2 6L2 10M6 -2L10 2' stroke='%23e8e2d4' stroke-opacity='0.035' stroke-width='0.75'/%3E%3C/svg%3E");
+        --stage-scrim: rgba(12, 13, 16, 0.78);
+    }
+    html[data-mode="light"] {
+        --c-void: #dcd6c8;
+        --c-chassis: #e6e1d6;
+        --c-panel: #efebe2;
+        --c-panel-hi: #e2dcd0;
+        --ink-1: #191714;
+        --ink-2: #3a352f;
+        --ink-3: #524c44;
+        --accent: #a34717;
+        --accent-2: #126862;
+        --signal-err: #a83328;
+        --rule: rgba(25, 23, 20, 0.16);
+        --rule-hi: rgba(18, 104, 98, 0.42);
+        --crosshatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath d='M0 8L8 0M-2 2L2 -2M6 10L10 6' stroke='%23191714' stroke-opacity='0.05' stroke-width='0.75'/%3E%3Cpath d='M0 0L8 8M-2 6L2 10M6 -2L10 2' stroke='%23191714' stroke-opacity='0.035' stroke-width='0.75'/%3E%3C/svg%3E");
+        --stage-scrim: rgba(220, 214, 200, 0.84);
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background:
-            radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.25) 0%, rgba(5, 7, 14, 0.9) 70%),
-            url("/*ARCADE_BG_DATA_URI*/") center / cover no-repeat fixed #05070e;
-        color: #f1f5f9;
-        font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+        background-color: var(--c-void);
+        background-image: url("/*ARCADE_BG_DATA_URI*/");
+        background-position: center;
+        background-size: cover;
+        background-repeat: no-repeat;
+        background-attachment: fixed;
+        color: var(--ink-1);
+        font-family: var(--font-ui);
         display: flex;
         flex-direction: column;
     }
@@ -25,10 +64,10 @@
         align-items: center;
         justify-content: space-between;
         gap: 14px;
-        background: linear-gradient(180deg, rgba(15, 23, 42, 0.92) 0%, rgba(9, 14, 28, 0.88) 100%);
-        backdrop-filter: blur(14px);
-        border-bottom: 1.5px solid rgba(248, 113, 113, 0.42);
-        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        background-color: var(--c-chassis);
+        background-image: var(--crosshatch);
+        border-bottom: 1px solid var(--rule);
+        box-shadow: 0 2px 0 rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(232, 226, 212, 0.08);
         flex-shrink: 0;
         z-index: 20;
     }
@@ -36,27 +75,39 @@
     .offline-badge {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
-        background: rgba(248, 113, 113, 0.16);
-        border: 1px solid rgba(248, 113, 113, 0.4);
-        color: #fca5a5;
-        padding: 5px 12px;
-        border-radius: 999px;
-        font-size: 12.5px;
+        gap: 6px;
+        background: rgba(217, 92, 79, 0.14);
+        border: 1px solid var(--signal-err);
+        color: var(--signal-err);
+        padding: 4px 10px;
+        border-radius: 2px;
+        font-family: var(--font-mono);
+        font-size: 11px;
         font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45);
     }
     .retry-btn {
-        background: linear-gradient(135deg, #3b82f6, #1d4ed8);
-        color: #fff;
-        border: none;
-        border-radius: 8px;
+        background: var(--accent);
+        color: var(--c-void);
+        border: 1px solid rgba(0, 0, 0, 0.3);
+        border-radius: 3px;
         padding: 6px 14px;
+        font-family: var(--font-display);
         font-size: 12.5px;
         font-weight: 700;
+        letter-spacing: 0.03em;
         cursor: pointer;
         white-space: nowrap;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 2px 2px 0 rgba(0, 0, 0, 0.55);
+        transition: background-color 0.12s ease, transform 0.1s ease;
     }
-    .retry-btn:hover { background: linear-gradient(135deg, #60a5fa, #2563eb); }
+    .retry-btn:hover { background: var(--accent-2); }
+    .retry-btn:active { transform: translate(1px, 1px); }
+    html[data-mode="light"] .retry-btn { color: #efebe2; }
+    html[data-mode="light"] .offline-badge { box-shadow: 2px 2px 0 rgba(25, 23, 20, 0.2); }
+    html[data-mode="light"] .offline-topbar { box-shadow: 0 2px 0 rgba(25, 23, 20, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.4); }
     .topbar-hud { display: flex; align-items: center; gap: 16px; }
     .topbar-controls { display: flex; align-items: center; gap: 6px; }
     .stage-container {
@@ -67,6 +118,11 @@
         display: flex;
         align-items: center;
         justify-content: center;
+        background-color: var(--stage-scrim);
+        background-image: var(--crosshatch);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .retry-btn { transition: none !important; }
     }
     /*PACMAN_CSS*/
 </style>
@@ -90,7 +146,7 @@
         </div>
         <div class="topbar-controls">
             <div class="pac-sound-wrap pac-mode-wrap" id="pac-mode-wrap">
-                <button class="arcade-btn active" id="pac-btn-mode" type="button" title="Select Mode, Course, Skin &amp; Music">🏁 DX+ 5m ▾</button>
+                <button class="arcade-btn active" id="pac-btn-mode" type="button" title="Mode, map, skin &amp; music">🏁 DX+ 5m ▾</button>
                 <div class="pac-mixer-pop pac-mode-pop" id="pac-mode-pop">
                     <div class="pac-mixer-head">
                         <span class="pac-mixer-title">🏁 Championship Edition DX+</span>
@@ -140,7 +196,7 @@
             <button class="arcade-btn" id="pac-btn-pause" type="button">⏸ Pause</button>
             <button class="arcade-btn" id="pac-btn-restart" type="button">↻ Restart</button>
             <div class="pac-sound-wrap" id="pac-sound-wrap">
-                <button class="arcade-btn active" id="pac-btn-mute" type="button" title="Arcade Options: Audio, CRT &amp; Turbo (M to mute)">🎛️ 85% ▾</button>
+                <button class="arcade-btn active" id="pac-btn-mute" type="button" title="Audio, scanlines &amp; speed">🎛️ 85% ▾</button>
                 <div class="pac-mixer-pop pac-options-pop" id="pac-mixer-pop">
                     <div class="pac-mixer-head">
                         <span class="pac-mixer-title">🎛️ Arcade Options</span>
@@ -214,7 +270,7 @@
                     <div class="overlay-sub" id="pacman-overlay-sub">Click anywhere or press any Arrow Key to start!</div>
                     <div class="pac-ov-results" id="pac-ov-results"></div>
                     <form class="pause-search-form" id="pause-search-form">
-                        <input id="pause-search-input" type="text" placeholder="Search Google or open URL in new tab..." autocomplete="off" />
+                        <input id="pause-search-input" type="text" placeholder="Search or enter a site..." autocomplete="off" />
                         <button class="pause-search-btn" type="submit">Open Tab</button>
                     </form>
                     <div class="overlay-actions">

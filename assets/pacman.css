@@ -13,30 +13,34 @@
 
 .pacman-canvas-frame {
     position: relative;
-    border-radius: 16px;
+    border-radius: 6px;
     overflow: hidden;
-    border: 1.5px solid rgba(59, 130, 246, 0.38);
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
     box-shadow:
-        0 22px 64px rgba(0, 0, 0, 0.72),
-        0 0 46px rgba(37, 99, 235, 0.24),
-        inset 0 1px 0 rgba(255, 255, 255, 0.12);
-    background: #040710;
-    transition: border-color 0.22s ease, box-shadow 0.22s ease, opacity 0.25s ease;
+        inset 0 1px 0 rgba(232, 226, 212, 0.08),
+        inset 0 0 0 2px rgba(0, 0, 0, 0.55),
+        3px 3px 0 rgba(0, 0, 0, 0.55);
+    background: var(--c-void, #0c0d10);
+    transition: border-color 0.22s ease, opacity 0.25s ease;
 }
 
 body:not(.game-active).has-landing .pacman-canvas-frame {
-    opacity: 0.95;
-    border-color: rgba(59, 130, 246, 0.28);
+    opacity: 0.96;
+    border-color: var(--rule, rgba(232, 226, 212, 0.13));
 }
 
 .pacman-stage-wrap:focus .pacman-canvas-frame,
 body.game-active .pacman-canvas-frame {
     opacity: 1;
-    border-color: rgba(56, 189, 248, 0.58);
+    border-color: var(--rule-hi, rgba(82, 184, 174, 0.42));
     box-shadow:
-        0 26px 76px rgba(0, 0, 0, 0.8),
-        0 0 54px rgba(37, 99, 235, 0.32),
-        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        inset 0 1px 0 rgba(232, 226, 212, 0.08),
+        inset 0 0 0 2px rgba(0, 0, 0, 0.55),
+        3px 3px 0 rgba(0, 0, 0, 0.65);
+}
+
+html.no-crt .pacman-stage-wrap.crt .pacman-canvas-frame::after {
+    display: none;
 }
 
 .pacman-stage-wrap.crt .pacman-canvas-frame::after {
@@ -85,51 +89,48 @@ body.invaders-active .pacman-stage-wrap.crt .pacman-canvas-frame::after {
 .arcade-game-tabs {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 4px;
-    border-radius: 999px;
-    background: rgba(15, 23, 42, 0.78);
-    border: 1px solid rgba(148, 163, 184, 0.24);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-    backdrop-filter: blur(8px);
+    gap: 3px;
+    padding: 3px;
+    border-radius: 4px;
+    background: var(--c-chassis, #0e1014);
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    box-shadow: inset 0 1px 0 rgba(232, 226, 212, 0.08), 2px 2px 0 rgba(0, 0, 0, 0.55);
 }
 .arcade-game-tab {
     appearance: none;
     border: 1px solid transparent;
     background: transparent;
-    color: #94a3b8;
-    font-size: 12.5px;
+    color: var(--ink-2, #bfb7a6);
+    font-family: var(--font-ui, 'Bahnschrift', 'Trebuchet MS', 'Corbel', sans-serif);
+    font-size: 12px;
     font-weight: 700;
-    letter-spacing: 0.3px;
-    padding: 6px 14px;
-    border-radius: 999px;
+    letter-spacing: 0.03em;
+    padding: 5px 12px;
+    border-radius: 3px;
     cursor: pointer;
-    transition: all 0.16s ease;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     display: inline-flex;
     align-items: center;
     gap: 6px;
 }
 .arcade-game-tab:hover {
-    color: #e2e8f0;
-    background: rgba(255, 255, 255, 0.06);
+    color: var(--ink-1, #e8e2d4);
+    background: var(--c-panel, #16191f);
 }
 .arcade-game-tab.active[data-game="pacman"] {
-    background: linear-gradient(135deg, rgba(255, 215, 0, 0.22), rgba(245, 158, 11, 0.18));
-    color: #ffd700;
-    border-color: rgba(255, 215, 0, 0.48);
-    box-shadow: 0 0 14px rgba(255, 215, 0, 0.22);
+    background: rgba(223, 125, 68, 0.16);
+    color: var(--accent, #df7d44);
+    border-color: var(--accent, #df7d44);
 }
 .arcade-game-tab.active[data-game="invaders"] {
-    background: linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(168, 85, 247, 0.22));
-    color: #38bdf8;
-    border-color: rgba(56, 189, 248, 0.5);
-    box-shadow: 0 0 14px rgba(56, 189, 248, 0.25);
+    background: rgba(82, 184, 174, 0.16);
+    color: var(--accent-2, #52b8ae);
+    border-color: var(--accent-2, #52b8ae);
 }
 .arcade-game-tab.active[data-game="chess"] {
-    background: linear-gradient(135deg, rgba(255, 209, 102, 0.24), rgba(76, 201, 240, 0.18));
-    color: #ffd166;
-    border-color: rgba(255, 209, 102, 0.52);
-    box-shadow: 0 0 14px rgba(255, 209, 102, 0.25);
+    background: var(--c-panel-hi, #1e222a);
+    color: var(--ink-1, #e8e2d4);
+    border-color: var(--accent, #df7d44);
 }
 
 /* Chess is turn-based: the analog game sticks and floating D-pad have nothing to drive
@@ -153,10 +154,11 @@ body.chess-active .pacman-stage-wrap.crt .pacman-canvas-frame::after {
     box-shadow: inset 0 0 calc(26px * var(--crt-strength, 1)) rgba(0, 0, 0, calc(0.38 * var(--crt-strength, 1)));
 }
 body.chess-active .pacman-canvas-frame {
-    border-color: rgba(216, 180, 106, 0.5);
+    border-color: rgba(223, 125, 68, 0.5);
     box-shadow:
-        0 24px 72px rgba(0, 0, 0, 0.75),
-        0 0 48px rgba(216, 180, 106, 0.18);
+        inset 0 1px 0 rgba(232, 226, 212, 0.08),
+        inset 0 0 0 2px rgba(0, 0, 0, 0.55),
+        3px 3px 0 rgba(0, 0, 0, 0.65);
 }
 .ov-game-tabs {
     margin-top: 2px;
@@ -169,8 +171,7 @@ body.work-mode .arcade-game-tabs {
 .pacman-overlay {
     position: absolute;
     inset: 0;
-    background: rgba(4, 6, 13, 0.74);
-    backdrop-filter: blur(6px);
+    background: rgba(12, 13, 16, 0.86);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -188,89 +189,96 @@ body.work-mode .arcade-game-tabs {
 }
 
 .overlay-title {
-    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
     font-size: clamp(24px, 3.2vw, 38px);
     font-weight: 900;
-    color: #ffd700;
-    text-shadow: 0 0 22px rgba(255, 215, 0, 0.6);
+    color: var(--accent, #df7d44);
+    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.72);
     letter-spacing: 3px;
 }
 
 .overlay-sub {
-    font-size: 14px;
-    color: #cbd5e1;
+    font-family: var(--font-ui, 'Bahnschrift', 'Trebuchet MS', 'Corbel', sans-serif);
+    font-size: 13.5px;
+    color: var(--ink-2, #bfb7a6);
     max-width: 340px;
     line-height: 1.45;
 }
 
 .overlay-btn {
     margin-top: 4px;
-    background: linear-gradient(135deg, #ffd700 0%, #f59e0b 100%);
-    color: #070a13;
-    border: none;
-    border-radius: 999px;
-    padding: 10px 28px;
+    background: var(--accent, #df7d44);
+    color: var(--c-void, #0c0d10);
+    border: 1px solid rgba(0, 0, 0, 0.3);
+    border-radius: 4px;
+    padding: 10px 26px;
+    font-family: var(--font-display, 'Bahnschrift', 'Franklin Gothic Medium', 'Trebuchet MS', sans-serif);
     font-size: 14px;
-    font-weight: 800;
-    letter-spacing: 0.8px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     cursor: pointer;
-    box-shadow: 0 6px 22px rgba(255, 215, 0, 0.4);
-    transition: transform 0.12s ease, box-shadow 0.12s ease;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 2px 2px 0 rgba(0, 0, 0, 0.55);
+    transition: transform 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .overlay-btn:hover {
-    transform: translateY(-1px) scale(1.04);
-    box-shadow: 0 8px 28px rgba(255, 215, 0, 0.6);
+    background: var(--accent-2, #52b8ae);
+    transform: translate(-1px, -1px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 3px 3px 0 rgba(0, 0, 0, 0.65);
 }
 
 /* TV / D-pad selection inside the pause overlay. */
 .menu-selected {
-    outline: 2px solid #ffd700 !important;
-    outline-offset: 3px !important;
-    box-shadow: 0 0 0 4px rgba(255, 215, 0, 0.16), 0 0 24px rgba(255, 215, 0, 0.55) !important;
-    transform: translateY(-1px) scale(1.03);
+    outline: 2px solid var(--accent-2, #52b8ae) !important;
+    outline-offset: 2px !important;
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.65) !important;
+    transform: translate(-1px, -1px);
 }
 
 .pause-search-form {
     display: none;
     align-items: center;
     width: min(360px, 90%);
-    background: rgba(15, 23, 42, 0.92);
-    border: 1.5px solid rgba(96, 165, 250, 0.4);
-    border-radius: 999px;
-    padding: 4px 6px 4px 14px;
+    background: var(--c-void, #0c0d10);
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.18));
+    border-radius: 4px;
+    padding: 4px 5px 4px 12px;
     gap: 8px;
     margin-top: 4px;
+    box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.35), 2px 2px 0 rgba(0, 0, 0, 0.45);
 }
 .pause-search-form.visible {
     display: flex;
 }
 .pause-search-form:focus-within {
-    border-color: #ffd700;
-    box-shadow: 0 0 18px rgba(255, 215, 0, 0.22);
+    border-color: var(--accent-2, #52b8ae);
 }
 .pause-search-form input {
     flex: 1;
     background: transparent;
     border: none;
     outline: none;
-    color: #f8fafc;
+    color: var(--ink-1, #e8e2d4);
+    font-family: var(--font-ui, 'Bahnschrift', 'Trebuchet MS', 'Corbel', sans-serif);
     font-size: 13px;
 }
-.pause-search-form input::placeholder { color: #64748b; }
+.pause-search-form input::placeholder { color: var(--ink-3, #999182); }
 .pause-search-btn {
-    background: linear-gradient(135deg, #3b82f6, #1d4ed8);
-    color: #fff;
-    border: none;
-    border-radius: 999px;
-    padding: 6px 14px;
+    background: var(--accent-2, #52b8ae);
+    color: var(--c-void, #0c0d10);
+    border: 1px solid rgba(0, 0, 0, 0.25);
+    border-radius: 3px;
+    padding: 5px 12px;
+    font-family: var(--font-display, 'Bahnschrift', 'Franklin Gothic Medium', 'Trebuchet MS', sans-serif);
     font-size: 12px;
     font-weight: 700;
     cursor: pointer;
     white-space: nowrap;
+    transition: background-color 0.12s ease;
 }
 .pause-search-btn:hover {
-    background: linear-gradient(135deg, #60a5fa, #2563eb);
+    background: var(--accent, #df7d44);
 }
 .overlay-actions {
     display: flex;
@@ -288,25 +296,28 @@ body.arcade-only .overlay-btn-secondary {
 }
 .overlay-btn-secondary {
     display: none;
-    background: rgba(30, 41, 59, 0.9);
-    color: #cbd5e1;
-    border: 1px solid rgba(148, 163, 184, 0.3);
-    border-radius: 999px;
-    padding: 10px 20px;
+    background: var(--c-panel-hi, #1e222a);
+    color: var(--ink-1, #e8e2d4);
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    border-radius: 4px;
+    padding: 10px 18px;
+    font-family: var(--font-display, 'Bahnschrift', 'Franklin Gothic Medium', 'Trebuchet MS', sans-serif);
     font-size: 13px;
     font-weight: 700;
     cursor: pointer;
-    transition: background 0.15s, color 0.15s;
+    box-shadow: inset 0 1px 0 rgba(232, 226, 212, 0.08), 2px 2px 0 rgba(0, 0, 0, 0.45);
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .overlay-btn-secondary.visible { display: inline-flex; }
 .overlay-btn-secondary:hover {
-    background: rgba(51, 65, 85, 0.95);
-    color: #fff;
+    background: var(--c-panel, #16191f);
+    border-color: var(--rule-hi, rgba(82, 184, 174, 0.42));
+    color: var(--ink-1, #e8e2d4);
 }
 .kbd-selected {
-    outline: 2.5px solid #ffd700;
-    outline-offset: 3px;
-    box-shadow: 0 0 22px rgba(255, 215, 0, 0.55);
+    outline: 2px solid var(--accent-2, #52b8ae);
+    outline-offset: 2px;
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.65);
 }
 
 /* Compact HUD Controls */
@@ -314,22 +325,22 @@ body.arcade-only .overlay-btn-secondary {
     display: flex;
     align-items: baseline;
     gap: 6px;
-    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
 }
 
 .hud-label {
     font-size: 10px;
-    color: #7c8db5;
+    color: var(--ink-3, #999182);
     text-transform: uppercase;
-    letter-spacing: 1px;
+    letter-spacing: 0.08em;
 }
 
 .hud-value {
     font-size: 15px;
     font-weight: 800;
-    color: #ffd700;
+    color: var(--accent, #df7d44);
     font-variant-numeric: tabular-nums;
-    text-shadow: 0 0 12px rgba(255, 215, 0, 0.42);
+    text-shadow: none;
 }
 
 .hud-lives {
@@ -342,30 +353,32 @@ body.arcade-only .overlay-btn-secondary {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    background: rgba(30, 41, 59, 0.85);
-    color: #e2e8f0;
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    border-radius: 8px;
+    background: var(--c-panel, #16191f);
+    color: var(--ink-1, #e8e2d4);
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    border-radius: 4px;
     padding: 5px 9px;
+    font-family: var(--font-ui, 'Bahnschrift', 'Trebuchet MS', 'Corbel', sans-serif);
     font-size: 11.5px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
-    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    box-shadow: inset 0 1px 0 rgba(232, 226, 212, 0.06), 1px 1px 0 rgba(0, 0, 0, 0.45);
+    transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
 }
 
 .arcade-btn:hover {
-    background: rgba(51, 65, 85, 0.95);
-    border-color: rgba(255, 215, 0, 0.55);
-    color: #fff;
+    background: var(--c-panel-hi, #1e222a);
+    border-color: var(--rule-hi, rgba(82, 184, 174, 0.42));
+    color: var(--ink-1, #e8e2d4);
 }
 
-.arcade-btn:active { transform: scale(0.96); }
+.arcade-btn:active { transform: translate(1px, 1px); }
 
 .arcade-btn.active {
-    border-color: rgba(255, 215, 0, 0.65);
-    color: #ffd700;
-    background: rgba(255, 215, 0, 0.1);
+    border-color: var(--accent, #df7d44);
+    color: var(--accent, #df7d44);
+    background: rgba(223, 125, 68, 0.12);
 }
 
 /* Floating mini D-Pad in bottom-right during active play */
@@ -376,14 +389,14 @@ body.arcade-only .overlay-btn-secondary {
     display: none;
     align-items: center;
     gap: 4px;
-    background: rgba(9, 14, 28, 0.78);
-    backdrop-filter: blur(8px);
-    border: 1px solid rgba(96, 165, 250, 0.28);
-    border-radius: 12px;
-    padding: 5px;
+    background: rgba(14, 16, 20, 0.92);
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    border-radius: 4px;
+    padding: 4px;
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.55);
     z-index: 15;
-    opacity: 0.65;
-    transition: opacity 0.15s;
+    opacity: 0.78;
+    transition: opacity 0.15s ease;
 }
 
 .floating-dpad:hover { opacity: 1; }
@@ -395,19 +408,19 @@ body.game-active .floating-dpad { display: flex; }
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: rgba(30, 41, 59, 0.9);
-    border: 1px solid rgba(148, 163, 184, 0.25);
-    border-radius: 7px;
-    color: #cbd5e1;
+    background: var(--c-panel, #16191f);
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    border-radius: 3px;
+    color: var(--ink-2, #bfb7a6);
     font-size: 11px;
     cursor: pointer;
-    transition: background 0.12s, color 0.12s;
+    transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
 .dpad-btn:hover {
-    background: #2563eb;
-    color: #fff;
-    border-color: #60a5fa;
+    background: var(--accent-2, #52b8ae);
+    color: var(--c-void, #0c0d10);
+    border-color: var(--accent-2, #52b8ae);
 }
 
 /* Pac-Man Sound Mini Mixer */
@@ -425,11 +438,11 @@ body.game-active .floating-dpad { display: flex; }
        composite backdrop-filter layers as transparent or behind the game
        canvas, which made this popup see-through / hidden while still
        receiving input. A solid fill keeps it readable on every backend. */
-    background: #0b1120;
-    border: 1px solid rgba(96, 165, 250, 0.35);
-    border-radius: 12px;
+    background: var(--c-chassis, #0e1014);
+    border: 1px solid var(--rule-hi, rgba(82, 184, 174, 0.42));
+    border-radius: 5px;
     padding: 10px 12px;
-    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.78), 0 0 20px rgba(255, 215, 0, 0.12);
+    box-shadow: inset 0 1px 0 rgba(232, 226, 212, 0.08), 3px 3px 0 rgba(0, 0, 0, 0.65);
     flex-direction: column;
     gap: 8px;
     z-index: 60;
@@ -443,13 +456,15 @@ body.game-active .floating-dpad { display: flex; }
     align-items: center;
     justify-content: space-between;
     padding-bottom: 6px;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    border-bottom: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
 }
 .pac-mixer-title {
+    font-family: var(--font-display, 'Bahnschrift', 'Franklin Gothic Medium', 'Trebuchet MS', sans-serif);
     font-size: 12px;
-    font-weight: 800;
-    color: #ffd700;
-    letter-spacing: 0.3px;
+    font-weight: 700;
+    color: var(--accent, #df7d44);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
 }
 .pac-mixer-head-btns {
     display: flex;
@@ -457,25 +472,26 @@ body.game-active .floating-dpad { display: flex; }
     gap: 4px;
 }
 .pac-mixer-mini {
-    border: 1px solid rgba(148, 163, 184, 0.24);
-    background: rgba(30, 41, 59, 0.75);
-    color: #cbd5e1;
-    font-size: 10.5px;
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    background: var(--c-panel, #16191f);
+    color: var(--ink-2, #bfb7a6);
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
+    font-size: 10px;
     font-weight: 700;
     padding: 2px 7px;
-    border-radius: 6px;
+    border-radius: 3px;
     cursor: pointer;
-    transition: background 0.12s, color 0.12s, border-color 0.12s;
+    transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 .pac-mixer-mini:hover {
-    background: rgba(59, 130, 246, 0.28);
-    color: #fff;
-    border-color: rgba(96, 165, 250, 0.5);
+    background: var(--c-panel-hi, #1e222a);
+    color: var(--ink-1, #e8e2d4);
+    border-color: var(--rule-hi, rgba(82, 184, 174, 0.42));
 }
 .pac-mixer-mini.is-muted {
-    border-color: rgba(248, 113, 113, 0.55);
-    background: rgba(239, 68, 68, 0.2);
-    color: #fca5a5;
+    border-color: var(--signal-err, #d95c4f);
+    background: rgba(217, 92, 79, 0.18);
+    color: var(--signal-err, #d95c4f);
 }
 .pac-mixer-row {
     display: flex;
@@ -489,10 +505,10 @@ body.game-active .floating-dpad { display: flex; }
 .pac-mixer-ch-btn {
     width: 24px;
     height: 24px;
-    border-radius: 6px;
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    background: rgba(30, 41, 59, 0.65);
-    color: #e2e8f0;
+    border-radius: 3px;
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    background: var(--c-panel, #16191f);
+    color: var(--ink-1, #e8e2d4);
     font-size: 12px;
     cursor: pointer;
     display: inline-flex;
@@ -501,13 +517,13 @@ body.game-active .floating-dpad { display: flex; }
     flex-shrink: 0;
 }
 .pac-mixer-ch-btn:hover {
-    border-color: rgba(255, 215, 0, 0.55);
+    border-color: var(--accent, #df7d44);
 }
 .pac-mixer-lbl {
     width: 58px;
     font-size: 11px;
     font-weight: 700;
-    color: #cbd5e1;
+    color: var(--ink-2, #bfb7a6);
     white-space: nowrap;
     flex-shrink: 0;
 }
@@ -516,16 +532,17 @@ body.game-active .floating-dpad { display: flex; }
     min-width: 0;
     width: 100%;
     height: 5px;
-    accent-color: #ffd700;
+    accent-color: var(--accent, #df7d44);
     cursor: pointer;
 }
 .pac-mixer-val {
     width: 36px;
     text-align: right;
-    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
+    font-variant-numeric: tabular-nums;
     font-size: 11px;
     font-weight: 700;
-    color: #94a3b8;
+    color: var(--ink-3, #999182);
     flex-shrink: 0;
 }
 .pac-preset-row {
@@ -535,21 +552,22 @@ body.game-active .floating-dpad { display: flex; }
 }
 .pac-preset-btn {
     flex: 1;
-    border: 1px solid rgba(148, 163, 184, 0.24);
-    background: rgba(30, 41, 59, 0.72);
-    color: #cbd5e1;
-    border-radius: 6px;
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    background: var(--c-panel, #16191f);
+    color: var(--ink-2, #bfb7a6);
+    border-radius: 3px;
     padding: 3px 0;
-    font-size: 10.5px;
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
+    font-size: 10px;
     font-weight: 700;
     cursor: pointer;
-    transition: background 0.12s, color 0.12s, border-color 0.12s;
+    transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 .pac-preset-btn:hover,
 .pac-preset-btn.active {
-    background: rgba(255, 215, 0, 0.18);
-    border-color: rgba(255, 215, 0, 0.65);
-    color: #ffd700;
+    background: rgba(223, 125, 68, 0.16);
+    border-color: var(--accent, #df7d44);
+    color: var(--accent, #df7d44);
 }
 .pac-ov-sliders {
     display: none;
@@ -558,9 +576,9 @@ body.game-active .floating-dpad { display: flex; }
     gap: 6px;
     /* Opaque fill + own layer (see .pac-mixer-pop): keeps the pause-overlay
        sliders readable and correctly stacked on TV / WebView GPUs. */
-    background: #0f172a;
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    border-radius: 10px;
+    background: var(--c-panel, #16191f);
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    border-radius: 4px;
     padding: 7px 10px;
     transform: translateZ(0);
 }
@@ -572,28 +590,82 @@ body.arcade-only .pac-ov-sliders {
     text-align: left;
 }
 html[data-mode="light"] .pac-preset-btn {
-    background: #f1f5f9;
-    color: #1e293b;
-    border-color: rgba(148, 163, 184, 0.4);
+    background: var(--c-panel-hi, #e2dcd0);
+    color: var(--ink-2, #3a352f);
+    border-color: var(--rule, rgba(25, 23, 20, 0.16));
 }
 html[data-mode="light"] .pac-preset-btn.active {
-    background: rgba(217, 119, 6, 0.16);
-    border-color: #d97706;
-    color: #b45309;
+    background: rgba(163, 71, 23, 0.14);
+    border-color: var(--accent, #a34717);
+    color: var(--accent, #a34717);
 }
 html[data-mode="light"] .pac-mixer-pop {
-    background: #fffbeb;
-    border-color: rgba(217, 119, 6, 0.35);
-    box-shadow: 0 18px 46px rgba(15, 23, 42, 0.22);
+    background: var(--c-panel, #efebe2);
+    border-color: var(--rule-hi, rgba(18, 104, 98, 0.42));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 3px 3px 0 rgba(25, 23, 20, 0.25);
 }
-html[data-mode="light"] .pac-mixer-title { color: #b45309; }
-html[data-mode="light"] .pac-mixer-lbl { color: #1e293b; }
-html[data-mode="light"] .pac-mixer-val { color: #475569; }
+html[data-mode="light"] .pac-ov-sliders {
+    background: var(--c-panel, #efebe2);
+    border-color: var(--rule, rgba(25, 23, 20, 0.16));
+}
+html[data-mode="light"] .pac-mixer-title { color: var(--accent, #a34717); }
+html[data-mode="light"] .pac-mixer-lbl { color: var(--ink-1, #191714); }
+html[data-mode="light"] .pac-mixer-val { color: var(--ink-3, #524c44); }
 html[data-mode="light"] .pac-mixer-mini,
 html[data-mode="light"] .pac-mixer-ch-btn {
-    background: #f1f5f9;
-    color: #1e293b;
-    border-color: rgba(148, 163, 184, 0.4);
+    background: var(--c-panel-hi, #e2dcd0);
+    color: var(--ink-2, #3a352f);
+    border-color: var(--rule, rgba(25, 23, 20, 0.16));
+}
+html[data-mode="light"] .arcade-game-tabs {
+    background: var(--c-chassis, #e6e1d6);
+    border-color: var(--rule, rgba(25, 23, 20, 0.16));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 2px 2px 0 rgba(25, 23, 20, 0.18);
+}
+html[data-mode="light"] .arcade-game-tab {
+    color: var(--ink-2, #3a352f);
+}
+html[data-mode="light"] .arcade-game-tab:hover {
+    color: var(--ink-1, #191714);
+    background: var(--c-panel-hi, #e2dcd0);
+}
+html[data-mode="light"] .arcade-game-tab.active[data-game="pacman"] {
+    background: rgba(163, 71, 23, 0.14);
+    color: var(--accent, #a34717);
+    border-color: var(--accent, #a34717);
+}
+html[data-mode="light"] .arcade-game-tab.active[data-game="invaders"] {
+    background: rgba(18, 104, 98, 0.14);
+    color: var(--accent-2, #126862);
+    border-color: var(--accent-2, #126862);
+}
+html[data-mode="light"] .arcade-game-tab.active[data-game="chess"] {
+    background: var(--c-panel-hi, #e2dcd0);
+    color: var(--ink-1, #191714);
+    border-color: var(--accent, #a34717);
+}
+html[data-mode="light"] .arcade-btn {
+    background: var(--c-panel, #efebe2);
+    color: var(--ink-1, #191714);
+    border-color: var(--rule, rgba(25, 23, 20, 0.16));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 1px 1px 0 rgba(25, 23, 20, 0.16);
+}
+html[data-mode="light"] .arcade-btn:hover {
+    background: var(--c-panel-hi, #e2dcd0);
+    border-color: var(--rule-hi, rgba(18, 104, 98, 0.42));
+}
+html[data-mode="light"] .arcade-btn.active {
+    background: rgba(163, 71, 23, 0.12);
+    border-color: var(--accent, #a34717);
+    color: var(--accent, #a34717);
+}
+html[data-mode="light"] .hud-label,
+html[data-mode="light"] .dx-hud-label { color: var(--ink-3, #524c44); }
+html[data-mode="light"] .hud-value { color: var(--accent, #a34717); }
+html[data-mode="light"] .overlay-btn { color: #efebe2; }
+html[data-mode="light"] .pause-search-btn { color: #efebe2; }
+html[data-mode="light"] body.arcade-only .pacman-overlay {
+    background: var(--c-void, #dcd6c8);
 }
 
 /* Android Mobile Fullscreen Arcade Mode */
@@ -606,7 +678,7 @@ body.arcade-only .pacman-stage-wrap {
 }
 
 body.arcade-only .pacman-canvas-frame {
-    border-radius: 10px;
+    border-radius: 6px;
 }
 
 body.arcade-only .topbar-hud {
@@ -633,7 +705,7 @@ body.arcade-only .topbar-controls {
 body.arcade-only .arcade-btn {
     padding: 4px 7px;
     font-size: 11px;
-    border-radius: 7px;
+    border-radius: 3px;
     -webkit-tap-highlight-color: transparent;
 }
 
@@ -650,7 +722,7 @@ body.arcade-only .pac-mixer-pop {
 body.arcade-only .active-topbar {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    background: var(--topbar-bg);
+    background: var(--topbar-bg, var(--c-chassis, #0e1014));
     position: relative;
     z-index: 30;
 }
@@ -661,7 +733,7 @@ body.arcade-only .active-topbar {
 body.arcade-only .pacman-overlay {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    background: #040610;
+    background: var(--c-void, #0c0d10);
 }
 
 .arcade-joystick {
@@ -704,15 +776,13 @@ body.arcade-only.dpad-hidden .arcade-joystick {
     width: 100%;
     height: 100%;
     border-radius: 50%;
-    background: radial-gradient(circle at center, rgba(15, 23, 42, 0.72) 0%, rgba(6, 10, 22, 0.86) 72%, rgba(30, 58, 138, 0.28) 100%);
-    border: 1.5px solid rgba(56, 189, 248, 0.34);
-    box-shadow:
-        inset 0 0 18px rgba(37, 99, 235, 0.22),
-        0 8px 24px rgba(0, 0, 0, 0.5);
+    background: rgba(14, 16, 20, 0.86);
+    border: 1.5px solid var(--rule, rgba(232, 226, 212, 0.18));
+    box-shadow: inset 0 1px 0 rgba(232, 226, 212, 0.08), 2px 2px 0 rgba(0, 0, 0, 0.55);
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    transition: border-color 0.14s ease;
 }
 
 .joy-base::before {
@@ -720,15 +790,13 @@ body.arcade-only.dpad-hidden .arcade-joystick {
     position: absolute;
     inset: 14%;
     border-radius: 50%;
-    border: 1px dashed rgba(96, 165, 250, 0.2);
+    border: 1px dashed rgba(232, 226, 212, 0.16);
     pointer-events: none;
 }
 
 .arcade-joystick.is-active .joy-base {
-    border-color: rgba(255, 215, 0, 0.65);
-    box-shadow:
-        inset 0 0 22px rgba(255, 215, 0, 0.2),
-        0 0 22px rgba(56, 189, 248, 0.28);
+    border-color: var(--accent, #df7d44);
+    box-shadow: inset 0 1px 0 rgba(232, 226, 212, 0.12), 2px 2px 0 rgba(0, 0, 0, 0.65);
 }
 
 .joy-dirs {
@@ -741,8 +809,8 @@ body.arcade-only.dpad-hidden .arcade-joystick {
     position: absolute;
     font-size: 9px;
     line-height: 1;
-    color: rgba(148, 163, 184, 0.45);
-    transition: color 0.08s ease, text-shadow 0.08s ease, transform 0.08s ease;
+    color: var(--ink-3, #999182);
+    transition: color 0.08s ease;
 }
 
 .joy-up    { top: 7px; left: 50%; transform: translateX(-50%); }
@@ -754,8 +822,7 @@ body.arcade-only.dpad-hidden .arcade-joystick {
 .arcade-joystick.dir-down .joy-down,
 .arcade-joystick.dir-left .joy-left,
 .arcade-joystick.dir-right .joy-right {
-    color: #ffd700;
-    text-shadow: 0 0 8px rgba(255, 215, 0, 0.85);
+    color: var(--accent, #df7d44);
 }
 
 .joy-knob {
@@ -763,23 +830,19 @@ body.arcade-only.dpad-hidden .arcade-joystick {
     width: 44%;
     height: 44%;
     border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #60a5fa 0%, #2563eb 52%, #1e3a8a 100%);
-    border: 1.5px solid rgba(191, 219, 254, 0.72);
-    box-shadow:
-        inset 0 2px 5px rgba(255, 255, 255, 0.35),
-        0 4px 14px rgba(0, 0, 0, 0.65);
+    background: var(--accent-2, #52b8ae);
+    border: 1.5px solid rgba(232, 226, 212, 0.45);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 2px 2px 0 rgba(0, 0, 0, 0.6);
     pointer-events: none;
     will-change: transform;
-    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.12s ease, box-shadow 0.12s ease;
+    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .arcade-joystick.is-active .joy-knob {
-    transition: background 0.12s ease, box-shadow 0.12s ease;
-    background: radial-gradient(circle at 35% 30%, #fde68a 0%, #f59e0b 60%, #b45309 100%);
-    border-color: rgba(254, 240, 138, 0.9);
-    box-shadow:
-        inset 0 2px 6px rgba(255, 255, 255, 0.45),
-        0 0 18px rgba(255, 215, 0, 0.6);
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+    background: var(--accent, #df7d44);
+    border-color: var(--ink-1, #e8e2d4);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 2px 2px 0 rgba(0, 0, 0, 0.65);
 }
 
 @media (max-width: 740px) {
@@ -833,21 +896,21 @@ body.arcade-only.arcade-game-invaders .arcade-fire-btn .arcade-fire-base {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: radial-gradient(circle at center, rgba(15, 23, 42, 0.72) 0%, rgba(6, 10, 22, 0.86) 72%, rgba(30, 58, 138, 0.28) 100%);
-    border: 1.5px solid rgba(56, 189, 248, 0.34);
-    box-shadow: inset 0 0 18px rgba(37, 99, 235, 0.22), 0 8px 24px rgba(0, 0, 0, 0.5);
-    transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.08s ease;
+    background: rgba(14, 16, 20, 0.88);
+    border: 1.5px solid var(--accent-2, #52b8ae);
+    box-shadow: inset 0 1px 0 rgba(232, 226, 212, 0.08), 2px 2px 0 rgba(0, 0, 0, 0.55);
+    transition: border-color 0.14s ease, transform 0.08s ease;
 }
 
 .arcade-fire-btn .arcade-fire-icon { font-size: 26px; line-height: 1; }
-.arcade-fire-btn .arcade-fire-label { font-size: 9px; font-weight: 700; letter-spacing: 0.12em; color: rgba(148, 163, 184, 0.75); }
+.arcade-fire-btn .arcade-fire-label { font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace); font-size: 9px; font-weight: 700; letter-spacing: 0.12em; color: var(--ink-2, #bfb7a6); }
 
 body.arcade-only.arcade-game-invaders .arcade-fire-btn.is-active .arcade-fire-base {
-    border-color: rgba(255, 215, 0, 0.65);
-    box-shadow: inset 0 0 22px rgba(255, 215, 0, 0.2), 0 0 22px rgba(56, 189, 248, 0.28);
+    border-color: var(--accent, #df7d44);
+    background: rgba(223, 125, 68, 0.22);
     transform: scale(0.94);
 }
-body.arcade-only.arcade-game-invaders .arcade-fire-btn.is-active .arcade-fire-label { color: #ffd700; }
+body.arcade-only.arcade-game-invaders .arcade-fire-btn.is-active .arcade-fire-label { color: var(--accent, #df7d44); }
 
 body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }
 
@@ -857,43 +920,43 @@ body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }
     align-items: center;
     gap: 8px;
     margin-top: 10px;
-    padding: 7px 10px 7px 12px;
-    border-radius: 999px;
-    border: 1px solid var(--glass-border, rgba(255,255,255,0.12));
-    background: rgba(0,0,0,0.22);
-    color: var(--muted, rgba(255,255,255,0.65));
+    padding: 6px 10px 6px 12px;
+    border-radius: 4px;
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    background: var(--c-panel, #16191f);
+    color: var(--ink-2, #bfb7a6);
+    font-family: var(--font-ui, 'Bahnschrift', 'Trebuchet MS', 'Corbel', sans-serif);
     font-size: 12px;
     line-height: 1;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    box-shadow: inset 0 1px 0 rgba(232, 226, 212, 0.06), 2px 2px 0 rgba(0, 0, 0, 0.45);
     animation: restoreBarIn .18s ease-out;
 }
 @keyframes restoreBarIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .restore-session-bar.show { display: inline-flex; }
 .restore-session-text { white-space: nowrap; }
 .restore-session-btn {
-    border: 1px solid rgba(var(--glow-rgb, 255,215,0), 0.45);
-    background: rgba(var(--glow-rgb, 255,215,0), 0.12);
-    color: var(--accent, #ffd700);
+    border: 1px solid var(--accent, #df7d44);
+    background: rgba(223, 125, 68, 0.14);
+    color: var(--accent, #df7d44);
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
     font-size: 11px;
     font-weight: 700;
     padding: 4px 10px;
-    border-radius: 999px;
+    border-radius: 3px;
     cursor: pointer;
-    font-family: inherit;
 }
-.restore-session-btn:hover { background: rgba(var(--glow-rgb, 255,215,0), 0.2); }
+.restore-session-btn:hover { background: rgba(223, 125, 68, 0.24); }
 .restore-session-dismiss {
     border: none;
     background: transparent;
-    color: var(--muted, rgba(255,255,255,0.55));
+    color: var(--ink-3, #999182);
     font-size: 16px;
     line-height: 1;
     padding: 0 2px;
     cursor: pointer;
     font-family: inherit;
 }
-.restore-session-dismiss:hover { color: var(--text, #fff); }
+.restore-session-dismiss:hover { color: var(--ink-1, #e8e2d4); }
 
 /* -------------------------------------------------------------------------
    PAC-MAN CE DX+ HUD, Mode/Course Switcher & Bomb Button
@@ -904,31 +967,31 @@ body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }
     gap: 10px;
     padding-left: 10px;
     margin-left: 2px;
-    border-left: 1px solid rgba(148, 163, 184, 0.25);
+    border-left: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
 }
 .dx-hud-stat {
     display: inline-flex;
     align-items: baseline;
     gap: 5px;
-    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
 }
 .dx-hud-label {
     font-size: 9.5px;
-    color: #7c8db5;
+    color: var(--ink-3, #999182);
     text-transform: uppercase;
-    letter-spacing: 0.9px;
+    letter-spacing: 0.08em;
 }
 .dx-hud-value {
     font-size: 13.5px;
     font-weight: 800;
-    color: #38bdf8;
+    color: var(--accent-2, #52b8ae);
     font-variant-numeric: tabular-nums;
-    text-shadow: 0 0 8px rgba(56, 189, 248, 0.35);
+    text-shadow: none;
     white-space: nowrap;
 }
 .dx-hud-value.is-urgent {
-    color: #f87171;
-    text-shadow: 0 0 12px rgba(248, 113, 113, 0.65);
+    color: var(--signal-err, #d95c4f);
+    text-shadow: none;
 }
 .pac-mode-pop {
     width: 320px;
@@ -938,7 +1001,7 @@ body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }
 }
 .pac-opt-divider {
     height: 1px;
-    background: rgba(148, 163, 184, 0.16);
+    background: var(--rule, rgba(232, 226, 212, 0.13));
     margin: 2px 0;
 }
 .pac-ov-results {
@@ -947,9 +1010,10 @@ body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }
     gap: 6px;
     width: min(390px, 92%);
     padding: 8px;
-    border-radius: 12px;
-    background: rgba(15, 23, 42, 0.88);
-    border: 1px solid rgba(255, 215, 0, 0.34);
+    border-radius: 4px;
+    background: var(--c-panel, #16191f);
+    border: 1px solid var(--accent, #df7d44);
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.55);
 }
 .pac-ov-results.visible {
     display: grid;
@@ -959,30 +1023,32 @@ body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }
     flex-direction: column;
     align-items: center;
     padding: 6px 6px;
-    border-radius: 8px;
-    background: linear-gradient(180deg, rgba(15, 23, 42, 0.8) 0%, rgba(2, 6, 23, 0.72) 100%);
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    border-top-color: rgba(255, 255, 255, 0.12);
+    border-radius: 3px;
+    background: var(--c-chassis, #0e1014);
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
 }
 .pac-res-lbl {
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
     font-size: 8.5px;
     font-weight: 700;
-    letter-spacing: 0.7px;
-    color: #94a3b8;
+    letter-spacing: 0.08em;
+    color: var(--ink-3, #999182);
     text-transform: uppercase;
 }
 .pac-res-val {
-    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
+    font-variant-numeric: tabular-nums;
     font-size: 13px;
     font-weight: 800;
-    color: #f8fafc;
+    color: var(--ink-1, #e8e2d4);
 }
 .pac-mode-section-lbl {
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
     font-size: 10px;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.9px;
-    color: #94a3b8;
+    letter-spacing: 0.08em;
+    color: var(--ink-3, #999182);
     margin-top: 2px;
 }
 .pac-mode-grid {
@@ -992,32 +1058,32 @@ body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }
 }
 .pac-mode-chip {
     appearance: none;
-    border: 1px solid rgba(148, 163, 184, 0.26);
-    background: rgba(30, 41, 59, 0.78);
-    color: #cbd5e1;
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    background: var(--c-panel, #16191f);
+    color: var(--ink-2, #bfb7a6);
+    font-family: var(--font-ui, 'Bahnschrift', 'Trebuchet MS', 'Corbel', sans-serif);
     font-size: 11px;
     font-weight: 700;
     padding: 4px 9px;
-    border-radius: 7px;
+    border-radius: 3px;
     cursor: pointer;
     white-space: nowrap;
-    transition: background 0.12s, border-color 0.12s, color 0.12s;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 .pac-mode-chip:hover {
-    background: rgba(56, 189, 248, 0.18);
-    border-color: rgba(56, 189, 248, 0.55);
-    color: #f8fafc;
+    background: var(--c-panel-hi, #1e222a);
+    border-color: var(--rule-hi, rgba(82, 184, 174, 0.42));
+    color: var(--ink-1, #e8e2d4);
 }
 .pac-mode-chip.active {
-    background: linear-gradient(135deg, rgba(255, 215, 0, 0.24), rgba(251, 146, 60, 0.22));
-    border-color: rgba(255, 215, 0, 0.7);
-    color: #ffd700;
-    box-shadow: 0 0 10px rgba(255, 215, 0, 0.22);
+    background: rgba(223, 125, 68, 0.16);
+    border-color: var(--accent, #df7d44);
+    color: var(--accent, #df7d44);
 }
 .pac-bomb-btn.active {
-    border-color: rgba(251, 146, 60, 0.75);
-    color: #fed7aa;
-    background: rgba(234, 88, 12, 0.22);
+    border-color: var(--accent, #df7d44);
+    color: var(--accent, #df7d44);
+    background: rgba(223, 125, 68, 0.16);
 }
 .pac-bomb-btn:disabled {
     opacity: 0.42;
@@ -1041,7 +1107,7 @@ body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }
     padding: 3px 8px;
 }
 
-/* Mobile / Android Bomb pill positioned cleanly above the right joystick */
+/* Mobile / Android Bomb button positioned cleanly above the right joystick */
 .arcade-bomb-btn {
     display: none;
 }
@@ -1055,23 +1121,24 @@ body.arcade-only.pac-mode-dx .arcade-bomb-btn {
     gap: 5px;
     min-width: var(--pac-joy-size, 102px);
     padding: 7px 12px;
-    border-radius: 999px;
-    border: 1.5px solid rgba(251, 146, 60, 0.7);
-    background: rgba(15, 23, 42, 0.9);
-    color: #fed7aa;
+    border-radius: 4px;
+    border: 1.5px solid var(--accent, #df7d44);
+    background: var(--c-chassis, #0e1014);
+    color: var(--accent, #df7d44);
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
     font-size: 11px;
     font-weight: 800;
-    letter-spacing: 0.6px;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), 0 0 14px rgba(251, 146, 60, 0.25);
+    letter-spacing: 0.06em;
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.55);
     z-index: 16;
     touch-action: none;
     cursor: pointer;
 }
 body.arcade-only .arcade-bomb-btn.is-active {
     transform: scale(0.94);
-    background: rgba(234, 88, 12, 0.48);
-    border-color: #ffd700;
-    color: #fff;
+    background: rgba(223, 125, 68, 0.28);
+    border-color: var(--accent, #df7d44);
+    color: var(--ink-1, #e8e2d4);
 }
 body.arcade-only .arcade-bomb-btn.is-empty {
     opacity: 0.35;
@@ -1110,22 +1177,220 @@ body.pac-mode-classic .arcade-bomb-btn {
 }
 
 html[data-mode="light"] .pac-mode-chip {
-    background: #f1f5f9;
-    color: #1e293b;
-    border-color: rgba(148, 163, 184, 0.42);
+    background: var(--c-panel-hi, #e2dcd0);
+    color: var(--ink-2, #3a352f);
+    border-color: var(--rule, rgba(25, 23, 20, 0.16));
+}
+html[data-mode="light"] .pac-mode-chip:hover {
+    background: var(--c-panel, #efebe2);
+    color: var(--ink-1, #191714);
+    border-color: var(--rule-hi, rgba(18, 104, 98, 0.42));
 }
 html[data-mode="light"] .pac-mode-chip.active {
-    background: rgba(217, 119, 6, 0.18);
-    border-color: #d97706;
-    color: #92400e;
+    background: rgba(163, 71, 23, 0.14);
+    border-color: var(--accent, #a34717);
+    color: var(--accent, #a34717);
+}
+html[data-mode="light"] .pac-mode-section-lbl,
+html[data-mode="light"] .pac-res-lbl { color: var(--ink-3, #524c44); }
+html[data-mode="light"] .pac-res-cell {
+    background: var(--c-chassis, #e6e1d6);
+    border-color: var(--rule, rgba(25, 23, 20, 0.16));
+}
+html[data-mode="light"] .pac-res-val { color: var(--ink-1, #191714); }
+html[data-mode="light"] .pac-ov-results {
+    background: var(--c-panel, #efebe2);
+    border-color: var(--accent, #a34717);
+    box-shadow: 2px 2px 0 rgba(25, 23, 20, 0.22);
+}
+html[data-mode="light"] .restore-session-bar {
+    background: var(--c-panel, #efebe2);
+    border-color: var(--rule, rgba(25, 23, 20, 0.16));
+    color: var(--ink-2, #3a352f);
+    box-shadow: 2px 2px 0 rgba(25, 23, 20, 0.18);
+}
+html[data-mode="light"] .restore-session-btn {
+    border-color: var(--accent, #a34717);
+    background: rgba(163, 71, 23, 0.12);
+    color: var(--accent, #a34717);
 }
 html[data-mode="light"] .dx-hud-value {
-    color: #0284c7;
+    color: var(--accent-2, #126862);
     text-shadow: none;
 }
 html[data-mode="light"] .dx-hud-value.is-urgent {
-    color: #dc2626;
+    color: #a83328;
 }
+
+/* -------------------------------------------------------------------------
+   Arcade Juice & Daily Run Tokens (GPU-composited transform/opacity only)
+   ------------------------------------------------------------------------- */
+@keyframes newBestPop {
+    0%, 100% { transform: scale(1); }
+    40% { transform: scale(1.16); }
+}
+@keyframes newBestPulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.04); opacity: 0.82; }
+}
+@keyframes secondaryReadyPulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.06); opacity: 0.82; }
+}
+
+.hud-value.is-new-best {
+    display: inline-block;
+    color: var(--signal-ok, #7fb87a);
+    animation: newBestPop 0.55s cubic-bezier(0.22, 1, 0.36, 1) 2;
+    will-change: transform;
+}
+
+.arcade-game-tab .tab-best {
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
+    font-variant-numeric: tabular-nums;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: var(--ink-3, #999182);
+    background: var(--c-void, #0c0d10);
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    border-radius: 2px;
+    padding: 1px 4px;
+    margin-left: 2px;
+}
+.arcade-game-tab.active[data-game="pacman"] .tab-best,
+.arcade-game-tab.active[data-game="chess"] .tab-best {
+    color: var(--accent, #df7d44);
+    border-color: rgba(223, 125, 68, 0.42);
+}
+.arcade-game-tab.active[data-game="invaders"] .tab-best {
+    color: var(--accent-2, #52b8ae);
+    border-color: rgba(82, 184, 174, 0.42);
+}
+
+.new-best-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 2px;
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    background: rgba(127, 184, 122, 0.16);
+    color: var(--signal-ok, #7fb87a);
+    border: 1px solid var(--signal-ok, #7fb87a);
+    box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
+    animation: newBestPulse 1.4s ease-in-out infinite;
+    will-change: transform, opacity;
+}
+
+.daily-run-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px 5px 10px;
+    border-radius: 4px;
+    background: var(--c-panel, #16191f);
+    border: 1px solid var(--rule, rgba(232, 226, 212, 0.13));
+    box-shadow: inset 0 1px 0 rgba(232, 226, 212, 0.08), 2px 2px 0 rgba(0, 0, 0, 0.45);
+    color: var(--ink-1, #e8e2d4);
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+}
+
+.daily-run-chip .daily-play-btn {
+    appearance: none;
+    border: 1px solid rgba(0, 0, 0, 0.3);
+    border-radius: 3px;
+    background: var(--accent, #df7d44);
+    color: var(--c-void, #0c0d10);
+    font-family: var(--font-display, 'Bahnschrift', 'Franklin Gothic Medium', 'Trebuchet MS', sans-serif);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    cursor: pointer;
+    transition: background-color 0.12s ease, transform 0.1s ease;
+}
+.daily-run-chip .daily-play-btn:hover {
+    background: var(--accent-2, #52b8ae);
+}
+.daily-run-chip .daily-play-btn:active {
+    transform: translate(1px, 1px);
+}
+
+.daily-streak-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 6px;
+    border-radius: 2px;
+    background: rgba(223, 125, 68, 0.16);
+    border: 1px solid var(--accent, #df7d44);
+    color: var(--accent, #df7d44);
+    font-family: var(--font-mono, 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace);
+    font-variant-numeric: tabular-nums;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.secondary-ready {
+    animation: secondaryReadyPulse 1.35s ease-in-out infinite;
+    will-change: transform, opacity;
+}
+
+html[data-mode="light"] .daily-run-chip {
+    background: var(--c-panel, #efebe2);
+    border-color: var(--rule, rgba(25, 23, 20, 0.16));
+    color: var(--ink-1, #191714);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 2px 2px 0 rgba(25, 23, 20, 0.18);
+}
+html[data-mode="light"] .daily-run-chip .daily-play-btn {
+    color: #efebe2;
+}
+html[data-mode="light"] .daily-streak-badge {
+    background: rgba(163, 71, 23, 0.12);
+    border-color: var(--accent, #a34717);
+    color: var(--accent, #a34717);
+}
+html[data-mode="light"] .arcade-game-tab .tab-best {
+    background: var(--c-void, #dcd6c8);
+    color: var(--ink-3, #524c44);
+    border-color: var(--rule, rgba(25, 23, 20, 0.16));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pacman-canvas-frame,
+    .arcade-game-tab,
+    .pacman-overlay,
+    .overlay-btn,
+    .pause-search-btn,
+    .overlay-btn-secondary,
+    .arcade-btn,
+    .floating-dpad,
+    .dpad-btn,
+    .pac-mixer-mini,
+    .pac-preset-btn,
+    .joy-base,
+    .joy-dir,
+    .joy-knob,
+    .arcade-fire-btn .arcade-fire-base,
+    .pac-mode-chip,
+    .daily-run-chip .daily-play-btn {
+        transition: none !important;
+    }
+    .restore-session-bar,
+    .hud-value.is-new-best,
+    .new-best-pill,
+    .secondary-ready {
+        animation: none !important;
+    }
+}
+
 @media (max-width: 1280px) {
     .pac-dx-hud {
         display: none !important;

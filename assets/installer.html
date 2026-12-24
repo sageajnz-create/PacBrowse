@@ -4,26 +4,47 @@
 <meta charset="UTF-8">
 <title>GridCade Setup</title>
 <style>
+    :root {
+        --font-display: 'Bahnschrift', 'Franklin Gothic Medium', 'Trebuchet MS', sans-serif;
+        --font-mono: 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace;
+        --font-ui: 'Bahnschrift', 'Trebuchet MS', 'Corbel', sans-serif;
+        --c-void: #0c0d10;
+        --c-chassis: #0e1014;
+        --c-panel: #16191f;
+        --c-panel-hi: #1e222a;
+        --ink-1: #e8e2d4;
+        --ink-2: #bfb7a6;
+        --ink-3: #999182;
+        --accent: #df7d44;
+        --accent-2: #52b8ae;
+        --signal-ok: #7fb87a;
+        --signal-err: #d95c4f;
+        --rule: rgba(232, 226, 212, 0.13);
+        --rule-hi: rgba(82, 184, 174, 0.42);
+        --crosshatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath d='M0 8L8 0M-2 2L2 -2M6 10L10 6' stroke='%23e8e2d4' stroke-opacity='0.05' stroke-width='0.75'/%3E%3Cpath d='M0 0L8 8M-2 6L2 10M6 -2L10 2' stroke='%23e8e2d4' stroke-opacity='0.035' stroke-width='0.75'/%3E%3C/svg%3E");
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
     html, body {
         width: 100%;
         height: 100%;
-        background: #070b14;
-        color: #e2e8f0;
-        font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+        background-color: var(--c-void);
+        color: var(--ink-1);
+        font-family: var(--font-ui);
         overflow: hidden;
         display: flex;
         flex-direction: column;
-        border: 1px solid rgba(96, 165, 250, 0.3);
+        border: 1px solid var(--rule-hi);
     }
     .titlebar {
         height: 40px;
-        background: #050811;
+        background-color: var(--c-chassis);
+        background-image: var(--crosshatch);
         display: flex;
         align-items: center;
         justify-content: space-between;
         padding: 0 12px 0 14px;
-        border-bottom: 1px solid rgba(96, 165, 250, 0.2);
+        border-bottom: 1px solid var(--rule);
+        box-shadow: inset 0 1px 0 rgba(232, 226, 212, 0.08);
         cursor: grab;
         flex-shrink: 0;
     }
@@ -31,21 +52,29 @@
         display: flex;
         align-items: center;
         gap: 9px;
+        font-family: var(--font-display);
         font-size: 13px;
         font-weight: 700;
-        color: #ffd700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--accent);
     }
     .close-btn {
         width: 28px;
         height: 28px;
-        border-radius: 7px;
-        border: none;
+        border-radius: 3px;
+        border: 1px solid transparent;
         background: transparent;
-        color: #94a3b8;
-        font-size: 14px;
+        color: var(--ink-3);
+        font-family: var(--font-mono);
+        font-size: 13px;
         cursor: pointer;
     }
-    .close-btn:hover { background: rgba(239, 68, 68, 0.28); color: #fecaca; }
+    .close-btn:hover {
+        background: rgba(217, 92, 79, 0.2);
+        border-color: var(--signal-err);
+        color: var(--ink-1);
+    }
 
     .body {
         flex: 1;
@@ -54,48 +83,65 @@
         flex-direction: column;
         justify-content: space-between;
         overflow-y: auto;
+        background-color: var(--c-void);
+        background-image: var(--crosshatch);
     }
     .steps-bar {
-        display: flex;
-        gap: 8px;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
         margin-bottom: 18px;
     }
     .step-pill {
-        flex: 1;
-        height: 5px;
-        border-radius: 999px;
-        background: rgba(148, 163, 184, 0.2);
-        transition: background 0.2s;
+        height: 6px;
+        border-radius: 2px;
+        background: var(--c-panel-hi);
+        border: 1px solid var(--rule);
+        transition: background-color 0.2s, border-color 0.2s;
     }
-    .step-pill.active { background: #ffd700; box-shadow: 0 0 10px rgba(255, 215, 0, 0.4); }
-    .step-pill.done { background: #3b82f6; }
+    .step-pill.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.55);
+    }
+    .step-pill.done {
+        background: var(--accent-2);
+        border-color: var(--accent-2);
+    }
 
     .step-pane { display: none; flex-direction: column; gap: 14px; }
     .step-pane.active { display: flex; }
 
-    h1 { font-size: 21px; font-weight: 800; color: #f8fafc; }
-    .sub { font-size: 13px; color: #94a3b8; line-height: 1.45; }
+    h1 {
+        font-family: var(--font-display);
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        color: var(--ink-1);
+    }
+    .sub { font-size: 13px; color: var(--ink-2); line-height: 1.45; }
 
     .card {
-        background: linear-gradient(180deg, #101930 0%, #0d1426 100%);
-        border: 1px solid rgba(96, 165, 250, 0.26);
-        border-top-color: rgba(255, 255, 255, 0.14);
-        border-radius: 13px;
+        background: var(--c-panel);
+        border: 1px solid var(--rule);
+        border-radius: 4px;
         padding: 14px 16px;
         display: flex;
         flex-direction: column;
         gap: 10px;
-        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+        box-shadow: inset 0 1px 0 rgba(232, 226, 212, 0.08), 2px 2px 0 rgba(0, 0, 0, 0.55);
     }
     .callout {
-        background: rgba(16, 185, 129, 0.1);
-        border: 1px solid rgba(52, 211, 153, 0.35);
-        border-radius: 10px;
+        background: var(--c-chassis);
+        border: 1px solid var(--signal-ok);
+        border-left-width: 3px;
+        border-radius: 3px;
         padding: 10px 12px;
         font-size: 12.5px;
-        color: #a7f3d0;
+        color: var(--ink-1);
         line-height: 1.45;
     }
+    .callout strong { color: var(--signal-ok); }
     .input-row {
         display: flex;
         gap: 8px;
@@ -103,81 +149,104 @@
     }
     input[type="text"] {
         flex: 1;
-        background: #050811;
-        border: 1px solid rgba(96, 165, 250, 0.35);
-        border-radius: 9px;
+        background: var(--c-void);
+        border: 1px solid var(--rule);
+        border-radius: 3px;
         padding: 9px 12px;
-        color: #f8fafc;
-        font-size: 13px;
+        color: var(--ink-1);
+        font-family: var(--font-mono);
+        font-size: 12.5px;
         outline: none;
         user-select: text;
     }
-    input[type="text"]:focus { border-color: #ffd700; }
+    input[type="text"]::placeholder { color: var(--ink-3); }
+    input[type="text"]:focus { border-color: var(--accent-2); }
 
     .check-row {
         display: flex;
         align-items: center;
         gap: 9px;
         font-size: 13px;
-        color: #e2e8f0;
+        color: var(--ink-1);
         cursor: pointer;
     }
-    .check-row input { width: 16px; height: 16px; accent-color: #ffd700; cursor: pointer; }
+    .check-row input { width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; }
 
     .browser-item {
         display: flex;
         align-items: center;
         justify-content: space-between;
         padding: 8px 10px;
-        border-radius: 9px;
-        background: rgba(15, 23, 42, 0.75);
-        border: 1px solid rgba(148, 163, 184, 0.16);
+        border-radius: 3px;
+        background: var(--c-chassis);
+        border: 1px solid var(--rule);
     }
-    .browser-meta { font-size: 11.5px; color: #94a3b8; }
+    .browser-item input { accent-color: var(--accent); }
+    .browser-meta {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        font-size: 11.5px;
+        color: var(--ink-3);
+    }
 
     .footer {
         display: flex;
         justify-content: space-between;
         align-items: center;
         padding-top: 14px;
-        border-top: 1px solid rgba(148, 163, 184, 0.14);
+        border-top: 1px solid var(--rule);
         margin-top: 12px;
     }
     .btn {
-        border: none;
-        border-radius: 9px;
+        border: 1px solid var(--rule);
+        border-radius: 3px;
         padding: 9px 18px;
+        font-family: var(--font-display);
         font-size: 13px;
         font-weight: 700;
+        letter-spacing: 0.03em;
         cursor: pointer;
-        transition: transform 0.1s, opacity 0.15s;
+        transition: transform 0.1s ease, background-color 0.12s ease, border-color 0.12s ease, opacity 0.15s;
     }
-    .btn:active { transform: scale(0.97); }
+    .btn:active { transform: translate(1px, 1px); }
     .btn-primary {
-        background: linear-gradient(135deg, #ffd700, #f59e0b);
-        color: #070b14;
-        box-shadow: 0 6px 18px rgba(255, 215, 0, 0.32);
-        transition: transform 0.12s ease, box-shadow 0.12s ease;
+        background: var(--accent);
+        color: var(--c-void);
+        border-color: rgba(0, 0, 0, 0.35);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 2px 2px 0 rgba(0, 0, 0, 0.55);
     }
-    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(255, 215, 0, 0.45); }
+    .btn-primary:hover {
+        background: var(--accent-2);
+        border-color: rgba(0, 0, 0, 0.35);
+    }
     .btn-secondary {
-        background: #1e293b;
-        color: #e2e8f0;
+        background: var(--c-panel-hi);
+        color: var(--ink-1);
+        border-color: var(--rule);
+        box-shadow: inset 0 1px 0 rgba(232, 226, 212, 0.08), 2px 2px 0 rgba(0, 0, 0, 0.45);
+    }
+    .btn-secondary:hover {
+        border-color: var(--rule-hi);
+        color: var(--ink-1);
     }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .status-msg { font-size: 12px; color: #fca5a5; min-height: 16px; }
-    .status-msg.ok { color: #6ee7b7; }
+    .status-msg { font-size: 12px; color: var(--signal-err); min-height: 16px; }
+    .status-msg.ok { color: var(--signal-ok); }
+
+    @media (prefers-reduced-motion: reduce) {
+        .step-pill, .btn { transition: none !important; }
+    }
 </style>
 </head>
 <body>
     <div class="titlebar" id="titlebar">
         <div class="titlebar-left">
             <svg width="20" height="20" viewBox="0 0 38 38" fill="none">
-                <rect x="2" y="2" width="34" height="34" rx="9" fill="#050e24" stroke="#38bdf8" stroke-width="2"/>
-                <polygon points="13.5,12.5 12.2,8.2 16,10.5 18.2,7.2 20.5,11 18.8,12.5" fill="#FFD700"/>
-                <path d="M20 19 L27 14.2 A9 9 0 0 0 18.5 11.5 C14.5 11.8 11.8 15 11.5 19 L14.8 20.4 L11.5 22.8 L13.2 26.5 L11.5 28.5 H23.5 L22 25.8 A9 9 0 0 0 27 23.8 Z" fill="#FFD700"/>
-                <path d="M27.3 14.8 A9 9 0 0 1 27.3 23.2" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round"/>
-                <circle cx="20.5" cy="14.5" r="1.7" fill="#38bdf8"/>
+                <rect x="2" y="2" width="34" height="34" rx="6" fill="#0e1014" stroke="#52b8ae" stroke-width="2"/>
+                <polygon points="13.5,12.5 12.2,8.2 16,10.5 18.2,7.2 20.5,11 18.8,12.5" fill="#df7d44"/>
+                <path d="M20 19 L27 14.2 A9 9 0 0 0 18.5 11.5 C14.5 11.8 11.8 15 11.5 19 L14.8 20.4 L11.5 22.8 L13.2 26.5 L11.5 28.5 H23.5 L22 25.8 A9 9 0 0 0 27 23.8 Z" fill="#df7d44"/>
+                <path d="M27.3 14.8 A9 9 0 0 1 27.3 23.2" stroke="#52b8ae" stroke-width="1.6" stroke-linecap="round"/>
+                <circle cx="20.5" cy="14.5" r="1.7" fill="#52b8ae"/>
             </svg>
             <span>GridCade Setup</span>
         </div>
@@ -198,7 +267,7 @@
                 <h1>Install GridCade</h1>
                 <p class="sub">Blazing-fast native web browser with Ghost-Shield AdBlock, Pac-Man, Neon Invaders &amp; Chess.</p>
                 <div class="card">
-                    <div style="font-size:12px;font-weight:700;color:#ffd700;text-transform:uppercase">Install Folder</div>
+                    <div style="font-size:11px;font-family:var(--font-mono);font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.06em">Install Folder</div>
                     <div class="input-row">
                         <input type="text" id="install-dir" />
                         <button class="btn btn-secondary" id="btn-browse" type="button">Browse</button>
@@ -215,7 +284,7 @@
                     <strong>No accounts needed!</strong> There are no passwords, emails, or sign-ups. Your tag, customized Pac, and Pac-Man, Invaders &amp; Chess scores are stored locally right inside your browser.
                 </div>
                 <div class="card">
-                    <div style="font-size:12px;font-weight:700;color:#ffd700;text-transform:uppercase">Arcade Tag (Optional)</div>
+                    <div style="font-size:11px;font-family:var(--font-mono);font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.06em">Arcade Tag (Optional)</div>
                     <div class="input-row">
                         <input type="text" id="claim-tag" maxlength="20" placeholder="e.g. NeonChomp (leave blank for Guest)" />
                     </div>
@@ -230,7 +299,7 @@
                 <div class="card" id="browsers-list">
                     <div class="sub">Scanning installed browsers...</div>
                 </div>
-                <div class="sub" style="font-size:11.5px">Note: Browsers lock saved passwords &amp; live login cookies with OS encryption, so they cannot be read directly. GridCade enables built-in password autosave so your logins are remembered once you sign in.</div>
+                <div class="sub" style="font-size:11.5px">Live login cookies stay in your other browser. GridCade saves new logins locally as you sign in — and you can import saved logins later in Bookmarks.</div>
             </div>
 
             <!-- Step 4: Done -->

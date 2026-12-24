@@ -378,12 +378,12 @@ pub fn install_tab_hooks(
     const r = anchor.getBoundingClientRect();
     if(r.width < 20 || r.height < 10) return;
     popEl = document.createElement('div');
-    popEl.style.cssText = 'position:fixed;z-index:2147483647;background:#0f172a;color:#f8fafc;border:1px solid rgba(96,165,250,0.55);border-radius:10px;padding:4px;box-shadow:0 12px 32px rgba(0,0,0,0.75);font-family:system-ui,sans-serif;font-size:13px;min-width:' + Math.max(220, Math.round(r.width)) + 'px;left:' + Math.round(r.left) + 'px;top:' + Math.round(r.bottom + 4) + 'px;';
+    popEl.style.cssText = 'position:fixed;z-index:2147483647;background:#16191f;color:#e8e2d4;border:1px solid rgba(232,226,212,0.16);border-radius:4px;padding:4px;box-shadow:2px 2px 0 rgba(0,0,0,0.6);font-family:Bahnschrift,Trebuchet MS,sans-serif;font-size:13px;min-width:' + Math.max(220, Math.round(r.width)) + 'px;left:' + Math.round(r.left) + 'px;top:' + Math.round(r.bottom + 4) + 'px;';
     creds.slice(0, 6).forEach(c => {{
       const row = document.createElement('div');
-      row.style.cssText = 'padding:7px 10px;border-radius:7px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;';
+      row.style.cssText = 'padding:7px 10px;border-radius:3px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;';
       row.innerHTML = '<span>🔑 <strong>' + c.u.replace(/[<>&]/g,'') + '</strong></span><span style="opacity:0.65;font-size:11px">' + (c.o || '') + '</span>';
-      row.onmouseenter = () => {{ row.style.background = 'rgba(59,130,246,0.28)'; }};
+      row.onmouseenter = () => {{ row.style.background = 'rgba(82,184,174,0.2)'; }};
       row.onmouseleave = () => {{ row.style.background = 'transparent'; }};
       row.onmousedown = (ev) => {{
         ev.preventDefault();
@@ -860,7 +860,7 @@ pub fn setup_overlay_containers(
     );
     let css = gtk::CssProvider::new();
     let _ = css.load_from_data(
-        b"eventbox { background: #0b1120; border-left: 1px solid #26365c; border-right: 1px solid #26365c; } eventbox:hover { background: #ffd700; }",
+        b"eventbox { background: #0e1014; border-left: 1px solid rgba(232,226,212,0.16); border-right: 1px solid rgba(232,226,212,0.16); } eventbox:hover { background: #52b8ae; }",
     );
     divider
         .style_context()
