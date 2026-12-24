@@ -565,12 +565,43 @@
 
     /* Nav Bar */
     .nav-bar {
+        position: relative;
         height: 44px;
         display: flex;
         align-items: center;
         padding: 0 10px;
         gap: 6px;
     }
+    .nav-load-bar {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 2px;
+        width: 100%;
+        pointer-events: none;
+        opacity: 0;
+        background: linear-gradient(90deg, transparent 0%, var(--accent-2) 35%, var(--accent) 65%, transparent 100%);
+        background-size: 220% 100%;
+        transition: opacity 0.2s ease;
+    }
+    .nav-load-bar.active {
+        opacity: 0.92;
+        animation: navLoadShimmer 1.15s linear infinite;
+    }
+    @keyframes navLoadShimmer {
+        0% { background-position: 110% 0; }
+        100% { background-position: -110% 0; }
+    }
+    .vpn-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #34d399;
+        box-shadow: 0 0 8px rgba(52, 211, 153, 0.9);
+        display: none;
+        flex-shrink: 0;
+    }
+    .vpn-dot.on { display: inline-block; }
     .icon-btn {
         width: 30px;
         height: 30px;
@@ -1721,16 +1752,11 @@
             </button>
         </form>
 
-        <button class="adblock-btn" id="btn-adblock" title="Toggle Built-in AdBlock">
+        <button class="adblock-btn" id="btn-adblock" title="Ghost-Shield AdBlock (click to toggle)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg>
             <span id="adblock-label">ON</span>
             <span class="adblock-badge" id="adblock-count">0</span>
-        </button>
-
-        <button class="adblock-btn vpn-btn off" id="btn-vpn" title="WireGuard VPN">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-            <span>VPN</span>
-            <span class="adblock-badge" id="vpn-label">OFF</span>
+            <span class="vpn-dot" id="shield-vpn-dot" title="WireGuard VPN Active"></span>
         </button>
 
         <button class="workmode-btn to-work" id="btn-workmode" title="Switch to Work Mode (clean focus home screen)">💼 Work</button>
@@ -1743,15 +1769,6 @@
             <button id="btn-split-unsplit" type="button" title="Unsplit Tabs">✕</button>
         </div>
 
-        <button class="icon-btn" id="btn-find" title="Find in page (Ctrl+F)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        </button>
-        <button class="icon-btn" id="btn-bookmarks" title="Bookmarks">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
-        </button>
-        <button class="icon-btn" id="btn-history" title="History (Ctrl+H)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-        </button>
         <button class="icon-btn" id="btn-downloads" title="Downloads (Ctrl+J)">
             <svg class="dl-btn-ring" viewBox="0 0 28 28">
                 <circle class="dl-btn-ring-bg" cx="14" cy="14" r="11.5"></circle>
@@ -1759,9 +1776,10 @@
             </svg>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         </button>
-        <button class="icon-btn" id="btn-settings" title="Settings & AdBlock">
+        <button class="icon-btn" id="btn-settings" title="GridCade Menu (Bookmarks, History, VPN, Find, Settings)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
+        <div class="nav-load-bar" id="nav-load-bar"></div>
     </div>
 
     <!-- Bookmarks Bar -->
@@ -1927,6 +1945,10 @@
                 <div class="pm-item"><span class="pm-label">AdBlock</span><label class="sd-switch"><input type="checkbox" id="sd-adblock"><span class="sd-slider"></span></label></div>
                 <div class="pm-item"><span class="pm-label">Block Popups</span><label class="sd-switch"><input type="checkbox" id="sd-popups"><span class="sd-slider"></span></label></div>
                 <div class="pm-item"><span class="pm-label">Cosmetic Filtering</span><label class="sd-switch"><input type="checkbox" id="sd-cosmetic"><span class="sd-slider"></span></label></div>
+                <div class="pm-sep"></div>
+                <div class="pm-item"><span class="pm-label">WireGuard VPN</span><label class="sd-switch"><input type="checkbox" id="sd-vpn"><span class="sd-slider"></span></label></div>
+                <div class="pm-item" id="pm-vpn-config"><div class="pm-left"><span class="pm-label" id="sd-vpn-status" style="font-size:11.5px;color:#94a3b8">Configure VPN...</span></div></div>
+                <div class="pm-sep"></div>
                 <div class="pm-item">
                     <span class="pm-label">Search Engine</span>
                     <select class="sd-select" id="sd-engine" style="display:none">
@@ -2024,7 +2046,9 @@
 
 <script>
     function sendIpc(msg) {
-        window.ipc.postMessage(JSON.stringify(msg));
+        if (window.ipc && typeof window.ipc.postMessage === 'function') {
+            window.ipc.postMessage(JSON.stringify(msg));
+        }
     }
 
     const POPUP_MODE = (() => {
@@ -2130,23 +2154,33 @@
     document.getElementById('btn-home').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://newtab' }));
     document.getElementById('btn-star').addEventListener('click', () => sendIpc({ type: 'toggle_bookmark' }));
     document.getElementById('btn-adblock').addEventListener('click', () => sendIpc({ type: 'toggle_adblock' }));
-    document.getElementById('btn-vpn').addEventListener('click', () => {
-        const on = !!(cachedSettings && cachedSettings.vpn_enabled);
+    const sdVpnEl = document.getElementById('sd-vpn');
+    const shieldVpnDot = document.getElementById('shield-vpn-dot');
+    const sdVpnStatus = document.getElementById('sd-vpn-status');
+    function toggleVpnFromMenu(targetOn) {
         const cfg = ((cachedSettings && cachedSettings.vpn_wireguard_config) || '').trim();
-        if (!on && !cfg) {
-            // Nothing to connect with yet — send them to Settings to paste a config.
+        if (targetOn && !cfg) {
+            if (sdVpnEl) sdVpnEl.checked = false;
+            closeSettingsDropdown();
             sendIpc({ type: 'navigate', url: 'pacbrowse://settings' });
             return;
         }
-        if (vpnBtn) {
-            vpnBtn.classList.add('connecting');
-            vpnBtn.title = on ? 'Disconnecting VPN…' : 'Connecting VPN… (approve the system admin prompt)';
-        }
-        sendIpc({ type: 'set_vpn', enabled: !on, config: (cachedSettings && cachedSettings.vpn_wireguard_config) || '' });
-    });
+        if (sdVpnStatus) sdVpnStatus.textContent = targetOn ? 'Connecting VPN…' : 'Disconnecting VPN…';
+        sendIpc({ type: 'set_vpn', enabled: targetOn, config: (cachedSettings && cachedSettings.vpn_wireguard_config) || '' });
+    }
+    if (vpnBtn) {
+        vpnBtn.addEventListener('click', () => toggleVpnFromMenu(!(cachedSettings && cachedSettings.vpn_enabled)));
+    }
+    if (sdVpnEl) {
+        sdVpnEl.addEventListener('change', () => toggleVpnFromMenu(sdVpnEl.checked));
+    }
+    const pmVpnCfg = document.getElementById('pm-vpn-config');
+    if (pmVpnCfg) pmVpnCfg.addEventListener('click', () => { closeSettingsDropdown(); sendIpc({ type: 'navigate', url: 'pacbrowse://settings' }); });
     document.getElementById('btn-workmode').addEventListener('click', () => sendIpc({ type: 'toggle_work_mode' }));
-    document.getElementById('btn-bookmarks').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://bookmarks' }));
-    document.getElementById('btn-history').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://history' }));
+    const btnBmNav = document.getElementById('btn-bookmarks');
+    if (btnBmNav) btnBmNav.addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://bookmarks' }));
+    const btnHistNav = document.getElementById('btn-history');
+    if (btnHistNav) btnHistNav.addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://history' }));
     const downloadsDrop = document.getElementById('downloads-dropdown');
     const downloadsBtn = document.getElementById('btn-downloads');
     const dlBar = document.getElementById('download-bar');
@@ -2983,7 +3017,8 @@
             findInput.select();
         }
     }
-    document.getElementById('btn-find').addEventListener('click', () => toggleFindBar());
+    const btnFindNav = document.getElementById('btn-find');
+    if (btnFindNav) btnFindNav.addEventListener('click', () => toggleFindBar());
     document.getElementById('find-close').addEventListener('click', () => toggleFindBar(false));
     document.getElementById('find-next').addEventListener('click', () => sendIpc({ type: 'find_text', query: findInput.value, backwards: false }));
     document.getElementById('find-prev').addEventListener('click', () => sendIpc({ type: 'find_text', query: findInput.value, backwards: true }));
@@ -3129,6 +3164,8 @@
             b.classList.remove('connecting');
             if (msg) b.title = msg;
         }
+        if (sdVpnStatus && msg) sdVpnStatus.textContent = msg;
+        if (shieldVpnDot) shieldVpnDot.classList.toggle('on', !!(cachedSettings && cachedSettings.vpn_enabled && ok));
     };
 
     let cachedOtherWindows = [];
@@ -3225,6 +3262,15 @@
         document.getElementById('sd-adblock').checked = !!state.adblockEnabled;
         document.getElementById('sd-cosmetic').checked = cachedSettings.cosmetic_filtering !== false;
         document.getElementById('sd-popups').checked = cachedSettings.block_popups !== false;
+        const vpnOn = !!cachedSettings.vpn_enabled;
+        if (sdVpnEl) sdVpnEl.checked = vpnOn;
+        if (shieldVpnDot) shieldVpnDot.classList.toggle('on', vpnOn);
+        if (sdVpnStatus && !vpnOn) sdVpnStatus.textContent = ((cachedSettings.vpn_wireguard_config || '').trim() ? 'Disconnected • Edit config...' : 'Configure VPN...');
+        const navLoadBar = document.getElementById('nav-load-bar');
+        if (navLoadBar && Array.isArray(state.tabs)) {
+            const actTab = state.tabs.find(t => t.id === state.activeTabId);
+            navLoadBar.classList.toggle('active', !!(actTab && actTab.loading));
+        }
         document.getElementById('pm-bm-bar-check').textContent = state.showBookmarksBar ? '✓' : '';
         if (cachedSettings.search_engine) {
             document.getElementById('sd-engine').value = cachedSettings.search_engine;

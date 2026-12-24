@@ -984,18 +984,72 @@
             <div class="hud-stat"><span class="hud-label">High</span><span class="hud-value" id="pac-high">0</span></div>
             <div class="hud-stat"><span class="hud-label">Lvl</span><span class="hud-value" id="pac-level">1</span></div>
             <div class="hud-stat"><span class="hud-label">Lives</span><div class="hud-lives" id="pac-lives"></div></div>
+            <div class="pac-dx-hud" id="pac-dx-hud">
+                <div class="dx-hud-stat"><span class="dx-hud-label">Time</span><span class="dx-hud-value" id="pac-timer">05:00</span></div>
+                <div class="dx-hud-stat"><span class="dx-hud-label">Rank</span><span class="dx-hud-value" id="pac-speed">SPD 1</span></div>
+                <div class="dx-hud-stat"><span class="dx-hud-label">Bomb</span><span class="dx-hud-value" id="pac-bombs">💣×3</span></div>
+            </div>
         </div>
         <div class="topbar-controls">
+            <div class="pac-sound-wrap pac-mode-wrap" id="pac-mode-wrap">
+                <button class="arcade-btn active" id="pac-btn-mode" type="button" title="Select Mode, Course, Skin &amp; Music">🏁 DX+ 5m ▾</button>
+                <div class="pac-mixer-pop pac-mode-pop" id="pac-mode-pop">
+                    <div class="pac-mixer-head">
+                        <span class="pac-mixer-title">🏁 Championship Edition DX+</span>
+                        <button type="button" class="pac-mixer-mini" id="pac-mode-close" title="Close">✕</button>
+                    </div>
+                    <div class="pac-mode-section-lbl">Mode</div>
+                    <div class="pac-mode-grid">
+                        <button type="button" class="pac-mode-chip" data-pac-mode="dx5">5 Min</button>
+                        <button type="button" class="pac-mode-chip" data-pac-mode="dx10">10 Min</button>
+                        <button type="button" class="pac-mode-chip" data-pac-mode="trial">Time Trial</button>
+                        <button type="button" class="pac-mode-chip" data-pac-mode="combo">Ghost Combo</button>
+                        <button type="button" class="pac-mode-chip" data-pac-mode="dark">Darkness</button>
+                        <button type="button" class="pac-mode-chip" data-pac-mode="free">Free</button>
+                        <button type="button" class="pac-mode-chip" data-pac-mode="classic">Classic</button>
+                    </div>
+                    <div class="pac-mode-section-lbl">Course</div>
+                    <div class="pac-mode-grid">
+                        <button type="button" class="pac-mode-chip" data-pac-course="championship2">Champ II</button>
+                        <button type="button" class="pac-mode-chip" data-pac-course="highway">Highway</button>
+                        <button type="button" class="pac-mode-chip" data-pac-course="junction">Junction</button>
+                        <button type="button" class="pac-mode-chip" data-pac-course="spiral">Spiral</button>
+                        <button type="button" class="pac-mode-chip" data-pac-course="manhattan">Manhattan</button>
+                        <button type="button" class="pac-mode-chip" data-pac-course="dungeon">Dungeon</button>
+                        <button type="button" class="pac-mode-chip" data-pac-course="championship1">Champ I</button>
+                        <button type="button" class="pac-mode-chip" data-pac-course="half">Half</button>
+                        <button type="button" class="pac-mode-chip" data-pac-course="mountain">Mountain</button>
+                        <button type="button" class="pac-mode-chip" data-pac-course="bigeater">Big Eater</button>
+                    </div>
+                    <div class="pac-mode-section-lbl">Visual Skin</div>
+                    <div class="pac-mode-grid">
+                        <button type="button" class="pac-mode-chip" data-pac-skin="pcb">PCB</button>
+                        <button type="button" class="pac-mode-chip" data-pac-skin="neon">Neon DX+</button>
+                        <button type="button" class="pac-mode-chip" data-pac-skin="retro">Retro 1980</button>
+                        <button type="button" class="pac-mode-chip" data-pac-skin="chrome">Chrome Pop</button>
+                        <button type="button" class="pac-mode-chip" data-pac-skin="vector">Vector</button>
+                    </div>
+                    <div class="pac-mode-section-lbl">Music</div>
+                    <div class="pac-mode-grid">
+                        <button type="button" class="pac-mode-chip" data-pac-bgm="electro">DX+ Electro</button>
+                        <button type="button" class="pac-mode-chip" data-pac-bgm="synthwave">Synthwave</button>
+                        <button type="button" class="pac-mode-chip" data-pac-bgm="chiptune">Chiptune</button>
+                        <button type="button" class="pac-mode-chip" data-pac-bgm="sirens">Sirens</button>
+                    </div>
+                </div>
+            </div>
+            <button class="arcade-btn pac-bomb-btn active" id="pac-btn-bomb" type="button" title="Detonate Bomb (B / Shift / X)">💣 3</button>
             <button class="arcade-btn" id="pac-btn-pause" type="button">⏸ Pause</button>
             <button class="arcade-btn" id="pac-btn-restart" type="button">↻ Restart</button>
             <div class="pac-sound-wrap" id="pac-sound-wrap">
-                <button class="arcade-btn active" id="pac-btn-mute" type="button" title="Sound Mixer (press M to mute)">🔊 85% ▾</button>
-                <div class="pac-mixer-pop" id="pac-mixer-pop">
+                <button class="arcade-btn active" id="pac-btn-mute" type="button" title="Arcade Options: Audio, CRT &amp; Turbo (M to mute)">🎛️ 85% ▾</button>
+                <div class="pac-mixer-pop pac-options-pop" id="pac-mixer-pop">
                     <div class="pac-mixer-head">
-                        <span class="pac-mixer-title">🎛️ Sound Mixer</span>
+                        <span class="pac-mixer-title">🎛️ Arcade Options</span>
                         <div class="pac-mixer-head-btns">
                             <button type="button" class="pac-mixer-mini" id="pac-mixer-reset" title="Reset defaults">Reset</button>
                             <button type="button" class="pac-mixer-mini" id="pac-mixer-mute-all" title="Mute all (M)">Mute</button>
+                            <button type="button" class="pac-mixer-mini" id="pac-mixer-close" title="Close">✕</button>
                         </div>
                     </div>
                     <div class="pac-mixer-row" data-ch-row="master">
@@ -1011,8 +1065,8 @@
                         <span class="pac-mixer-val" id="pac-val-sfx">90%</span>
                     </div>
                     <div class="pac-mixer-row" data-ch-row="sirens">
-                        <button type="button" class="pac-mixer-ch-btn" data-ch-mute="sirens" title="Toggle Sirens">👻</button>
-                        <span class="pac-mixer-lbl">Sirens</span>
+                        <button type="button" class="pac-mixer-ch-btn" data-ch-mute="sirens" title="Toggle BGM / Sirens">👻</button>
+                        <span class="pac-mixer-lbl">BGM</span>
                         <input type="range" class="pac-mixer-slider" id="pac-vol-sirens" min="0" max="100" value="65" />
                         <span class="pac-mixer-val" id="pac-val-sirens">65%</span>
                     </div>
@@ -1022,16 +1076,9 @@
                         <input type="range" class="pac-mixer-slider" id="pac-vol-jingles" min="0" max="100" value="85" />
                         <span class="pac-mixer-val" id="pac-val-jingles">85%</span>
                     </div>
-                </div>
-            </div>
-            <div class="pac-sound-wrap" id="pac-crt-wrap">
-                <button class="arcade-btn active" id="pac-btn-crt" type="button" title="CRT Strength (press C to cycle)">📺 100% ▾</button>
-                <div class="pac-mixer-pop" id="pac-crt-pop">
-                    <div class="pac-mixer-head">
-                        <span class="pac-mixer-title">📺 CRT Strength</span>
-                    </div>
+                    <div class="pac-opt-divider"></div>
                     <div class="pac-mixer-row">
-                        <span class="pac-mixer-lbl">Level</span>
+                        <span class="pac-mixer-lbl">📺 CRT</span>
                         <input type="range" class="pac-mixer-slider" id="pac-crt-slider" min="0" max="100" value="100" />
                         <span class="pac-mixer-val" id="pac-val-crt">100%</span>
                     </div>
@@ -1042,16 +1089,9 @@
                         <button type="button" class="pac-preset-btn" data-crt-preset="75">75%</button>
                         <button type="button" class="pac-preset-btn" data-crt-preset="100">Max</button>
                     </div>
-                </div>
-            </div>
-            <div class="pac-sound-wrap" id="pac-turbo-wrap">
-                <button class="arcade-btn" id="pac-btn-turbo" type="button" title="Turbo Strength (press T to cycle)">⚡ 0% ▾</button>
-                <div class="pac-mixer-pop" id="pac-turbo-pop">
-                    <div class="pac-mixer-head">
-                        <span class="pac-mixer-title">⚡ Turbo Speed</span>
-                    </div>
+                    <div class="pac-opt-divider"></div>
                     <div class="pac-mixer-row">
-                        <span class="pac-mixer-lbl">Speed</span>
+                        <span class="pac-mixer-lbl">⚡ Turbo</span>
                         <input type="range" class="pac-mixer-slider" id="pac-turbo-slider" min="0" max="100" value="0" />
                         <span class="pac-mixer-val" id="pac-val-turbo">0%</span>
                     </div>
@@ -1062,9 +1102,9 @@
                         <button type="button" class="pac-preset-btn" data-turbo-preset="75">75%</button>
                         <button type="button" class="pac-preset-btn" data-turbo-preset="100">Max</button>
                     </div>
+                    <button class="arcade-btn active pac-dpad-toggle" id="pac-btn-dpad" type="button" title="Toggle On-Screen Joysticks" style="width:100%;justify-content:center">🕹️ Sticks: ON</button>
                 </div>
             </div>
-            <button class="arcade-btn active pac-dpad-toggle" id="pac-btn-dpad" type="button" title="Toggle On-Screen Joysticks">🕹️ Stick</button>
         </div>
     </div>
 
@@ -1144,6 +1184,7 @@
                         <div class="pac-ov-main">
                             <div class="overlay-title" id="pacman-overlay-title">PAC-MAN</div>
                             <div class="overlay-sub" id="pacman-overlay-sub">Click here or press any Arrow Key to start!</div>
+                            <div class="pac-ov-results" id="pac-ov-results"></div>
                             <form class="pause-search-form" id="pause-search-form">
                                 <input id="pause-search-input" type="text" placeholder="Search Google or open URL in new tab..." autocomplete="off" />
                                 <button class="pause-search-btn" type="submit">Open Tab</button>
@@ -1158,6 +1199,29 @@
                                 <button type="button" class="arcade-game-tab active" data-game="pacman" role="tab" aria-selected="true">🟡 Pac-Man</button>
                                 <button type="button" class="arcade-game-tab" data-game="invaders" role="tab" aria-selected="false">🚀 Neon Invaders</button>
                                 <button type="button" class="arcade-game-tab" data-game="chess" role="tab" aria-selected="false">♟ Chess</button>
+                            </div>
+                            <div class="pac-ov-mode-bar" id="pac-ov-mode-bar">
+                                <div class="pac-ov-mode-row">
+                                    <button type="button" class="pac-mode-chip" data-pac-mode="dx5">5m</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-mode="dx10">10m</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-mode="trial">Trial</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-mode="combo">Combo</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-mode="dark">Dark</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-mode="free">Free</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-mode="classic">Classic</button>
+                                </div>
+                                <div class="pac-ov-mode-row">
+                                    <button type="button" class="pac-mode-chip" data-pac-course="championship2">Champ II</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-course="highway">Highway</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-course="junction">Junction</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-course="spiral">Spiral</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-course="manhattan">Manhattan</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-course="dungeon">Dungeon</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-course="championship1">Champ I</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-course="half">Half</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-course="mountain">Mountain</button>
+                                    <button type="button" class="pac-mode-chip" data-pac-course="bigeater">Big Eater</button>
+                                </div>
                             </div>
                             <div class="pac-ov-sliders" id="pac-ov-sliders">
                                 <div class="pac-mixer-row">
@@ -1216,6 +1280,12 @@
             <div class="joy-knob"></div>
         </div>
     </div>
+    <!-- Pac-Man DX+: compact floating Bomb pill above right joystick -->
+    <button class="arcade-bomb-btn" id="arcade-bomb-btn" type="button" aria-label="Detonate Pac-Bomb" title="Bomb">
+        <span aria-hidden="true">💣</span>
+        <span class="arcade-bomb-label">BOMB</span>
+        <span class="arcade-bomb-count">×3</span>
+    </button>
 
     <!-- Customize Your Pac Modal -->
     <div class="pac-modal-backdrop" id="pac-modal-backdrop">
@@ -1973,6 +2043,7 @@
         if (pacCanvas) pacCanvas.style.display = game === 'pacman' ? 'block' : 'none';
         if (invCanvas) invCanvas.style.display = game === 'invaders' ? 'block' : 'none';
         if (chCanvas) chCanvas.style.display = game === 'chess' ? 'block' : 'none';
+        document.body.classList.toggle('arcade-game-invaders', game === 'invaders');
         document.body.classList.toggle('arcade-game-chess', game === 'chess');
         document.querySelectorAll('.arcade-game-tab').forEach(btn => {
             const isSel = btn.getAttribute('data-game') === game;

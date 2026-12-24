@@ -687,7 +687,19 @@
                 return;
             }
             if (!pressed || repeat) return;
-            if (button === 'a' || button === 'start' || button === 'b') {
+            if (button === 'start') {
+                toggleArcadePause();
+                return;
+            }
+            if (button === 'a' || button === 'b') {
+                const pacApi = window.__pacbrowsePacApi;
+                const isClassic = pacApi && typeof pacApi.isClassicMode === 'function' && pacApi.isClassicMode();
+                if (!isClassic && pacApi && typeof pacApi.triggerBomb === 'function') {
+                    if (!pacApi.triggerBomb()) {
+                        toggleArcadePause();
+                    }
+                    return;
+                }
                 toggleArcadePause();
                 return;
             }

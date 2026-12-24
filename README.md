@@ -40,22 +40,15 @@ Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/
 
 ## Features
 
-### 🕹️ Built-In Arcade Pac-Man
-- **5 Animated PCB Circuit & ASCII Level Worlds**:
-  - `NEON CIRCUIT` (Level 1) — double-beveled cyan/cobalt PCB walls, gold energy buses, and blueprint ASCII telemetry
-  - `CYBER SYNTHWAVE` (Level 2) — magenta/cyan neon walls over an animated ASCII equalizer skyline
-  - `EMERALD MATRIX` (Level 3) — logic-gate walls over cascading Matrix ASCII/katakana code rain
-  - `SOLAR FORGE` (Level 4) — molten amber reactor walls with concentric pulse rings and rising thermal embers
-  - `FROSTBITE CORE` (Level 5) — arctic ice-white/periwinkle cryo-circuit walls with aurora ribbons and frost crystals
-- **Authentic Arcade Sound Engine + 4-Channel Mini Mixer**:
-  - Embedded 22 kHz PCM WAV arcade sound effects (`start`, alternating `waka`, 5-speed dynamic `siren`, `fright`, `eyes`, `eat_ghost`, `fruit`, `extend`, `intermission`, `death`).
-  - Toolbar **Sound Mixer** popover with live **Master**, **SFX**, **Sirens**, and **Jingles** volume sliders, per-channel mute toggles, `Reset`, and `localStorage` persistence.
-- **Play Anywhere**:
-  - Appears right on the New Tab landing screen (`pacbrowse://newtab`) and automatically when offline (`pacbrowse://offline`) with a **Retry** button.
-  - Supports **Arrow Keys** / **WASD**, **Space / P** (Pause), **R** (Restart), **M** (Mute), **Turbo** mode, **CRT Scanlines**, custom Pac styles, `.pacbrowse` save export/import, and optional global leaderboard.
+### 🕹️ Built-In Arcade Pac-Man (Full Championship Edition DX+ Parity)
+- **7 Playable Modes**: `SCORE ATTACK 5m` (default), `SCORE ATTACK 10m`, `TIME TRIAL` (race to clear 10 fruit waves on a centisecond stopwatch), `GHOST COMBO` (40-ghost mega-trains & extra power pellets), `DARKNESS` (dynamic spotlight mask), `FREE MODE` (no timer, infinite lives & recharging bombs), and `CLASSIC` (endless original 1980 rules).
+- **10 Curated Courses with Dual-Half Morphing Mazes**: `CHAMPIONSHIP II`, `HIGHWAY` (triple wrap tunnels), `JUNCTION`, `SPIRAL`, `MANHATTAN`, `DUNGEON`, `CHAMPIONSHIP I`, `HALF` (ultra-compact neon arena), `MOUNTAIN`, and `BIG EATER` — each with 6 distinct half-maze patterns (`17×27` grid with invariant ghost house & center spine). Clear one half to launch a comet-arc Side Fruit; eat it to trigger a stereo-panned neon `MapChangeLine` sweep that morphs that half into a fresh pattern.
+- **5 Selectable Visual Skins**: `GridCade PCB` (5 animated circuit/ASCII worlds), `Neon DX+` (glowing vector rails & HSV power-up waves), `Retro 1980`, `Chrome Pop`, and `Vector Laser`.
+- **4 Dynamic Procedural BGM Tracks + Original WAVs**: `DX+ Electro` (132 → 182 BPM scaling with Speed Rank, overdrive, and frightened loops), `Synthwave`, `Hyper Chip`, and `Classic Sirens` — all routed through the unified **Arcade Options** dropdown alongside CRT Scanlines, Turbo Speed, and mobile Joystick toggle.
+- **Complete DX+ Mechanics**: Sleeping emerald ghosts with lightning join tethers, up to 40-ghost breadcrumb trains, analog ghost eye tracking, progressive hit-stop compression (`400 → 3200` chains), Auto-Slow bullet time, Pac-Bombs (`B` / `Shift` / `X`), Wall Sparks with corner-exit speed boosts, Speed Rank `1–50`, and detailed Rank Grade (`S–E`) results cards.
 
 ### 🚀 Neon Invaders
-- **Full arcade shooter** with escalating waves, bosses, plasma power-ups, heat/overheat management, and a separate global leaderboard.
+- **Full arcade shooter** with escalating waves, bosses (with trailing damage bar), plasma power-ups, heat/overheat management, rapid-kill **streak multipliers** (`×2 / ×3 / ×4`), expanding shockwave rings, muzzle flash blooms, pulsing pickup beacons, and a separate global leaderboard.
 - **Painted enemy flock**: Scout, Armored, Dive-bomber and the Cyber-Hen Dreadnought boss load as raster sprites (`assets/art/enemy-*.webp`) over the procedural vector fallback — see [`docs/neon-invaders-enemy-art.md`](docs/neon-invaders-enemy-art.md) for replacement-art prompts and processing.
 - **Plays everywhere Pac-Man does**: New Tab and Offline pages, switchable from the arcade tab bar.
 - **Keyboard, controller & touch**: Arrows/WASD to move, Space/Z to fire, P/Esc to pause, R to restart; on Android the right side becomes a dedicated **FIRE** button.
@@ -64,11 +57,13 @@ Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/
 ### ♟ Chess
 - **Full-rules chess against a built-in AI**: castling, en passant, promotion (choose Q/R/B/N), check, checkmate, stalemate, fifty-move, threefold repetition and insufficient-material draws.
 - **Three AI levels** (Easy / Normal / Hard) with alpha-beta search, quiescence and position-history awareness - cycle with `D` or the on-screen AI pill.
-- **Hand-drawn arcade cabinet visuals**: obsidian-and-gold board, custom vector pieces, animated moves, capture sparks, check pulse, promotion tray and a side panel with material meter, captured pieces and move log. Optional painted art (hall backdrop, knight crest, filigree divider, victory plaque) layers on top with a procedural fallback.
+- **Hand-drawn arcade cabinet visuals & tactile audio**: obsidian-and-gold board, custom vector pieces, gliding motion trails, capture & check rings, smoothly eased material meter, promotion tray, and wood/marble procedural piece acoustics. Optional painted art layers on top with a procedural fallback.
 - **Keyboard, D-pad, controller & touch**: click/tap to select and move (drag works too), arrows move the board cursor, `Enter` selects, `P` pauses, `R` restarts, `U` undoes, `H` hints.
 - **Separate global leaderboard** and `.pacbrowse` save support alongside Pac-Man and Invaders.
 
-### 🌐 Chrome-Parity Browsing
+### 🌐 Tidy Dropdown-First Chrome-Parity Browsing
+- **Clean Toolbar**: Compact nav bar with Ghost-Shield AdBlock pill (including a live emerald WireGuard VPN dot), Work/Arcade toggle, Downloads dropdown with live progress ring, and the **GridCade Menu** housing Tabs, Bookmarks, History, Find in Page, WireGuard VPN toggle, Extensions, Appearance, and Settings.
+- **Animated Loading Indicator**: Subtle theme-matched shimmer loading bar along the nav bar edge while pages load.
 - **Tabs, Split View & Window Rejoin**: Drag tabs to reorder, drop onto another tab for resizable side-by-side **Split Screen**, drag out to pop into a new window, or click **Rejoin** to merge windows back together.
 - **Chrome-Style Downloads**: Toolbar downloads dropdown with a live circular progress ring and completion indicator, plus a dismissible **Download Status Bar** with pause, resume, cancel, open file, and show-in-folder actions (`pacbrowse://downloads`, `Ctrl+J`).
 - **Smart Omnibox & Bookmarks**: Live suggestions from bookmarks, history, popular sites, and search (`Google`, `DuckDuckGo`, `Bing`, `Brave`), plus draggable bookmark folders (`pacbrowse://bookmarks`, `Ctrl+D`).
@@ -101,7 +96,7 @@ Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/
 | Find in Page | `Ctrl+F` |
 | History / Downloads | `Ctrl+H` / `Ctrl+J` |
 | Zoom In / Out / Reset | `Ctrl++` / `Ctrl+-` / `Ctrl+0` |
-| Pac-Man Move / Pause / Restart / Mute | `WASD` or Arrows / `Space` or `P` / `R` / `M` |
+| Pac-Man Move / Bomb / Pause / Restart / Mute | `WASD` or Arrows / `B` or `Shift` / `Space` or `P` / `R` / `M` |
 | Invaders Move / Fire / Pause / Restart | `WASD` or Arrows / `Space` or `Z` / `P` or `Esc` / `R` |
 | Chess Select / Move Cursor / Pause / Restart / Undo / Hint | `Enter` / Arrows / `P` or `Esc` / `R` / `U` / `H` |
 

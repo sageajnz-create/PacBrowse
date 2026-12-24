@@ -160,9 +160,21 @@
     .card {
         background: var(--bg-card);
         border: 1px solid rgba(148, 163, 184, 0.16);
+        border-top: 1px solid rgba(255, 255, 255, 0.10);
         border-radius: 14px;
         padding: 18px 20px;
         margin-bottom: 16px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+        transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .card:hover {
+        border-color: rgba(148, 163, 184, 0.28);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.34);
+    }
+    html[data-mode="light"] .card {
+        border-color: rgba(148, 163, 184, 0.32);
+        border-top-color: rgba(255, 255, 255, 0.85);
+        box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
     }
     .card-title {
         font-size: 15px;
