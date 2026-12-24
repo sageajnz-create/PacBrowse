@@ -1771,17 +1771,17 @@
     }
 
     function pieceGradient(g, white) {
-        const grad = g.createLinearGradient(0, 8, 0, 92);
+        const grad = g.createLinearGradient(0, 6, 0, 94);
         if (white) {
-            grad.addColorStop(0, '#fffef8');
-            grad.addColorStop(0.45, '#f3ead2');
-            grad.addColorStop(0.8, '#cbbd9b');
-            grad.addColorStop(1, '#9c8d6c');
+            grad.addColorStop(0, '#fffef9');
+            grad.addColorStop(0.38, '#f7f0dc');
+            grad.addColorStop(0.76, '#d6c49d');
+            grad.addColorStop(1, '#9e8554');
         } else {
-            grad.addColorStop(0, '#5b7099');
-            grad.addColorStop(0.4, '#2b3a58');
-            grad.addColorStop(0.8, '#111a2c');
-            grad.addColorStop(1, '#060a12');
+            grad.addColorStop(0, '#7c93bf');
+            grad.addColorStop(0.35, '#3b4f75');
+            grad.addColorStop(0.78, '#162138');
+            grad.addColorStop(1, '#070c16');
         }
         return grad;
     }
@@ -1836,14 +1836,14 @@
         g.lineJoin = 'round';
         g.fillStyle = pieceGradient(g, white);
         g.fill(path);
-        g.lineWidth = white ? 2 : 2.2;
-        g.strokeStyle = white ? 'rgba(58,45,22,0.9)' : 'rgba(140,180,240,0.75)';
+        g.lineWidth = white ? 2 : 2.3;
+        g.strokeStyle = white ? 'rgba(66,50,24,0.92)' : 'rgba(165,210,255,0.88)';
         g.stroke(path);
         // Top-left rim light, clipped inside the silhouette.
         g.save();
         g.clip(path);
-        g.lineWidth = 5;
-        g.strokeStyle = white ? 'rgba(255,255,255,0.32)' : 'rgba(160,200,255,0.2)';
+        g.lineWidth = 5.4;
+        g.strokeStyle = white ? 'rgba(255,255,255,0.42)' : 'rgba(186,222,255,0.32)';
         g.translate(-1.6, -1.6);
         g.stroke(path);
         g.restore();
@@ -2062,34 +2062,62 @@
         ctx.restore();
     }
 
+    let boardCacheCanvas = null;
+    let boardCacheKey = '';
     function drawSquares() {
-        const { sq, bx, by } = view;
-        for (let i = 0; i < 64; i++) {
-            const f = i & 7, r = i >> 3;
-            const x = bx + f * sq;
-            const y = by + (7 - r) * sq;
-            const light = (f + r) % 2 === 1;
-            const grad = ctx.createLinearGradient(x, y, x + sq, y + sq);
-            if (light) {
-                grad.addColorStop(0, '#35496f');
-                grad.addColorStop(0.55, '#2b3d5f');
-                grad.addColorStop(1, '#23324f');
-            } else {
-                grad.addColorStop(0, '#182338');
-                grad.addColorStop(0.6, '#121a2c');
-                grad.addColorStop(1, '#0d1422');
+        const { sq, bx, by, dpr } = view;
+        const size = sq * 8;
+        const key = `${Math.round(size * 2)}|${Math.round(dpr * 10)}`;
+        if (!boardCacheCanvas || boardCacheKey !== key) {
+            boardCacheCanvas = document.createElement('canvas');
+            boardCacheCanvas.width = Math.max(8, Math.ceil(size * dpr));
+            boardCacheCanvas.height = Math.max(8, Math.ceil(size * dpr));
+            const bg = boardCacheCanvas.getContext('2d');
+            bg.scale(boardCacheCanvas.width / size, boardCacheCanvas.height / size);
+            for (let i = 0; i < 64; i++) {
+                const f = i & 7, r = i >> 3;
+                const x = f * sq;
+                const y = (7 - r) * sq;
+                const light = (f + r) % 2 === 1;
+                const grad = bg.createLinearGradient(x, y, x + sq, y + sq);
+                if (light) {
+                    grad.addColorStop(0, '#3a5078');
+                    grad.addColorStop(0.55, '#2e4166');
+                    grad.addColorStop(1, '#233352');
+                } else {
+                    grad.addColorStop(0, '#19253b');
+                    grad.addColorStop(0.6, '#121b2e');
+                    grad.addColorStop(1, '#0b111e');
+                }
+                bg.fillStyle = grad;
+                bg.fillRect(x, y, sq, sq);
+                // Diagonal marble sheen veins
+                bg.save();
+                bg.strokeStyle = light ? 'rgba(220,235,255,0.045)' : 'rgba(130,170,225,0.032)';
+                bg.lineWidth = 1.1;
+                bg.beginPath();
+                const off = ((i * 29) % 100) / 100 * sq;
+                bg.moveTo(x + off * 0.4, y);
+                bg.bezierCurveTo(x + sq * 0.35, y + sq * 0.4, x + sq * 0.65, y + sq * 0.6, x + sq, y + off * 0.55 + sq * 0.3);
+                bg.stroke();
+                bg.restore();
+                // Micro-bevel highlight top-left, shadow bottom-right
+                bg.fillStyle = light ? 'rgba(255,255,255,0.08)' : 'rgba(180,210,255,0.04)';
+                bg.fillRect(x, y, sq, 1);
+                bg.fillRect(x, y, 1, sq);
+                bg.fillStyle = 'rgba(0,0,0,0.22)';
+                bg.fillRect(x, y + sq - 1, sq, 1);
+                bg.fillRect(x + sq - 1, y, 1, sq);
             }
-            ctx.fillStyle = grad;
-            ctx.fillRect(x, y, sq, sq);
-            // Grain.
-            ctx.fillStyle = light ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.012)';
-            for (let k = 0; k < 3; k++) {
-                const yy = y + (((i * 37 + k * 53) % 100) / 100) * sq;
-                ctx.fillRect(x + 2, yy, sq - 4, 1);
-            }
-            ctx.strokeStyle = light ? 'rgba(120,160,220,0.1)' : 'rgba(0,0,0,0.22)';
-            ctx.strokeRect(x + 0.5, y + 0.5, sq - 1, sq - 1);
+            // Warm overhead gallery spotlight across center
+            const spot = bg.createRadialGradient(size * 0.5, size * 0.45, size * 0.08, size * 0.5, size * 0.5, size * 0.68);
+            spot.addColorStop(0, 'rgba(255, 226, 160, 0.08)');
+            spot.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
+            bg.fillStyle = spot;
+            bg.fillRect(0, 0, size, size);
+            boardCacheKey = key;
         }
+        ctx.drawImage(boardCacheCanvas, bx, by, size, size);
     }
 
     function drawCoords() {
@@ -2113,15 +2141,21 @@
     function drawHighlights(now) {
         const { sq } = view;
         const t = now / 1000;
-        // Last move.
+        // Last move (inlaid gold corner brackets + warm wash).
         if (lastMove) {
+            const br = Math.max(7, sq * 0.2);
             for (const s of [lastMove.from, lastMove.to]) {
                 const r = squareRect(s);
-                ctx.fillStyle = 'rgba(255,196,80,0.13)';
+                ctx.fillStyle = 'rgba(255,196,80,0.14)';
                 ctx.fillRect(r.x, r.y, r.w, r.h);
-                ctx.strokeStyle = 'rgba(255,206,110,0.35)';
-                ctx.lineWidth = 1;
-                ctx.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+                ctx.strokeStyle = 'rgba(255,214,120,0.68)';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.moveTo(r.x + 2, r.y + br); ctx.lineTo(r.x + 2, r.y + 2); ctx.lineTo(r.x + br, r.y + 2);
+                ctx.moveTo(r.x + r.w - br, r.y + 2); ctx.lineTo(r.x + r.w - 2, r.y + 2); ctx.lineTo(r.x + r.w - 2, r.y + br);
+                ctx.moveTo(r.x + 2, r.y + r.h - br); ctx.lineTo(r.x + 2, r.y + r.h - 2); ctx.lineTo(r.x + br, r.y + r.h - 2);
+                ctx.moveTo(r.x + r.w - br, r.y + r.h - 2); ctx.lineTo(r.x + r.w - 2, r.y + r.h - 2); ctx.lineTo(r.x + r.w - 2, r.y + r.h - br);
+                ctx.stroke();
             }
         }
         // Hover.
@@ -2171,23 +2205,36 @@
             ctx.lineWidth = 2;
             ctx.strokeRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
         }
-        // Legal targets.
+        // Legal targets (crimson-gold corner brackets for captures, glowing jewel dot for quiet).
         for (const m of selectedMoves) {
             const r = squareRect(m.to);
             if (m.captured) {
-                ctx.strokeStyle = 'rgba(255,120,120,0.85)';
+                const br = Math.max(8, sq * 0.24);
+                ctx.strokeStyle = 'rgba(255,112,126,0.92)';
                 ctx.lineWidth = Math.max(2, sq * 0.045);
                 ctx.beginPath();
-                ctx.arc(r.x + r.w / 2, r.y + r.h / 2, sq * 0.36, 0, TAU);
+                ctx.moveTo(r.x + 3, r.y + br); ctx.lineTo(r.x + 3, r.y + 3); ctx.lineTo(r.x + br, r.y + 3);
+                ctx.moveTo(r.x + r.w - br, r.y + 3); ctx.lineTo(r.x + r.w - 3, r.y + 3); ctx.lineTo(r.x + r.w - 3, r.y + br);
+                ctx.moveTo(r.x + 3, r.y + r.h - br); ctx.lineTo(r.x + 3, r.y + r.h - 3); ctx.lineTo(r.x + br, r.y + r.h - 3);
+                ctx.moveTo(r.x + r.w - br, r.y + r.h - 3); ctx.lineTo(r.x + r.w - 3, r.y + r.h - 3); ctx.lineTo(r.x + r.w - 3, r.y + r.h - br);
                 ctx.stroke();
             } else {
-                const grad = ctx.createRadialGradient(r.x + r.w / 2, r.y + r.h / 2, 1, r.x + r.w / 2, r.y + r.h / 2, sq * 0.13);
-                grad.addColorStop(0, 'rgba(255,230,150,0.95)');
-                grad.addColorStop(1, 'rgba(255,190,70,0.35)');
+                const hovered = hoverSquare === m.to;
+                const rad = sq * (hovered ? 0.16 : 0.115) * (1 + 0.1 * Math.sin(t * 6));
+                const grad = ctx.createRadialGradient(r.x + r.w / 2, r.y + r.h / 2, 1, r.x + r.w / 2, r.y + r.h / 2, rad * 1.3);
+                grad.addColorStop(0, 'rgba(255,238,170,0.98)');
+                grad.addColorStop(1, 'rgba(255,190,70,0.32)');
                 ctx.fillStyle = grad;
                 ctx.beginPath();
-                ctx.arc(r.x + r.w / 2, r.y + r.h / 2, sq * 0.11 * (1 + 0.12 * Math.sin(t * 6)), 0, TAU);
+                ctx.arc(r.x + r.w / 2, r.y + r.h / 2, rad, 0, TAU);
                 ctx.fill();
+                if (hovered) {
+                    ctx.strokeStyle = 'rgba(255,220,120,0.7)';
+                    ctx.lineWidth = 1.4;
+                    ctx.beginPath();
+                    ctx.arc(r.x + r.w / 2, r.y + r.h / 2, sq * 0.25, 0, TAU);
+                    ctx.stroke();
+                }
             }
         }
         // D-pad cursor.
@@ -2363,9 +2410,10 @@
     function drawDivider(cx, y, halfW) {
         const art = artImages.divider;
         if (art) {
-            const dh = Math.min(30, (halfW * 2 * art.height) / art.width);
+            const dh = Math.min(24, (halfW * 2 * art.height) / art.width);
             ctx.save();
-            ctx.globalAlpha = 0.95;
+            ctx.globalCompositeOperation = 'screen';
+            ctx.globalAlpha = 0.85;
             ctx.drawImage(art, cx - halfW, y - dh / 2, halfW * 2, dh);
             ctx.restore();
             return;
@@ -2633,6 +2681,8 @@
             ctx.clip();
             ctx.fillStyle = bg;
             ctx.fillRect(left, y, fillW, barH);
+            ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            ctx.fillRect(left, y, innerW, barH * 0.42);
             ctx.restore();
             ctx.strokeStyle = 'rgba(160, 190, 230, 0.25)';
             ctx.lineWidth = 1;
@@ -2664,9 +2714,9 @@
         const rowH = Math.max(13, Math.min(18, p.h * 0.028));
         const logSpace = p.y + p.h - pad - 18 - y;
         if (logSpace > rowH * 2 && history.length) {
-            drawDivider(cx, y + 2, innerW * 0.3);
-            y += 12;
-            const maxRows = Math.floor(logSpace / rowH) - 1;
+            drawDivider(cx, y + 6, innerW * 0.36);
+            y += 26;
+            const maxRows = Math.floor((p.y + p.h - pad - 18 - y) / rowH) - 1;
             const sans = history.map(h => h.san);
             const startPair = Math.max(0, Math.ceil(sans.length / 2) - Math.floor(maxRows / 2));
             ctx.font = `500 ${Math.max(8, rowH * 0.72)}px Georgia, 'Times New Roman', serif`;

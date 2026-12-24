@@ -15,12 +15,13 @@
     position: relative;
     border-radius: 16px;
     overflow: hidden;
-    border: 1.5px solid rgba(59, 130, 246, 0.35);
+    border: 1.5px solid rgba(59, 130, 246, 0.38);
     box-shadow:
-        0 20px 60px rgba(0, 0, 0, 0.65),
-        0 0 42px rgba(37, 99, 235, 0.2);
+        0 22px 64px rgba(0, 0, 0, 0.72),
+        0 0 46px rgba(37, 99, 235, 0.24),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
     background: #040710;
-    transition: border-color 0.2s, box-shadow 0.2s, opacity 0.25s;
+    transition: border-color 0.22s ease, box-shadow 0.22s ease, opacity 0.25s ease;
 }
 
 body:not(.game-active).has-landing .pacman-canvas-frame {
@@ -31,10 +32,11 @@ body:not(.game-active).has-landing .pacman-canvas-frame {
 .pacman-stage-wrap:focus .pacman-canvas-frame,
 body.game-active .pacman-canvas-frame {
     opacity: 1;
-    border-color: rgba(59, 130, 246, 0.55);
+    border-color: rgba(56, 189, 248, 0.58);
     box-shadow:
-        0 24px 72px rgba(0, 0, 0, 0.75),
-        0 0 48px rgba(37, 99, 235, 0.28);
+        0 26px 76px rgba(0, 0, 0, 0.8),
+        0 0 54px rgba(37, 99, 235, 0.32),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .pacman-stage-wrap.crt .pacman-canvas-frame::after {
@@ -130,8 +132,11 @@ body.invaders-active .pacman-stage-wrap.crt .pacman-canvas-frame::after {
     box-shadow: 0 0 14px rgba(255, 209, 102, 0.25);
 }
 
-/* Chess is turn-based: the analog game sticks have nothing to drive. */
-body.arcade-game-chess .arcade-joystick {
+/* Chess is turn-based: the analog game sticks and floating D-pad have nothing to drive
+   and would cover the side panel footer hint. */
+body.arcade-game-chess .arcade-joystick,
+body.arcade-game-chess .floating-dpad,
+body.chess-active .floating-dpad {
     display: none !important;
 }
 
@@ -323,7 +328,8 @@ body.arcade-only .overlay-btn-secondary {
     font-size: 15px;
     font-weight: 800;
     color: #ffd700;
-    text-shadow: 0 0 10px rgba(255, 215, 0, 0.35);
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 12px rgba(255, 215, 0, 0.42);
 }
 
 .hud-lives {
@@ -916,6 +922,7 @@ body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }
     font-size: 13.5px;
     font-weight: 800;
     color: #38bdf8;
+    font-variant-numeric: tabular-nums;
     text-shadow: 0 0 8px rgba(56, 189, 248, 0.35);
     white-space: nowrap;
 }
@@ -951,9 +958,11 @@ body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 4px 5px;
-    border-radius: 7px;
-    background: rgba(2, 6, 23, 0.55);
+    padding: 6px 6px;
+    border-radius: 8px;
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.8) 0%, rgba(2, 6, 23, 0.72) 100%);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-top-color: rgba(255, 255, 255, 0.12);
 }
 .pac-res-lbl {
     font-size: 8.5px;

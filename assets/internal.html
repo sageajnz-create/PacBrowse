@@ -98,7 +98,7 @@
     }
     .sidebar {
         width: 230px;
-        background: var(--bg-sidebar);
+        background: linear-gradient(180deg, var(--bg-sidebar) 0%, var(--bg-page) 100%);
         border-right: 1px solid rgba(148, 163, 184, 0.14);
         padding: 22px 14px;
         display: flex;
@@ -137,9 +137,10 @@
         color: #f8fafc;
     }
     .nav-item.active {
-        background: rgba(37, 99, 235, 0.25);
-        color: #60a5fa;
-        border: 1px solid rgba(96, 165, 250, 0.3);
+        background: linear-gradient(90deg, rgba(37, 99, 235, 0.32), rgba(37, 99, 235, 0.14));
+        color: #7dd3fc;
+        border: 1px solid rgba(96, 165, 250, 0.36);
+        box-shadow: inset 3px 0 0 var(--accent), 0 4px 16px rgba(37, 99, 235, 0.18);
     }
     .main {
         flex: 1;
@@ -219,7 +220,7 @@
         border-radius: 50%;
         transition: 0.2s;
     }
-    input:checked + .slider { background: #10b981; }
+    input:checked + .slider { background: #10b981; box-shadow: 0 0 12px rgba(16, 185, 129, 0.45); }
     input:checked + .slider:before { transform: translateX(20px); }
 
     select, input[type="text"], textarea {
@@ -289,16 +290,19 @@
     .pb-select-opt:hover { background: rgba(59, 130, 246, 0.25); color: #fff; }
     .pb-select-opt.active { background: rgba(59, 130, 246, 0.35); color: #fff; font-weight: 600; }
     .btn {
-        background: #2563eb;
+        background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
         color: #fff;
-        border: none;
+        border: 1px solid rgba(255, 255, 255, 0.12);
         border-radius: 8px;
         padding: 8px 14px;
         font-size: 13px;
         font-weight: 600;
+        white-space: nowrap;
         cursor: pointer;
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+        transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
     }
-    .btn:hover { background: #3b82f6; }
+    .btn:hover { filter: brightness(1.1); transform: translateY(-1px); box-shadow: 0 6px 16px rgba(37, 99, 235, 0.38); }
     .btn-danger { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
     .btn-danger:hover { background: rgba(239, 68, 68, 0.35); }
     .list-item {
@@ -399,7 +403,7 @@
         font-weight: 700;
     }
     .settings-text-input {
-        width: 270px;
+        width: 315px;
         max-width: 100%;
     }
     .profile-actions {

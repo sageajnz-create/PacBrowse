@@ -326,17 +326,18 @@
     let popups = [];
     let boss = null;
     let lastFormationIdx = -1;
-    let stars = Array.from({ length: 75 }, () => {
-        const a = 0.3 + Math.random() * 0.7;
+    let stars = Array.from({ length: 90 }, (_, i) => {
+        const layer = i < 42 ? 0 : (i < 74 ? 1 : 2);
+        const a = layer === 0 ? (0.20 + Math.random() * 0.30) : (layer === 1 ? (0.40 + Math.random() * 0.35) : (0.70 + Math.random() * 0.30));
         return {
             x: Math.random() * W,
             y: Math.random() * H,
-            s: 0.7 + Math.random() * 1.9,
-            sp: 0.4 + Math.random() * 1.8,
+            layer,
+            s: layer === 0 ? (0.7 + Math.random() * 0.7) : (layer === 1 ? (1.1 + Math.random() * 0.9) : (1.6 + Math.random() * 1.1)),
+            sp: layer === 0 ? (0.28 + Math.random() * 0.32) : (layer === 1 ? (0.72 + Math.random() * 0.55) : (1.35 + Math.random() * 0.95)),
             a,
-            // Precomputed: the alpha never changes, so avoid rebuilding the
-            // rgba() string for every star on every frame.
             col: `rgba(226, 232, 240, ${a})`,
+            tw: Math.random() * Math.PI * 2,
         };
     });
     // Static background gradient, created once instead of every frame.
@@ -2120,23 +2121,54 @@
         ctx.translate(player.x, player.y);
         ctx.rotate(player.tilt);
 
-        // Twin thruster flames
-        const flameH = 10 + Math.random() * 8;
+        // Twin dual-stage thruster flames (hot white inner core inside plasma plume)
+        const flameH = 11 + Math.random() * 8;
         if (!flameGrad) {
-            flameGrad = ctx.createLinearGradient(0, 13, 0, 32);
-            flameGrad.addColorStop(0, '#fef08a');
-            flameGrad.addColorStop(0.5, '#fb923c');
+            flameGrad = ctx.createLinearGradient(0, 13, 0, 34);
+            flameGrad.addColorStop(0, '#ffffff');
+            flameGrad.addColorStop(0.28, '#fef08a');
+            flameGrad.addColorStop(0.6, '#fb923c');
             flameGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
         }
         ctx.fillStyle = flameGrad;
-        [-5, 5].forEach(ox => {
+        [-5.5, 5.5].forEach(ox => {
+            const fh = flameH * (0.85 + Math.random() * 0.35);
             ctx.beginPath();
-            ctx.moveTo(ox - 3, 13);
-            ctx.lineTo(ox + 3, 13);
-            ctx.lineTo(ox, 13 + flameH * (0.8 + Math.random() * 0.35));
+            ctx.moveTo(ox - 3.4, 13);
+            ctx.lineTo(ox + 3.4, 13);
+            ctx.lineTo(ox, 13 + fh);
             ctx.closePath();
             ctx.fill();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.beginPath();
+            ctx.moveTo(ox - 1.5, 13);
+            ctx.lineTo(ox + 1.5, 13);
+            ctx.lineTo(ox, 13 + fh * 0.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = flameGrad;
         });
+
+        // Evolving wing-tip plasma pods tied to weapon level
+        if (player.weaponLevel >= 2) {
+            const podCol = player.weaponLevel >= 4 ? '#f472b6' : (player.weaponLevel >= 3 ? '#fbbf24' : '#38bdf8');
+            [-17, 17].forEach(px => {
+                ctx.fillStyle = '#0f172a';
+                ctx.strokeStyle = podCol;
+                ctx.lineWidth = 1.4;
+                ctx.beginPath();
+                ctx.moveTo(px, -4);
+                ctx.lineTo(px + (px < 0 ? -3.5 : 3.5), 11);
+                ctx.lineTo(px + (px < 0 ? 3.5 : -3.5), 13);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.fillStyle = podCol;
+                ctx.beginPath();
+                ctx.arc(px, -3, player.weaponLevel >= 4 ? 2.4 : 1.7, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
 
         // Hull with cached per-color gradient
         let hull = hullGrads.get(col);
@@ -2276,10 +2308,24 @@
         }
         ctx.stroke();
 
-        // Stars
+        // Subtle ambient horizon energy glow along the ship lane
+        const hzGrad = ctx.createLinearGradient(0, H - 56, 0, H);
+        hzGrad.addColorStop(0, 'rgba(0,0,0,0)');
+        hzGrad.addColorStop(1, currentZone().grid.replace(/[\d.]+\)$/, '0.28)'));
+        ctx.fillStyle = hzGrad;
+        ctx.fillRect(0, H - 56, W, 56);
+
+        // 3-tier parallax starfield with cross-flare glints on foreground stars
         stars.forEach(s => {
             ctx.fillStyle = s.col;
             ctx.fillRect(s.x, s.y, s.s, s.s);
+            if (s.layer === 2 && (Math.sin(tickCount * 0.08 + s.tw) > 0.35)) {
+                ctx.save();
+                ctx.globalAlpha = 0.55;
+                ctx.fillRect(s.x - 3.5, s.y + s.s * 0.5 - 0.5, 7 + s.s, 1);
+                ctx.fillRect(s.x + s.s * 0.5 - 0.5, s.y - 3.5, 1, 7 + s.s);
+                ctx.restore();
+            }
         });
 
         // Comets
@@ -2395,17 +2441,32 @@
                 ctx.arc(b.x, b.y, 8.5, tickCount * 0.2, tickCount * 0.2 + Math.PI * 1.5);
                 ctx.stroke();
             } else {
-                drawGlow(b.x, b.y - 1, b.col, b.plasma ? 4 : 3, 8);
+                drawGlow(b.x, b.y - 1, b.col, b.plasma ? 5 : 3.5, 9);
                 ctx.fillStyle = b.col;
-                ctx.fillRect(b.x - (b.plasma ? 3 : 2), b.y - 8, b.plasma ? 6 : 4, 14);
+                const bw = b.plasma ? 6 : 4;
+                ctx.beginPath();
+                ctx.moveTo(b.x, b.y - 11);
+                ctx.lineTo(b.x + bw / 2, b.y - 2);
+                ctx.lineTo(b.x + bw * 0.35, b.y + 8);
+                ctx.lineTo(b.x - bw * 0.35, b.y + 8);
+                ctx.lineTo(b.x - bw / 2, b.y - 2);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(b.x - 0.8, b.y - 8, 1.6, 11);
             }
         });
 
-        // Enemy Bullets (Eggs / Plasma)
+        // Enemy Bullets (Eggs / Plasma with danger halo for instant readability)
         enemyBullets.forEach(eb => {
+            drawGlow(eb.x, eb.y, eb.egg ? '#facc15' : '#fb7185', eb.egg ? 4 : 4.5, 8);
             ctx.fillStyle = eb.egg ? '#fef08a' : '#fb7185';
             ctx.beginPath();
             ctx.ellipse(eb.x, eb.y, eb.egg ? 4.5 : 4, eb.egg ? 6 : 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(eb.x - 1, eb.y - 1.5, 1.5, 0, Math.PI * 2);
             ctx.fill();
         });
 
@@ -2429,20 +2490,29 @@
                 ctx.fillText('⚠ WARNING ⚠', W / 2, H / 2);
                 ctx.restore();
             }
-            const barW = 280;
+            const barW = 286;
             const bx = (W - barW) / 2;
             if (bossGhostHp < boss.hp) bossGhostHp = boss.hp;
             bossGhostHp += (boss.hp - bossGhostHp) * 0.08;
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-            ctx.fillRect(bx - 2, 16, barW + 4, 12);
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-            ctx.fillRect(bx, 18, barW * Math.max(0, bossGhostHp / boss.maxHp), 8);
-            ctx.fillStyle = boss.accent || '#fb7185';
-            ctx.fillRect(bx, 18, barW * Math.max(0, boss.hp / boss.maxHp), 8);
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
+            ctx.strokeStyle = 'rgba(251, 113, 133, 0.45)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(bx - 3, 16, barW + 6, 13, 6.5); else ctx.rect(bx - 3, 16, barW + 6, 13);
+            ctx.fill(); ctx.stroke();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+            ctx.fillRect(bx, 18.5, barW * Math.max(0, bossGhostHp / boss.maxHp), 8);
+            const bossGrad = ctx.createLinearGradient(bx, 0, bx + barW, 0);
+            bossGrad.addColorStop(0, '#f43f5e');
+            bossGrad.addColorStop(1, boss.accent || '#fb923c');
+            ctx.fillStyle = bossGrad;
+            ctx.fillRect(bx, 18.5, barW * Math.max(0, boss.hp / boss.maxHp), 8);
+            ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            ctx.fillRect(bx, 18.5, barW * Math.max(0, boss.hp / boss.maxHp), 2.5);
             ctx.font = 'bold 10px Cascadia Mono, Consolas, monospace';
-            ctx.fillStyle = '#f8fafc';
+            ctx.fillStyle = '#fef08a';
             ctx.textAlign = 'center';
-            ctx.fillText('CYBER-HEN DREADNOUGHT', W / 2, 13);
+            ctx.fillText('CYBER-HEN DREADNOUGHT', W / 2, 12);
         }
 
         // Player
@@ -2538,21 +2608,32 @@
         });
         ctx.globalAlpha = 1;
 
-        // Weapon Heat Bar (bottom-left during play)
+        // Weapon Heat Bar (bottom-left glassmorphic capsule during play)
         if (state === 'playing') {
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-            ctx.fillRect(16, H - 24, 124, 10);
-            ctx.fillStyle = player.overheated ? '#ef4444' : (player.heat > 70 ? '#f59e0b' : '#38bdf8');
-            ctx.fillRect(18, H - 22, 120 * (player.heat / 100), 6);
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.80)';
+            ctx.strokeStyle = player.overheated ? 'rgba(239, 68, 68, 0.65)' : 'rgba(56, 189, 248, 0.35)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(14, H - 25, 128, 12, 6); else ctx.rect(14, H - 25, 128, 12);
+            ctx.fill(); ctx.stroke();
+            const heatW = 120 * Math.max(0, Math.min(1, player.heat / 100));
+            const hGrad = ctx.createLinearGradient(18, 0, 138, 0);
+            if (player.overheated) { hGrad.addColorStop(0, '#ef4444'); hGrad.addColorStop(1, '#fca5a5'); }
+            else { hGrad.addColorStop(0, '#38bdf8'); hGrad.addColorStop(0.65, '#fbbf24'); hGrad.addColorStop(1, '#f43f5e'); }
+            ctx.fillStyle = hGrad;
+            if (heatW > 0) ctx.fillRect(18, H - 22, heatW, 6);
+            // Segmented tick notches
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
+            for (let t = 1; t < 4; t++) ctx.fillRect(18 + t * 30, H - 22, 1, 6);
             const secReady = 1 - Math.min(1, player.secondaryCd / 42);
             ctx.fillStyle = 'rgba(232, 121, 249, 0.22)';
-            ctx.fillRect(18, H - 12, 120, 3);
+            ctx.fillRect(18, H - 11, 120, 3);
             ctx.fillStyle = '#e879f9';
-            ctx.fillRect(18, H - 12, 120 * secReady, 3);
+            ctx.fillRect(18, H - 11, 120 * secReady, 3);
             ctx.font = 'bold 10px Cascadia Mono, Consolas, monospace';
-            ctx.fillStyle = player.overheated ? '#fca5a5' : '#94a3b8';
+            ctx.fillStyle = player.overheated ? '#fca5a5' : '#cbd5e1';
             ctx.textAlign = 'left';
-            ctx.fillText(player.overheated ? 'OVERHEAT!' : `HEAT • LVL ${player.weaponLevel}`, 16, H - 29);
+            ctx.fillText(player.overheated ? 'OVERHEAT!' : `HEAT • LVL ${player.weaponLevel}`, 16, H - 30);
 
             // Weapon icon + power pips + support pips
             const wx = 152;
@@ -2613,16 +2694,24 @@
             }
         }
 
-        // Wave Banner
+        // Wave Banner with crisp horizontal flare rule
         if (waveBannerTimer > 0) {
+            const ba = Math.min(1, waveBannerTimer / 25);
             ctx.save();
-            ctx.globalAlpha = Math.min(1, waveBannerTimer / 25);
+            ctx.globalAlpha = ba * 0.7;
+            const lg = ctx.createLinearGradient(W * 0.2, 0, W * 0.8, 0);
+            lg.addColorStop(0, 'rgba(253, 224, 71, 0)');
+            lg.addColorStop(0.5, 'rgba(253, 224, 71, 0.65)');
+            lg.addColorStop(1, 'rgba(253, 224, 71, 0)');
+            ctx.fillStyle = lg;
+            ctx.fillRect(W * 0.2, H / 2 - 4, W * 0.6, 1.5);
+            ctx.globalAlpha = ba;
             ctx.font = '900 22px Cascadia Mono, Consolas, monospace';
             ctx.fillStyle = '#fde047';
             ctx.textAlign = 'center';
-            ctx.shadowColor = 'rgba(253, 224, 71, 0.5)';
+            ctx.shadowColor = 'rgba(253, 224, 71, 0.55)';
             ctx.shadowBlur = 14;
-            ctx.fillText(waveBannerText, W / 2, H / 2 - 20);
+            ctx.fillText(waveBannerText, W / 2, H / 2 - 16);
             ctx.restore();
         }
 

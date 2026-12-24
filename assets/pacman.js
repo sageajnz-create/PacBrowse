@@ -2282,8 +2282,7 @@
     const CLASSIC_GHOST_BASE = 1.40;
     const TURBO_GHOST_BASE = 1.88;
     const FIXED_STEP_MS = 1000 / 60;
-    const MAX_TRAIN_HISTORY = 1400;
-    const TRAIN_JOIN_SPEED = 3.2;
+    const MAX_GHOSTS_NOTE = 40;
 
     const DX_FRUITS = [
         { icon: '🍒', pts: 100 },
@@ -2369,7 +2368,7 @@
     let sleepingGhosts = [];
     let trainGhosts = [];
     let returningEyes = [];
-    let pathHistory = [];
+    let nextChaserId = 1;
     let speedLines = Array.from({ length: 18 }, (_, i) => ({
         side: i % 2 === 0 ? -1 : 1,
         y: (i * 23) % LOGICAL_H,
@@ -2704,7 +2703,7 @@
 
         nudgeEntityOutOfWall(pacman);
         ghosts.forEach(nudgeEntityOutOfWall);
-        trainGhosts.forEach(g => { if (!g.joining) nudgeEntityOutOfWall(g); });
+        trainGhosts.forEach(nudgeEntityOutOfWall);
 
         mazeVersion++;
         recountDots();
@@ -2816,9 +2815,9 @@
         pacman.mouth = 0.25;
         pacman.speed = getPacSpeed();
         trail = [];
-        pathHistory = [];
         returningEyes = [];
         trainGhosts = [];
+        nextChaserId = 1;
         autoSlowTimer = 0;
         autoSlowCooldown = 40;
         timeScale = 1.0;
@@ -3127,6 +3126,7 @@
         bombsUsed = 0;
         freeBombRechargeTimer = 0;
         nextBombScore = 25000;
+        nextChaserId = 1;
         timeLeftFrames = (m.durationSec || 0) * 60;
         elapsedFrames = 0;
         lastCountdownSec = -1;
@@ -3333,7 +3333,6 @@
             popups.push({ x: pacman.x, y: pacman.y - 18, text: `BLAST ×${count}!`, color: '#fb923c', timer: 55, maxTimer: 55, scale: 1.25 });
             trainGhosts = [];
         }
-        pathHistory = [];
         updateHUD();
         return true;
     }
@@ -3527,6 +3526,12 @@
                 spawnParticles(curCol * TILE + TILE / 2, curRow * TILE + TILE / 2, '#ffd700', 18);
                 spawnShockwave(curCol * TILE + TILE / 2, curRow * TILE + TILE / 2, '#38bdf8', 72, 3.5, 4.5);
                 ghosts.forEach(g => { if (!g.inHouse && !g.eaten) g.dir = { x: -g.dir.x, y: -g.dir.y, angle: 0 }; });
+                trainGhosts.forEach(tg => {
+                    const rev = ALL_DIRS.find(d => d.x === -tg.dir.x && d.y === -tg.dir.y);
+                    if (rev && !isSolid(Math.floor(tg.x / TILE) + rev.x, Math.floor(tg.y / TILE) + rev.y, false)) {
+                        tg.dir = rev;
+                    }
+                });
                 if (autoSlowTimer > 0) { autoSlowTimer = 0; targetTimeScale = 1.0; }
                 if (!isAttract) {
                     addScore(isClassic() ? 50 : 100);
@@ -3645,12 +3650,6 @@
         return best;
     }
 
-    function getLeadTrainGhost() {
-        const blinky = ghosts[0];
-        if (blinky && !blinky.inHouse && !blinky.eaten) return blinky;
-        return ghosts.find(g => !g.inHouse && !g.eaten) || null;
-    }
-
     function handleGhostEaten(x, y, color, isTrainGhost = false) {
         const isAttract = state === 'attract';
         if (!isAttract) {
@@ -3707,11 +3706,59 @@
         }
     }
 
+    function toroidalDist(c1, r1, c2, r2) {
+        let dx = Math.abs(c1 - c2);
+        if (r1 >= 0 && r1 < MAZE_ROWS && (maze[r1][0] === 2 || maze[r1][COLS - 1] === 2)) {
+            dx = Math.min(dx, COLS - dx);
+        }
+        return Math.hypot(dx, r1 - r2);
+    }
+
+    function chooseChaserDir(tg, col, row) {
+        const pacCol = Math.floor(pacman.x / TILE);
+        const pacRow = Math.floor(pacman.y / TILE);
+        const hasDir = tg.dir && (tg.dir.x !== 0 || tg.dir.y !== 0);
+        let candidates = ALL_DIRS.filter(d => {
+            if (hasDir && d.x === -tg.dir.x && d.y === -tg.dir.y) return false;
+            return !isSolid(col + d.x, row + d.y, false);
+        });
+        if (candidates.length === 0) candidates = ALL_DIRS.filter(d => !isSolid(col + d.x, row + d.y, false));
+        if (candidates.length === 0) return hasDir ? tg.dir : DIRS.LEFT;
+
+        if (frightTimer > 0) {
+            // Flee away from Pac-Man along open corridors with gentle spread
+            let best = candidates[0], bestDist = -Infinity;
+            for (const d of candidates) {
+                const nc = (col + d.x + COLS) % COLS;
+                const dist = toroidalDist(nc, row + d.y, pacCol, pacRow) + (((tg.id + tickCount) % 7) * 0.03);
+                if (dist > bestDist) { bestDist = dist; best = d; }
+            }
+            return best;
+        }
+
+        // Direct chase close-up; subtle perpendicular pincer offset when farther than 5 tiles
+        const distToPac = toroidalDist(col, row, pacCol, pacRow);
+        let tx = pacCol, ty = pacRow;
+        if (distToPac > 5) {
+            const flank = ((tg.id % 3) - 1) * 2;
+            const perpX = pacman.dir.y !== 0 ? flank : 0;
+            const perpY = pacman.dir.x !== 0 ? flank : 0;
+            tx = Math.max(1, Math.min(COLS - 2, pacCol + perpX));
+            ty = Math.max(1, Math.min(MAZE_ROWS - 2, pacRow + perpY));
+        }
+        let best = candidates[0], bestDist = Infinity;
+        for (const d of candidates) {
+            const nc = (col + d.x + COLS) % COLS;
+            const dist = toroidalDist(nc, row + d.y, tx, ty);
+            if (dist < bestDist) { bestDist = dist; best = d; }
+        }
+        return best;
+    }
+
     function updateSleepingAndTrain(dtScale = 1) {
         if (isClassic()) return;
         const m = getModeCfg();
         const wakeRadius = (m.wakeRadiusTiles || 2.2) * TILE;
-        const lead = getLeadTrainGhost();
 
         for (let i = sleepingGhosts.length - 1; i >= 0; i--) {
             const sg = sleepingGhosts[i];
@@ -3732,65 +3779,92 @@
                 sg.wakeTimer--;
                 if (sg.wakeTimer <= 0) {
                     sleepingGhosts.splice(i, 1);
+                    const sc = Number.isInteger(sg.c) ? sg.c : Math.floor(sg.x / TILE);
+                    const sr = Number.isInteger(sg.r) ? sg.r : Math.floor(sg.y / TILE);
+                    const cx = sc * TILE + TILE / 2;
+                    const cy = sr * TILE + TILE / 2;
+                    spawnShockwave(cx, cy, '#34d399', 46, 3, 4.2);
+                    spawnParticles(cx, cy, '#6ee7b7', 14);
                     if (trainGhosts.length < m.maxTrain) {
-                        trainGhosts.push({ x: sg.x, y: sg.y, dir: DIRS.LEFT, joining: true, shadow: [] });
+                        const chaser = {
+                            id: nextChaserId++,
+                            x: cx,
+                            y: cy,
+                            dir: { x: 0, y: 0, angle: 0 },
+                            speedMul: 0.92 + ((nextChaserId % 5) * 0.022),
+                            grace: 16,
+                            wakeBurst: 22,
+                            shadow: [],
+                        };
+                        chaser.dir = chooseChaserDir(chaser, sc, sr);
+                        trainGhosts.push(chaser);
                     }
                 }
             }
         }
 
-        if (lead && dtScale > 0) {
-            const last = pathHistory[pathHistory.length - 1];
-            if (!last || Math.hypot(lead.x - last.x, lead.y - last.y) >= 1.4) {
-                const wrapped = last && Math.abs(lead.x - last.x) > LOGICAL_W * 0.5;
-                pathHistory.push({ x: lead.x, y: lead.y, dir: lead.dir, wrapBreak: !!wrapped });
-                if (pathHistory.length > MAX_TRAIN_HISTORY) pathHistory.shift();
-            }
-        }
-
-        const spacingPx = frightTimer > 0 ? TILE * 0.60 : TILE * 0.72;
-        const stepSamples = Math.max(3, Math.round(spacingPx / 1.9));
-
+        const baseSpd = getGhostBaseSpeed();
         for (let i = 0; i < trainGhosts.length; i++) {
             const tg = trainGhosts[i];
-            const targetIdx = Math.max(0, pathHistory.length - 1 - (i + 1) * stepSamples);
-            const targetPt = pathHistory[targetIdx] || (lead ? { x: lead.x, y: lead.y, dir: lead.dir } : { x: 13.5 * TILE, y: 5.5 * TILE, dir: DIRS.LEFT });
+            if (tg.grace > 0) tg.grace = Math.max(0, tg.grace - dtScale);
+            if (tg.wakeBurst > 0) tg.wakeBurst = Math.max(0, tg.wakeBurst - dtScale);
 
-            if (tg.joining) {
-                const dx = targetPt.x - tg.x, dy = targetPt.y - tg.y;
-                const d = Math.hypot(dx, dy);
-                if (d < 8) {
-                    tg.joining = false;
-                    tg.x = targetPt.x; tg.y = targetPt.y;
-                    tg.dir = targetPt.dir || DIRS.LEFT;
-                    spawnShockwave(tg.x, tg.y, '#34d399', 26, 2, 3.2);
-                    if (state !== 'attract') audio.trainJoin();
-                } else {
-                    tg.x += (dx / d) * TRAIN_JOIN_SPEED * dtScale;
-                    tg.y += (dy / d) * TRAIN_JOIN_SPEED * dtScale;
-                    tg.dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? DIRS.RIGHT : DIRS.LEFT) : (dy > 0 ? DIRS.DOWN : DIRS.UP);
+            let spd = baseSpd * (frightTimer > 0 ? 0.58 : (tg.speedMul || 1.0)) * dtScale;
+            // Subtle corridor anti-stacking so woken packs stream cleanly in pursuit
+            if (tg.dir && (tg.dir.x !== 0 || tg.dir.y !== 0)) {
+                let blockedAhead = false;
+                for (let j = 0; j < ghosts.length && !blockedAhead; j++) {
+                    const og = ghosts[j];
+                    if (og.inHouse || og.eaten) continue;
+                    const fx = og.x - tg.x, fy = og.y - tg.y;
+                    const fwd = fx * tg.dir.x + fy * tg.dir.y;
+                    const perp = Math.abs(fx * tg.dir.y - fy * tg.dir.x);
+                    if (fwd > 0 && fwd < TILE * 0.68 && perp < TILE * 0.42) blockedAhead = true;
                 }
-            } else {
-                tg.x = targetPt.x; tg.y = targetPt.y;
-                tg.dir = targetPt.dir || tg.dir;
+                for (let j = 0; j < i && !blockedAhead; j++) {
+                    const og = trainGhosts[j];
+                    const fx = og.x - tg.x, fy = og.y - tg.y;
+                    const fwd = fx * tg.dir.x + fy * tg.dir.y;
+                    const perp = Math.abs(fx * tg.dir.y - fy * tg.dir.x);
+                    if (fwd > 0 && fwd < TILE * 0.68 && perp < TILE * 0.42) blockedAhead = true;
+                }
+                if (blockedAhead) spd *= 0.56;
             }
 
+            const col = Math.floor(tg.x / TILE), row = Math.floor(tg.y / TILE);
+            const cx = col * TILE + TILE / 2, cy = row * TILE + TILE / 2;
+            const distToCenter = tg.dir.x !== 0 ? (cx - tg.x) * tg.dir.x : (cy - tg.y) * tg.dir.y;
+
+            if (distToCenter >= 0 && distToCenter <= spd) {
+                const next = chooseChaserDir(tg, col, row);
+                if (next.x !== tg.dir.x || next.y !== tg.dir.y) {
+                    tg.x = cx; tg.y = cy; tg.dir = next;
+                    const rem = spd - distToCenter;
+                    tg.x += tg.dir.x * rem; tg.y += tg.dir.y * rem;
+                } else {
+                    tg.x += tg.dir.x * spd; tg.y += tg.dir.y * spd;
+                }
+            } else {
+                tg.x += tg.dir.x * spd; tg.y += tg.dir.y * spd;
+            }
+            wrapTunnel(tg);
+
             if (tickCount % 3 === 0) {
-                tg.shadow.push({ x: tg.x, y: tg.y, life: 10 });
-                if (tg.shadow.length > 4) tg.shadow.shift();
+                tg.shadow.push({ x: tg.x, y: tg.y, life: 12 });
+                if (tg.shadow.length > 5) tg.shadow.shift();
             }
             for (let s = tg.shadow.length - 1; s >= 0; s--) {
                 tg.shadow[s].life--;
                 if (tg.shadow[s].life <= 0) tg.shadow.splice(s, 1);
             }
 
-            if (Math.hypot(pacman.x - tg.x, pacman.y - tg.y) < TILE * 0.68) {
+            if (Math.hypot(pacman.x - tg.x, pacman.y - tg.y) < TILE * 0.72) {
                 if (frightTimer > 0) {
                     const ex = tg.x, ey = tg.y;
                     trainGhosts.splice(i, 1);
                     i--;
                     handleGhostEaten(ex, ey, '#34d399', true);
-                } else if (!tg.joining) {
+                } else if (tg.grace <= 0) {
                     handlePacmanCaught();
                     return;
                 }
@@ -3821,7 +3895,7 @@
         }
         const dangerDist = TILE * 1.55;
         let threat = ghosts.some(g => !g.inHouse && !g.eaten && Math.hypot(pacman.x - g.x, pacman.y - g.y) < dangerDist);
-        if (!threat) threat = trainGhosts.some(tg => !tg.joining && Math.hypot(pacman.x - tg.x, pacman.y - tg.y) < dangerDist);
+        if (!threat) threat = trainGhosts.some(tg => tg.grace <= 0 && Math.hypot(pacman.x - tg.x, pacman.y - tg.y) < dangerDist);
         if (threat) { autoSlowTimer = 55; targetTimeScale = 0.26; audio.autoSlow(); }
     }
 
@@ -3937,9 +4011,9 @@
         const nextVias = [];
 
         if (skin === 'retro') {
-            strokeWallEdges(2.2, '#1d4ed8', 4.6, 0.45);
-            strokeWallEdges(2.2, '#3b82f6', 2.2, 1.0);
-            strokeWallEdges(5.0, '#1e3a8a', 1.4, 0.9);
+            strokeWallEdges(2.2, '#1d4ed8', 5.2, 0.5);
+            strokeWallEdges(2.2, '#3b82f6', 2.4, 1.0);
+            strokeWallEdges(5.2, '#1e3a8a', 1.4, 0.92);
         } else if (skin === 'neon') {
             // Subtle deep neon grid
             oc.strokeStyle = 'rgba(56, 189, 248, 0.08)';
@@ -3948,19 +4022,20 @@
             for (let x = 0; x <= LOGICAL_W; x += TILE) { oc.moveTo(x, 0); oc.lineTo(x, LOGICAL_H); }
             for (let y = 0; y <= LOGICAL_H; y += TILE) { oc.moveTo(0, y); oc.lineTo(LOGICAL_W, y); }
             oc.stroke();
-            // Crisp dark core fill + razor double-outline neon rails
+            // Crisp dark core fill + razor double-outline neon rails with hot core
             for (let r = 0; r < MAZE_ROWS; r++) {
                 for (let c = 0; c < COLS; c++) {
                     if (!isWall(c, r)) continue;
-                    oc.fillStyle = 'rgba(4, 10, 26, 0.85)';
+                    oc.fillStyle = 'rgba(4, 10, 26, 0.88)';
                     oc.fillRect(c * TILE + 1, r * TILE + 1, TILE - 2, TILE - 2);
                 }
             }
-            strokeWallEdges(1.5, 'rgba(34, 211, 238, 0.42)', 6.5, 0.62);
-            strokeWallEdges(1.5, '#22d3ee', 2.0, 1.0);
-            strokeWallEdges(4.2, '#f0f9ff', 0.9, 0.85);
+            strokeWallEdges(1.5, 'rgba(34, 211, 238, 0.44)', 7.2, 0.62);
+            strokeWallEdges(1.5, '#22d3ee', 2.2, 1.0);
+            strokeWallEdges(1.5, 'rgba(255, 255, 255, 0.82)', 0.85, 0.92);
+            strokeWallEdges(4.2, '#bae6fd', 0.95, 0.78);
         } else if (skin === 'chrome') {
-            // Metallic beveled blocks with diagonal specular stripes
+            // Metallic beveled blocks with specular top-left rim & dark bottom-right chamfer
             for (let r = 0; r < MAZE_ROWS; r++) {
                 for (let c = 0; c < COLS; c++) {
                     if (!isWall(c, r)) continue;
@@ -3968,37 +4043,51 @@
                     const u = isWall(c, r - 1), d = isWall(c, r + 1), l = isWall(c - 1, r), ri = isWall(c + 1, r);
                     const padT = u ? 0 : 1.5, padB = d ? 0 : 1.5, padL = l ? 0 : 1.5, padR = ri ? 0 : 1.5;
                     const g = oc.createLinearGradient(x, y, x + TILE, y + TILE);
-                    g.addColorStop(0, '#334155');
+                    g.addColorStop(0, '#475569');
                     g.addColorStop(0.45, '#64748b');
                     g.addColorStop(0.55, '#94a3b8');
                     g.addColorStop(1, '#1e293b');
                     oc.fillStyle = g;
                     oc.fillRect(x + padL, y + padT, TILE - padL - padR, TILE - padT - padB);
-                    oc.strokeStyle = 'rgba(255,255,255,0.22)';
-                    oc.lineWidth = 1;
+                    if (!u) { oc.fillStyle = 'rgba(255,255,255,0.42)'; oc.fillRect(x + padL, y + padT, TILE - padL - padR, 1.4); }
+                    if (!l) { oc.fillStyle = 'rgba(255,255,255,0.34)'; oc.fillRect(x + padL, y + padT, 1.4, TILE - padT - padB); }
+                    if (!d) { oc.fillStyle = 'rgba(2,6,23,0.72)'; oc.fillRect(x + padL, y + TILE - padB - 1.5, TILE - padL - padR, 1.5); }
+                    if (!ri) { oc.fillStyle = 'rgba(2,6,23,0.62)'; oc.fillRect(x + TILE - padR - 1.5, y + padT, 1.5, TILE - padT - padB); }
+                    oc.strokeStyle = 'rgba(255,255,255,0.18)';
+                    oc.lineWidth = 0.9;
                     oc.beginPath();
                     oc.moveTo(x + padL + 3, y + TILE - padB - 3);
                     oc.lineTo(x + TILE - padR - 3, y + padT + 3);
                     oc.stroke();
                 }
             }
-            strokeWallEdges(1.5, '#38bdf8', 2.0, 0.92);
-            strokeWallEdges(3.8, '#fde68a', 0.9, 0.72);
+            strokeWallEdges(1.5, '#38bdf8', 2.0, 0.95);
+            strokeWallEdges(3.8, '#fde68a', 0.9, 0.78);
         } else if (skin === 'vector') {
-            // Pure phosphor wireframe laser walls with glowing corner nodes
-            strokeWallEdges(2.0, 'rgba(52, 211, 153, 0.35)', 4.5, 0.6);
-            strokeWallEdges(2.0, '#6ee7b7', 1.3, 0.95);
+            // Double-pass phosphor wireframe laser walls with corner reticle ticks
+            strokeWallEdges(2.0, 'rgba(52, 211, 153, 0.28)', 6.8, 0.55);
+            strokeWallEdges(2.0, 'rgba(52, 211, 153, 0.45)', 3.2, 0.75);
+            strokeWallEdges(2.0, '#a7f3d0', 1.25, 0.98);
             for (let r = 0; r < MAZE_ROWS; r++) {
                 for (let c = 0; c < COLS; c++) {
                     if (!isWall(c, r)) continue;
                     const u = isWall(c, r - 1), d = isWall(c, r + 1), l = isWall(c - 1, r), ri = isWall(c + 1, r);
                     const deg = (u ? 1 : 0) + (d ? 1 : 0) + (l ? 1 : 0) + (ri ? 1 : 0);
                     if (deg <= 1 || ((u || d) && (l || ri) && deg === 2)) {
-                        oc.fillStyle = '#d1fae5';
+                        const cx = c * TILE + TILE / 2, cy = r * TILE + TILE / 2;
+                        oc.fillStyle = '#ecfdf5';
                         oc.beginPath();
-                        oc.arc(c * TILE + TILE / 2, r * TILE + TILE / 2, 2.2, 0, Math.PI * 2);
+                        oc.arc(cx, cy, 2.2, 0, Math.PI * 2);
                         oc.fill();
-                        nextVias.push({ x: c * TILE + TILE / 2, y: r * TILE + TILE / 2, alt: true, phase: c * 0.4 + r * 0.6 });
+                        oc.strokeStyle = 'rgba(110, 231, 183, 0.45)';
+                        oc.lineWidth = 0.8;
+                        oc.beginPath();
+                        oc.moveTo(cx - 4.5, cy); oc.lineTo(cx - 2.8, cy);
+                        oc.moveTo(cx + 2.8, cy); oc.lineTo(cx + 4.5, cy);
+                        oc.moveTo(cx, cy - 4.5); oc.lineTo(cx, cy - 2.8);
+                        oc.moveTo(cx, cy + 2.8); oc.lineTo(cx, cy + 4.5);
+                        oc.stroke();
+                        nextVias.push({ x: cx, y: cy, alt: true, phase: c * 0.4 + r * 0.6 });
                     }
                 }
             }
@@ -4267,6 +4356,32 @@
         }
     }
 
+    function roundRectPath(c, x, y, w, h, r) {
+        const rr = Math.min(r, w / 2, h / 2);
+        c.beginPath();
+        c.moveTo(x + rr, y);
+        c.arcTo(x + w, y, x + w, y + h, rr);
+        c.arcTo(x + w, y + h, x, y + h, rr);
+        c.arcTo(x, y + h, x, y, rr);
+        c.arcTo(x, y, x + w, y, rr);
+        c.closePath();
+    }
+
+    function drawPacSpotlight() {
+        if (activeSkinId === 'retro' || getModeCfg().darkness) return;
+        const urgent = !getModeCfg().isFree && !getModeCfg().isTrial && timeLeftFrames > 0 && timeLeftFrames <= 30 * 60;
+        const rad = frightTimer > 0 ? 148 : 112;
+        const col = frightTimer > 0
+            ? 'rgba(56, 189, 248, 0.14)'
+            : (urgent ? 'rgba(251, 113, 133, 0.13)' : 'rgba(255, 215, 0, 0.11)');
+        const g = ctx.createRadialGradient(pacman.x, pacman.y, 6, pacman.x, pacman.y, rad);
+        g.addColorStop(0, col);
+        g.addColorStop(0.55, frightTimer > 0 ? 'rgba(56, 189, 248, 0.045)' : 'rgba(255, 215, 0, 0.03)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(pacman.x - rad, pacman.y - rad, rad * 2, rad * 2);
+    }
+
     function drawMaze() {
         const themeIdx = getThemeIdx();
         const theme = LEVEL_THEMES[themeIdx];
@@ -4274,7 +4389,27 @@
         if (wallCacheKey !== key || !wallCacheCanvas) buildLevelCache(themeIdx);
 
         drawAnimatedBackdrop(theme);
+        drawPacSpotlight();
         ctx.drawImage(wallCacheCanvas, 0, 0, LOGICAL_W, LOGICAL_H);
+
+        // Animated wrap-tunnel portal chevrons on open edge rows
+        const t = tickCount;
+        ctx.save();
+        ctx.font = 'bold 11px "Cascadia Mono", Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const pGlow = 0.42 + 0.38 * Math.sin(t * 0.14);
+        for (let r = 0; r < MAZE_ROWS; r++) {
+            if (maze[r][0] === 2 || maze[r][COLS - 1] === 2) {
+                const ty = r * TILE + TILE / 2;
+                const shift = (t * 0.08) % 3;
+                ctx.globalAlpha = pGlow;
+                ctx.fillStyle = activeSkinId === 'vector' ? '#6ee7b7' : '#38bdf8';
+                ctx.fillText('«', 8 - shift, ty);
+                ctx.fillText('»', LOGICAL_W - 8 + shift, ty);
+            }
+        }
+        ctx.restore();
 
         // HSV neon power ripple wave (PowMapHSVH / WavePacman)
         if (powRippleAnim) {
@@ -4290,7 +4425,6 @@
         }
 
         // Animated circuit pulses & solder vias
-        const t = tickCount;
         if (wallViaDots.length > 0 || circuitPulses.length > 0) {
             ctx.save();
             for (let i = 0; i < wallViaDots.length; i++) {
@@ -4362,15 +4496,28 @@
                 } else if (cell === 3) {
                     const cx = x + TILE / 2, cy = y + TILE / 2;
                     const pulse = 5.0 + orbWave * 1.8;
-                    ctx.fillStyle = 'rgba(255, 215, 0, 0.22)';
-                    ctx.beginPath(); ctx.arc(cx, cy, pulse + 4.5, 0, Math.PI * 2); ctx.fill();
-                    ctx.strokeStyle = 'rgba(255, 215, 0, 0.55)';
-                    ctx.lineWidth = 1.1;
-                    ctx.beginPath(); ctx.arc(cx, cy, pulse + 2.2, 0, Math.PI * 2); ctx.stroke();
+                    ctx.fillStyle = 'rgba(255, 215, 0, 0.20)';
+                    ctx.beginPath(); ctx.arc(cx, cy, pulse + 5.2, 0, Math.PI * 2); ctx.fill();
+                    ctx.strokeStyle = 'rgba(255, 215, 0, 0.60)';
+                    ctx.lineWidth = 1.15;
+                    ctx.beginPath(); ctx.arc(cx, cy, pulse + 2.4, 0, Math.PI * 2); ctx.stroke();
+                    // Rotating 4-point star/diamond core inside the power pellet
+                    ctx.save();
+                    ctx.translate(cx, cy);
+                    ctx.rotate(t * 0.055);
                     ctx.fillStyle = '#ffd700';
-                    ctx.beginPath(); ctx.arc(cx, cy, pulse, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath();
+                    for (let p = 0; p < 8; p++) {
+                        const ang = (p * Math.PI) / 4;
+                        const rad = p % 2 === 0 ? pulse * 1.08 : pulse * 0.56;
+                        if (p === 0) ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+                        else ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+                    }
+                    ctx.closePath();
+                    ctx.fill();
                     ctx.fillStyle = '#fffbeb';
-                    ctx.beginPath(); ctx.arc(cx - 1.4, cy - 1.4, pulse * 0.36, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(0, 0, pulse * 0.42, 0, Math.PI * 2); ctx.fill();
+                    ctx.restore();
                 }
             }
         }
@@ -4480,8 +4627,22 @@
         const g = cv.getContext('2d');
         g.scale(dpr, dpr); g.translate(size / 2, size / 2);
         const m = bucket * step;
-        g.fillStyle = bodyColor; g.shadowColor = glowColor; g.shadowBlur = blur;
+        const sphereGrad = g.createRadialGradient(-radius * 0.32, -radius * 0.35, radius * 0.08, 0, 0, radius * 1.05);
+        sphereGrad.addColorStop(0, '#fffef0');
+        sphereGrad.addColorStop(0.28, bodyColor);
+        sphereGrad.addColorStop(1, '#d97706');
+        g.fillStyle = bodyColor === '#ffd700' ? sphereGrad : bodyColor;
+        g.shadowColor = glowColor; g.shadowBlur = blur;
         g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, radius, m, Math.PI * 2 - m); g.closePath(); g.fill();
+        if (bodyColor !== '#ffd700') {
+            // Universal top-left arcade specular sheen for custom Pac colors
+            g.shadowBlur = 0;
+            const sheen = g.createRadialGradient(-radius * 0.32, -radius * 0.36, 0.5, -radius * 0.25, -radius * 0.25, radius * 0.65);
+            sheen.addColorStop(0, 'rgba(255,255,255,0.52)');
+            sheen.addColorStop(1, 'rgba(255,255,255,0)');
+            g.fillStyle = sheen;
+            g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, radius, m, Math.PI * 2 - m); g.closePath(); g.fill();
+        }
         sprite = { cv, size };
         pacSprites.set(key, sprite);
         return sprite;
@@ -4568,8 +4729,12 @@
             ctx.fill();
             ctx.stroke();
         } else {
-            drawGlow(x, y - 2, isFright ? '#3b82f6' : color, r, isSleep ? 7 : 9, alpha);
-            ctx.fillStyle = fill;
+            drawGlow(x, y - 2, isFright ? '#3b82f6' : color, r, isSleep ? 7 : 10, alpha);
+            const gGrad = ctx.createRadialGradient(x - r * 0.32, y - r * 0.42, r * 0.1, x, y, r * 1.15);
+            gGrad.addColorStop(0, isFright ? (flashWhite ? '#ffffff' : '#60a5fa') : '#ffffff');
+            gGrad.addColorStop(0.24, fill);
+            gGrad.addColorStop(1, fill);
+            ctx.fillStyle = gGrad;
             ctx.beginPath();
             ctx.arc(x, y - 2, r, Math.PI, 0, false);
             ctx.lineTo(x + r, y + r - 1);
@@ -4580,6 +4745,26 @@
             ctx.lineTo(x - r, y + r - 1);
             ctx.closePath();
             ctx.fill();
+            // Subtle inner glass rim highlight
+            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+            ctx.lineWidth = 0.9;
+            ctx.beginPath();
+            ctx.arc(x, y - 2, r - 0.8, Math.PI * 1.1, Math.PI * 1.9, false);
+            ctx.stroke();
+        }
+        if (isFright) {
+            // Classic electric zigzag frightened mouth
+            ctx.strokeStyle = flashWhite ? '#ef4444' : '#fde68a';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            const my = y + r * 0.28;
+            ctx.moveTo(x - r * 0.58, my);
+            ctx.lineTo(x - r * 0.35, my - 2);
+            ctx.lineTo(x - r * 0.12, my + 1.5);
+            ctx.lineTo(x + r * 0.12, my - 2);
+            ctx.lineTo(x + r * 0.35, my + 1.5);
+            ctx.lineTo(x + r * 0.58, my);
+            ctx.stroke();
         }
         ctx.restore();
     }
@@ -4645,33 +4830,45 @@
         if (isClassic() || trainGhosts.length === 0) return;
         const isFright = frightTimer > 0;
         const flashWhite = isFright && frightTimer < 120 && Math.floor(tickCount / 7) % 2 === 0;
-        const r = TILE * 0.36;
-        const lead = getLeadTrainGhost();
+        const r = TILE * 0.39;
 
         for (let i = trainGhosts.length - 1; i >= 0; i--) {
             const tg = trainGhosts[i];
-            // Emerald lightning tether for joining ghosts (joinTrainFlashCnt)
-            if (tg.joining && lead) {
+            // Wake burst halo on freshly woken chasers
+            if (tg.wakeBurst > 0) {
+                const p = 1 - tg.wakeBurst / 22;
                 ctx.save();
-                ctx.strokeStyle = 'rgba(52, 211, 153, 0.72)';
-                ctx.lineWidth = 1.8;
+                ctx.strokeStyle = `rgba(110, 231, 183, ${(1 - p) * 0.85})`;
+                ctx.lineWidth = 2.0;
                 ctx.beginPath();
-                const mx = (tg.x + lead.x) / 2 + Math.sin(tickCount * 0.8 + i) * 10;
-                const my = (tg.y + lead.y) / 2 + Math.cos(tickCount * 0.9 + i) * 10;
-                ctx.moveTo(tg.x, tg.y);
-                ctx.quadraticCurveTo(mx, my, lead.x, lead.y);
+                ctx.arc(tg.x, tg.y, r + p * 16, 0, Math.PI * 2);
                 ctx.stroke();
                 ctx.restore();
             }
             for (const sh of tg.shadow) {
                 ctx.save();
-                ctx.globalAlpha = (sh.life / 10) * 0.22;
+                ctx.globalAlpha = (sh.life / 12) * 0.24;
                 ctx.fillStyle = isFright ? '#3b82f6' : '#34d399';
                 ctx.beginPath(); ctx.arc(sh.x, sh.y, r * 0.72, 0, Math.PI * 2); ctx.fill();
                 ctx.restore();
             }
-            drawGhostBody(tg.x, tg.y, r, tg.joining ? '#a7f3d0' : '#34d399', isFright, flashWhite, false, tg.joining ? 0.86 : 0.94);
-            drawAnalogEyes(tg.x, tg.y, 0.80, isFright, tg.dir);
+            const bodyCol = tg.wakeBurst > 0 ? '#6ee7b7' : '#10b981';
+            drawGhostBody(tg.x, tg.y, r, bodyCol, isFright, flashWhite, false, tg.grace > 0 ? 0.88 : 0.98);
+            drawAnalogEyes(tg.x, tg.y, 0.88, isFright, tg.dir);
+            // Angry hunter brows while actively chasing Pac-Man
+            if (!isFright) {
+                ctx.save();
+                ctx.strokeStyle = '#022c22';
+                ctx.lineWidth = 1.6;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(tg.x - 5.4, tg.y - 6.6);
+                ctx.lineTo(tg.x - 1.5, tg.y - 5.2);
+                ctx.moveTo(tg.x + 5.4, tg.y - 6.6);
+                ctx.lineTo(tg.x + 1.5, tg.y - 5.2);
+                ctx.stroke();
+                ctx.restore();
+            }
         }
     }
 
@@ -4728,45 +4925,59 @@
         if (isClassic() || (state !== 'playing' && state !== 'ready')) return;
         const m = getModeCfg();
         ctx.save();
-        const y = 11;
+        const y = 12;
         ctx.font = 'bold 10px "Cascadia Mono", Consolas, monospace';
         ctx.textBaseline = 'middle';
 
-        // Left: Train & Sleepers (or Wave progress for Time Trial)
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
-        ctx.fillRect(6, 2, 146, 18);
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.40)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(6, 2, 146, 18);
-        ctx.fillStyle = '#38bdf8';
-        ctx.textAlign = 'left';
-        ctx.fillText(m.isTrial ? `WAVE:${wavesCleared}/${m.targetWaves} TRN:${trainGhosts.length}` : `TRN:${trainGhosts.length}  SLP:${sleepingGhosts.length}`, 12, y);
+        const drawPillBox = (px, py, pw, ph, strokeCol, fillCol) => {
+            roundRectPath(ctx, px, py, pw, ph, 6);
+            ctx.fillStyle = fillCol || 'rgba(2, 6, 23, 0.76)';
+            ctx.fill();
+            ctx.strokeStyle = strokeCol;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            // Subtle top specular hairline
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+            ctx.beginPath();
+            ctx.moveTo(px + 6, py + 0.8);
+            ctx.lineTo(px + pw - 6, py + 0.8);
+            ctx.stroke();
+        };
 
-        // Right: Speed Rank bar & Bomb count
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
-        ctx.fillRect(LOGICAL_W - 150, 2, 144, 18);
-        ctx.strokeStyle = speedRank >= 35 ? 'rgba(251, 146, 60, 0.60)' : 'rgba(255, 215, 0, 0.40)';
-        ctx.strokeRect(LOGICAL_W - 150, 2, 144, 18);
+        // Left: Active woken chasers & Sleepers (or Wave progress for Time Trial)
+        drawPillBox(6, 3, 148, 18, 'rgba(52, 211, 153, 0.45)');
+        ctx.fillStyle = '#6ee7b7';
+        ctx.textAlign = 'left';
+        ctx.fillText(m.isTrial ? `WAVE:${wavesCleared}/${m.targetWaves} PK:${trainGhosts.length}` : `PACK:${trainGhosts.length}  SLP:${sleepingGhosts.length}`, 13, y);
+
+        // Right: Speed Rank gradient bar & Bomb count
+        drawPillBox(LOGICAL_W - 154, 3, 148, 18, speedRank >= 35 ? 'rgba(251, 146, 60, 0.62)' : 'rgba(255, 215, 0, 0.44)');
         ctx.fillStyle = '#ffd700'; ctx.textAlign = 'left';
-        ctx.fillText(`SPD ${speedRank}`, LOGICAL_W - 144, y);
-        const barX = LOGICAL_W - 98, barW = 46;
+        ctx.fillText(`SPD ${speedRank}`, LOGICAL_W - 146, y);
+        const barX = LOGICAL_W - 100, barW = 48;
+        roundRectPath(ctx, barX, y - 3, barW, 6, 3);
         ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
-        ctx.fillRect(barX, y - 3, barW, 6);
-        const pct = Math.min(1, (speedRank - 1 + speedProgress) / 49);
-        ctx.fillStyle = speedRank >= 35 ? '#fb923c' : '#ffd700';
-        ctx.fillRect(barX, y - 3, barW * pct, 6);
+        ctx.fill();
+        const pct = Math.max(0.05, Math.min(1, (speedRank - 1 + speedProgress) / 49));
+        const spdGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+        spdGrad.addColorStop(0, '#ffd700');
+        spdGrad.addColorStop(1, speedRank >= 35 ? '#f43f5e' : '#fb923c');
+        roundRectPath(ctx, barX, y - 3, barW * pct, 6, 3);
+        ctx.fillStyle = spdGrad;
+        ctx.fill();
         ctx.textAlign = 'right';
         ctx.fillStyle = bombs > 0 ? '#fb923c' : '#64748b';
-        ctx.fillText(`💣${bombs}`, LOGICAL_W - 12, y);
+        ctx.fillText(`💣${bombs}`, LOGICAL_W - 13, y);
 
         // Center: Timer / Stopwatch badge
         const timerStr = m.isFree ? 'FREE' : (m.isTrial ? formatStopwatch(elapsedFrames) : formatTimer(timeLeftFrames));
         const urgent = !m.isFree && !m.isTrial && timeLeftFrames <= 30 * 60;
-        const badgeW = m.isTrial ? 84 : 68;
-        ctx.fillStyle = urgent ? 'rgba(127, 29, 29, 0.80)' : 'rgba(2, 6, 23, 0.74)';
-        ctx.fillRect(LOGICAL_W / 2 - badgeW / 2, 2, badgeW, 18);
-        ctx.strokeStyle = urgent ? '#f87171' : (m.isTrial ? '#67e8f9' : 'rgba(255, 215, 0, 0.48)');
-        ctx.strokeRect(LOGICAL_W / 2 - badgeW / 2, 2, badgeW, 18);
+        const badgeW = m.isTrial ? 88 : 72;
+        drawPillBox(
+            LOGICAL_W / 2 - badgeW / 2, 3, badgeW, 18,
+            urgent ? '#f87171' : (m.isTrial ? '#67e8f9' : 'rgba(255, 215, 0, 0.52)'),
+            urgent ? 'rgba(127, 29, 29, 0.84)' : 'rgba(2, 6, 23, 0.78)'
+        );
         ctx.fillStyle = urgent ? '#fecaca' : (m.isTrial ? '#a5f3fc' : '#fef08a');
         ctx.textAlign = 'center';
         ctx.font = 'bold 11px "Cascadia Mono", Consolas, monospace';
@@ -4775,13 +4986,24 @@
         // Power bar & BIG CHAIN fever badge
         if (frightTimer > 0) {
             const pRatio = Math.max(0, Math.min(1, frightTimer / Math.max(1, frightMax)));
-            const bw = 180;
+            const bw = 186;
             const bx = LOGICAL_W / 2 - bw / 2;
-            const by = LOGICAL_H - 12;
-            ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
-            ctx.fillRect(bx, by, bw, 6);
-            ctx.fillStyle = frightTimer < 120 && Math.floor(tickCount / 6) % 2 === 0 ? '#f87171' : '#38bdf8';
-            ctx.fillRect(bx, by, bw * pRatio, 6);
+            const by = LOGICAL_H - 13;
+            roundRectPath(ctx, bx, by, bw, 7, 3.5);
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            roundRectPath(ctx, bx + 1, by + 1, Math.max(4, (bw - 2) * pRatio), 5, 2.5);
+            const pGrad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+            if (frightTimer < 120 && Math.floor(tickCount / 6) % 2 === 0) {
+                pGrad.addColorStop(0, '#fb7185'); pGrad.addColorStop(1, '#f87171');
+            } else {
+                pGrad.addColorStop(0, '#38bdf8'); pGrad.addColorStop(1, '#22d3ee');
+            }
+            ctx.fillStyle = pGrad;
+            ctx.fill();
             if (ghostCombo >= 2) {
                 const cColor = ghostCombo >= 16 ? '#ffffff' : (ghostCombo >= 10 ? '#f472b6' : (ghostCombo >= 5 ? '#ffd700' : '#67e8f9'));
                 ctx.fillStyle = cColor;
@@ -5475,6 +5697,8 @@
                 grade: lastFinishGrade,
                 pacman: { x: pacman.x, y: pacman.y, dir: pacman.dir, nextDir: pacman.nextDir },
                 ghosts: ghosts.map(g => ({ name: g.name, x: g.x, y: g.y, inHouse: g.inHouse, eaten: g.eaten })),
+                trainGhosts: trainGhosts.map(tg => ({ id: tg.id, x: tg.x, y: tg.y, dir: tg.dir, grace: tg.grace })),
+                sleepingGhosts: sleepingGhosts.map(sg => ({ c: sg.c, r: sg.r, x: sg.x, y: sg.y, waking: sg.waking })),
                 maze: maze.map(r => r.slice()),
                 modes: MODE_ORDER,
                 courses: COURSE_ORDER,
@@ -5512,11 +5736,17 @@
                     ghosts[0].x = pacman.x + TILE; ghosts[0].y = pacman.y;
                 }
                 if (patch.wakeAllSleeping) {
-                    sleepingGhosts.forEach(sg => trainGhosts.push({ x: sg.x, y: sg.y, dir: DIRS.LEFT, joining: false, shadow: [] }));
+                    sleepingGhosts.forEach(sg => {
+                        const sc = Number.isInteger(sg.c) ? sg.c : Math.floor(sg.x / TILE);
+                        const sr = Number.isInteger(sg.r) ? sg.r : Math.floor(sg.y / TILE);
+                        const ch = { id: nextChaserId++, x: sc * TILE + TILE / 2, y: sr * TILE + TILE / 2, dir: { x: 0, y: 0, angle: 0 }, speedMul: 1.0, grace: 0, wakeBurst: 0, shadow: [] };
+                        ch.dir = chooseChaserDir(ch, sc, sr);
+                        trainGhosts.push(ch);
+                    });
                     sleepingGhosts = [];
                 }
                 if (patch.placeTrainGhostOnPac) {
-                    trainGhosts.push({ x: pacman.x, y: pacman.y, dir: DIRS.LEFT, joining: false, shadow: [] });
+                    trainGhosts.push({ id: nextChaserId++, x: pacman.x, y: pacman.y, dir: DIRS.LEFT, speedMul: 1.0, grace: 0, wakeBurst: 0, shadow: [] });
                 }
                 if (patch.triggerDeath) {
                     handlePacmanCaught();

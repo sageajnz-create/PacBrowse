@@ -77,13 +77,15 @@
     .sub { font-size: 13px; color: #94a3b8; line-height: 1.45; }
 
     .card {
-        background: #0d1426;
-        border: 1px solid rgba(96, 165, 250, 0.24);
-        border-radius: 12px;
+        background: linear-gradient(180deg, #101930 0%, #0d1426 100%);
+        border: 1px solid rgba(96, 165, 250, 0.26);
+        border-top-color: rgba(255, 255, 255, 0.14);
+        border-radius: 13px;
         padding: 14px 16px;
         display: flex;
         flex-direction: column;
         gap: 10px;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
     }
     .callout {
         background: rgba(16, 185, 129, 0.1);
@@ -154,7 +156,10 @@
     .btn-primary {
         background: linear-gradient(135deg, #ffd700, #f59e0b);
         color: #070b14;
+        box-shadow: 0 6px 18px rgba(255, 215, 0, 0.32);
+        transition: transform 0.12s ease, box-shadow 0.12s ease;
     }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(255, 215, 0, 0.45); }
     .btn-secondary {
         background: #1e293b;
         color: #e2e8f0;
@@ -249,7 +254,9 @@
     let initInfo = { defaultDir: '', playerId: '', leaderboardEndpoint: '', browsers: [] };
 
     function sendIpc(msg) {
-        window.ipc.postMessage(JSON.stringify(msg));
+        if (window.ipc && typeof window.ipc.postMessage === 'function') {
+            window.ipc.postMessage(JSON.stringify(msg));
+        }
     }
 
     document.getElementById('titlebar').addEventListener('mousedown', (e) => {

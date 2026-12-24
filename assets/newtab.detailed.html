@@ -186,9 +186,10 @@
         padding: 20px 24px;
         border-radius: 22px;
         background: var(--hub-bg);
-        backdrop-filter: blur(16px);
+        backdrop-filter: blur(18px);
         border: 1px solid var(--border-subtle);
-        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 40px rgba(37, 99, 235, 0.14);
+        border-top-color: rgba(255, 255, 255, 0.18);
+        box-shadow: 0 28px 72px rgba(0, 0, 0, 0.68), 0 0 46px rgba(37, 99, 235, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
         z-index: 10;
         transition: opacity 0.2s ease, transform 0.2s ease;
     }
@@ -676,7 +677,9 @@
     }
     .quick-tile:hover {
         background: rgba(37, 99, 235, 0.3);
-        border-color: rgba(96, 165, 250, 0.55);
+        border-color: rgba(96, 165, 250, 0.58);
+        transform: translateY(-2px);
+        box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35), 0 0 14px rgba(56, 189, 248, 0.18);
     }
     .quick-dot {
         width: 7px;
