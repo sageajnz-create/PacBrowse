@@ -2293,6 +2293,12 @@
     const CLASSIC_GHOST_BASE = 1.40;
     const TURBO_GHOST_BASE = 1.88;
     const FIXED_STEP_MS = 1000 / 60;
+    const PAC_SPAWN_C = 13, PAC_SPAWN_R = 12;
+    const SPAWN_SAFE_TILES = 5.0;
+    const AUTOSLOW_RANGE_TILES = 3.2;
+    const AUTOSLOW_SCALE = 0.2;
+    const AUTOSLOW_HOLD = 70;
+    const AUTOSLOW_MAX = 160;
     const MAX_GHOSTS_NOTE = 40;
 
     const DX_FRUITS = [
@@ -2353,6 +2359,7 @@
     // Effects & Juice
     let hitStopFrames = 0;
     let autoSlowTimer = 0;
+    let autoSlowTotal = 0;
     let autoSlowCooldown = 0;
     let autoSlowThreat = null;
     let timeScale = 1.0;
@@ -2420,8 +2427,8 @@
     }
 
     const pacman = {
-        x: 13 * TILE + TILE / 2,
-        y: 12 * TILE + TILE / 2,
+        x: PAC_SPAWN_C * TILE + TILE / 2,
+        y: PAC_SPAWN_R * TILE + TILE / 2,
         dir: DIRS.LEFT,
         nextDir: DIRS.LEFT,
         moving: true,
@@ -2606,6 +2613,7 @@
                     const rr = 2 + ((tries * 7 + patIdx * 2) % 13);
                     if (isHouseApron(rc, rr)) continue;
                     if (grid[rr][rc] === 1 || grid[rr][rc] === 4 || grid[rr][rc] === 5) continue;
+                    if (Math.hypot(rc - PAC_SPAWN_C, rr - PAC_SPAWN_R) < SPAWN_SAFE_TILES) continue;
                     if (validSleeps.some(p => Math.hypot(p.c - rc, p.r - rr) < 2.1)) continue;
                     validSleeps.push({ c: rc, r: rr });
                 }
@@ -2653,13 +2661,20 @@
         totalDots = Math.max(1, dotsLeft);
     }
 
-    function spawnSleepingGhostsForSide(spots, side) {
+    function spawnSleepingGhostsForSide(spots, side, opts = {}) {
         if (isClassic()) return;
         sleepingGhosts = sleepingGhosts.filter(s => s.side !== side);
+        const spawnX = PAC_SPAWN_C * TILE + TILE / 2;
+        const spawnY = PAC_SPAWN_R * TILE + TILE / 2;
+        const wakeR = (getModeCfg().wakeRadiusTiles || 2.2) * TILE;
         for (const pt of spots) {
             const sx = pt.c * TILE + TILE / 2;
             const sy = pt.r * TILE + TILE / 2;
-            if (Math.hypot(sx - pacman.x, sy - pacman.y) < TILE * 1.6) continue;
+            if (opts.avoidPac) {
+                if (Math.hypot(sx - pacman.x, sy - pacman.y) < wakeR + TILE * 1.5) continue;
+            } else {
+                if (Math.hypot(sx - spawnX, sy - spawnY) < TILE * SPAWN_SAFE_TILES) continue;
+            }
             sleepingGhosts.push({
                 x: sx, y: sy, side,
                 phase: Math.random() * Math.PI * 2,
@@ -2706,13 +2721,13 @@
             leftPatIdx = (leftPatIdx + 1) % courseCfg.patterns.length;
             const info = composeHalf(maze, courseCfg, leftPatIdx, 'left', true);
             leftFruitAnchor = info.fruitSpot;
-            spawnSleepingGhostsForSide(info.sleepSpots, 'left');
+            spawnSleepingGhostsForSide(info.sleepSpots, 'left', { avoidPac: true });
         }
         if (side === 'right' || side === 'both') {
             rightPatIdx = (rightPatIdx + 1) % courseCfg.patterns.length;
             const info = composeHalf(maze, courseCfg, rightPatIdx, 'right', true);
             rightFruitAnchor = info.fruitSpot;
-            spawnSleepingGhostsForSide(info.sleepSpots, 'right');
+            spawnSleepingGhostsForSide(info.sleepSpots, 'right', { avoidPac: true });
         }
 
         nudgeEntityOutOfWall(pacman);
@@ -2820,19 +2835,25 @@
     }
 
     function resetPositions() {
-        pacman.x = 13 * TILE + TILE / 2;
-        pacman.y = 12 * TILE + TILE / 2;
+        pacman.x = PAC_SPAWN_C * TILE + TILE / 2;
+        pacman.y = PAC_SPAWN_R * TILE + TILE / 2;
         pacman.dir = DIRS.LEFT;
         pacman.nextDir = DIRS.LEFT;
         pacman.facingX = -1;
         pacman.moving = true;
         pacman.mouth = 0.25;
         pacman.speed = getPacSpeed();
+        if (!isClassic()) {
+            sleepingGhosts = sleepingGhosts.filter(
+                sg => sg.waking || Math.hypot(sg.x - pacman.x, sg.y - pacman.y) >= TILE * SPAWN_SAFE_TILES
+            );
+        }
         trail = [];
         returningEyes = [];
         trainGhosts = [];
         nextChaserId = 1;
         autoSlowTimer = 0;
+        autoSlowTotal = 0;
         autoSlowCooldown = 40;
         autoSlowThreat = null;
         timeScale = 1.0;
@@ -2855,7 +2876,7 @@
             dir: def.name === 'blinky' ? DIRS.LEFT : DIRS.UP,
             speed: baseSpeed,
             inHouse: def.name !== 'blinky',
-            releaseTimer: isClassic() ? def.releaseDelay : Math.floor(def.releaseDelay * 0.55),
+            releaseTimer: isClassic() ? def.releaseDelay : Math.floor(def.releaseDelay * 0.9),
             eaten: false,
         }));
         frightTimer = 0;
@@ -3308,6 +3329,7 @@
         bombTimer = 34;
         quakeMag = 10;
         autoSlowTimer = 0;
+        autoSlowTotal = 0;
         autoSlowCooldown = 60;
         autoSlowThreat = null;
         timeScale = 1.0;
@@ -3549,7 +3571,7 @@
                         tg.dir = rev;
                     }
                 });
-                if (autoSlowTimer > 0) { autoSlowTimer = 0; targetTimeScale = 1.0; }
+                if (autoSlowTimer > 0) { autoSlowTimer = 0; autoSlowTotal = 0; targetTimeScale = 1.0; }
                 if (!isAttract) {
                     addScore(isClassic() ? 50 : 100);
                     addSpeedProgress(0.05);
@@ -3809,7 +3831,7 @@
                             y: cy,
                             dir: { x: 0, y: 0, angle: 0 },
                             speedMul: 0.92 + ((nextChaserId % 5) * 0.022),
-                            grace: 16,
+                            grace: 30,
                             wakeBurst: 22,
                             shadow: [],
                         };
@@ -3893,7 +3915,8 @@
         const dx = g.x - pacman.x;
         const dy = g.y - pacman.y;
         const dist = Math.hypot(dx, dy);
-        if (dist >= TILE * 1.65) return false;
+        const range = TILE * AUTOSLOW_RANGE_TILES + Math.min(TILE * 1.2, (pacman.speed || 2) * 6);
+        if (dist >= range) return false;
         const pc = Math.floor(pacman.x / TILE), pr = Math.floor(pacman.y / TILE);
         const gc = Math.floor(g.x / TILE), gr = Math.floor(g.y / TILE);
         let clear = false;
@@ -3911,10 +3934,18 @@
             clear = !isSolid(pc, gr, false) || !isSolid(gc, pr, false);
         }
         if (!clear) return false;
-        // Ignore ghosts strictly behind Pac-Man that are farther than 1.25 tiles so running away stays crisp
-        if (pacman.dir && (pacman.dir.x !== 0 || pacman.dir.y !== 0) && dist > TILE * 1.25) {
+        // Ignore ghosts strictly behind Pac-Man that are farther than 1.5 tiles so running away stays crisp
+        if (pacman.dir && (pacman.dir.x !== 0 || pacman.dir.y !== 0) && dist > TILE * 1.5) {
             const dot = (dx * pacman.dir.x + dy * pacman.dir.y) / Math.max(1, dist);
             if (dot < -0.5) return false;
+        }
+        // For non-adjacent threats, require the ghost to be closing or Pac-Man to be moving toward it
+        if (dist > TILE * 1.5 && g.dir && (g.dir.x !== 0 || g.dir.y !== 0)) {
+            const closing = -(dx * g.dir.x + dy * g.dir.y) / Math.max(1, dist);
+            const pacToward = (pacman.dir && (pacman.dir.x !== 0 || pacman.dir.y !== 0))
+                ? (dx * pacman.dir.x + dy * pacman.dir.y) / Math.max(1, dist)
+                : 0;
+            if (closing < 0.3 && pacToward < 0.5) return false;
         }
         return true;
     }
@@ -3938,19 +3969,24 @@
 
     function updateAutoSlow() {
         if (isClassic() || state !== 'playing' || frightTimer > 0 || bombTimer > 0) {
-            autoSlowTimer = 0; autoSlowThreat = null; targetTimeScale = 1.0; return;
+            autoSlowTimer = 0; autoSlowTotal = 0; autoSlowThreat = null; targetTimeScale = 1.0; return;
         }
         if (autoSlowCooldown > 0) { autoSlowCooldown--; autoSlowThreat = null; targetTimeScale = 1.0; return; }
         if (autoSlowTimer > 0) {
             autoSlowTimer--;
-            targetTimeScale = 0.26;
+            autoSlowTotal++;
+            targetTimeScale = AUTOSLOW_SCALE;
             const threat = findNearestCorridorThreat();
-            if (threat) autoSlowThreat = threat;
-            else if (!autoSlowThreat || Math.hypot(autoSlowThreat.x - pacman.x, autoSlowThreat.y - pacman.y) > TILE * 2.2) {
-                autoSlowTimer = Math.min(autoSlowTimer, 8);
+            if (threat && autoSlowTotal < AUTOSLOW_MAX) {
+                autoSlowThreat = threat;
+                autoSlowTimer = Math.max(autoSlowTimer, 24);
+            } else if (autoSlowTotal >= AUTOSLOW_MAX) {
+                autoSlowTimer = Math.min(autoSlowTimer, 10);
+            } else if (!autoSlowThreat || Math.hypot(autoSlowThreat.x - pacman.x, autoSlowThreat.y - pacman.y) > TILE * AUTOSLOW_RANGE_TILES) {
+                autoSlowTimer = Math.min(autoSlowTimer, 10);
                 autoSlowThreat = null;
             }
-            if (autoSlowTimer <= 0) { autoSlowThreat = null; targetTimeScale = 1.0; autoSlowCooldown = 70; }
+            if (autoSlowTimer <= 0) { autoSlowTotal = 0; autoSlowThreat = null; targetTimeScale = 1.0; autoSlowCooldown = 70; }
             return;
         }
         const pacCol = Math.floor(pacman.x / TILE), pacRow = Math.floor(pacman.y / TILE);
@@ -3966,8 +4002,9 @@
         const threat = findNearestCorridorThreat();
         if (threat) {
             autoSlowThreat = threat;
-            autoSlowTimer = 50;
-            targetTimeScale = 0.26;
+            autoSlowTimer = AUTOSLOW_HOLD;
+            autoSlowTotal = 0;
+            targetTimeScale = AUTOSLOW_SCALE;
             audio.autoSlow();
         }
     }
@@ -5338,7 +5375,8 @@
             }
 
             updateAutoSlow();
-            timeScale += (targetTimeScale - timeScale) * 0.24;
+            const tsK = targetTimeScale < timeScale ? 0.5 : 0.1;
+            timeScale += (targetTimeScale - timeScale) * tsK;
             const targetZoom = autoSlowTimer > 0 ? 1.12 : 1.0;
             camZoom += (targetZoom - camZoom) * (autoSlowTimer > 0 ? 0.14 : 0.10);
             if (Math.abs(camZoom - 1.0) < 0.0005 && autoSlowTimer <= 0) camZoom = 1.0;
@@ -5403,7 +5441,7 @@
         if (state === 'idle' || state === 'attract') startNewGame();
         if (state === 'playing' || state === 'ready') {
             if (autoSlowTimer > 0 && (d.x !== pacman.dir.x || d.y !== pacman.dir.y)) {
-                autoSlowTimer = 0; autoSlowCooldown = 70; targetTimeScale = 1.0;
+                autoSlowTimer = 0; autoSlowTotal = 0; autoSlowCooldown = 70; targetTimeScale = 1.0;
             }
             pacman.nextDir = d;
         }
