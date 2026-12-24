@@ -9,6 +9,7 @@ mod extension_id;
 mod extensions;
 mod fullscreen;
 mod gamepad;
+mod perf;
 mod platform;
 mod side_panel;
 mod split_view;
@@ -713,6 +714,7 @@ fn prebaked_offline_base() -> &'static str {
 fn prebaked_newtab_base() -> &'static str {
     static BASE: OnceLock<String> = OnceLock::new();
     BASE.get_or_init(|| {
+        let _s = perf::span("prebaked_newtab_base");
         newtab_html()
             .replace("/*PACMAN_CSS*/", PACMAN_CSS)
             .replace("/*PACMAN_JS*/", PACMAN_JS)
@@ -787,6 +789,7 @@ fn render_custom_page(
     retry_url: &str,
     extensions: &[platform::BrowserExtensionInfo],
 ) -> Response<Cow<'static, [u8]>> {
+    let _s = perf::span_with("render_custom_page", page);
     if page == "favicon.ico" {
         return Response::builder()
             .status(StatusCode::OK)
@@ -819,7 +822,11 @@ fn render_custom_page(
             let page_json = serde_json::to_string(page).unwrap_or_else(|_| "\"settings\"".to_string());
             let data_json = serde_json::to_string(data).unwrap_or_else(|_| "{}".to_string());
             let browsers_json = if page == "bookmarks" || page == "settings" {
-                serde_json::to_string(&state::detect_installed_browsers())
+                let detected = {
+                    let _s_db = perf::span("render.detect_browsers");
+                    state::detect_installed_browsers()
+                };
+                serde_json::to_string(&detected)
                     .unwrap_or_else(|_| "[]".to_string())
             } else {
                 "[]".to_string()
@@ -1019,8 +1026,11 @@ fn build_tab_webview(
         })
         .with_navigation_handler(move |url| {
             let clean = normalize_display_url(&url);
-            if let Ok(mut g) = shared_nav.write() {
-                g.tab_urls.insert(tab_id, clean.clone());
+            {
+                let _bw = perf::blocker_write_span();
+                if let Ok(mut g) = shared_nav.write() {
+                    g.tab_urls.insert(tab_id, clean.clone());
+                }
             }
             let _ = proxy_nav.send_event(UserEvent::PageUrlChanged { tab_id, url: clean });
             true
@@ -1202,6 +1212,7 @@ fn persist_split_ratio(data: &Arc<RwLock<BrowserData>>, ratio: f64) {
     let mut g = data.write().unwrap();
     if (g.settings.split_ratio - ratio).abs() > f64::EPSILON {
         g.settings.split_ratio = ratio;
+        let _sd = perf::save_debounced_clone_span();
         g.save_debounced();
     }
 }
@@ -1554,6 +1565,7 @@ fn layout_views(
     chrome_h: u32,
     dropdown_extra: u32,
 ) {
+    let _lv_perf = perf::layout_views_span();
     let (win_w, win_h) = platform::window_logical_size(window);
     let is_fs = FULLSCREEN_ACTIVE.load(std::sync::atomic::Ordering::Relaxed);
     let ch = if is_fs { 0.0 } else { chrome_h as f64 };
@@ -1790,6 +1802,7 @@ fn publish_self_window(ipc_port: Option<u16>, tabs: &[Tab], active_tab_id: u64) 
 }
 
 fn sync_shared_blocker(shared: &Arc<RwLock<SharedBlockerState>>, data: &BrowserData) {
+    let _bw = perf::blocker_write_span();
     if let Ok(mut g) = shared.write() {
         g.adblock_enabled = data.settings.adblock_enabled;
         g.block_popups = data.settings.block_popups;
@@ -1962,17 +1975,22 @@ fn perform_self_update(url: &str, is_setup_exe: bool) -> Result<(), String> {
 }
 
 fn main() {
+    perf::mark("startup.begin", "");
     std::thread::spawn(cleanup_update_residuals);
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     gamepad::start_gamepad_thread(proxy.clone());
 
+    let app_icon = {
+        let _s = perf::span("startup.load_icon");
+        load_app_icon()
+    };
     let window_builder = WindowBuilder::new()
         .with_title("GridCade")
         .with_decorations(false)
         .with_visible(false)
         .with_maximized(true)
-        .with_window_icon(load_app_icon())
+        .with_window_icon(app_icon)
         .with_inner_size(LogicalSize::new(1280.0, 840.0))
         .with_min_inner_size(LogicalSize::new(640.0, 480.0));
 
@@ -1980,11 +1998,17 @@ fn main() {
         .build(&event_loop)
         .expect("Failed to create window");
 
-    let mut initial_data = BrowserData::load();
+    let mut initial_data = {
+        let _s = perf::span("startup.load_data");
+        BrowserData::load()
+    };
     // Cold-launch restore: capture previous session for a one-time prompt, then
     // clear the persisted field so it isn't re-offered until the next exit/crash.
     initial_data.pending_restore_session = std::mem::take(&mut initial_data.last_session);
-    initial_data.save();
+    {
+        let _s = perf::span("startup.initial_save");
+        initial_data.save();
+    }
     // Pairing diagnostics (Windows/WebView2 only, see `diagnostics`):
     // when a diagnostics toggle is on, hand the runtime its extra
     // browser arguments through the environment BEFORE the WebContext
@@ -2081,9 +2105,11 @@ fn main() {
         use wry::WebViewBuilderExtWindows;
         chrome_builder = chrome_builder.with_browser_extensions_enabled(true);
     }
-    let chrome_webview = chrome_host
-        .build(chrome_builder)
-        .expect("Failed to build chrome WebView");
+    let chrome_webview = {
+        let _s = perf::span("startup.chrome_webview_build");
+        chrome_host.build(chrome_builder)
+    }
+    .expect("Failed to build chrome WebView");
 
     // Split-view divider strip (non-Linux; Linux draws a native GTK
     // divider in its overlay). Built once here — never inside a
@@ -2120,7 +2146,11 @@ fn main() {
             use wry::WebViewBuilderExtWindows;
             divider_builder = divider_builder.with_browser_extensions_enabled(true);
         }
-        match init_host.build(divider_builder) {
+        let divider_res = {
+            let _s = perf::span("startup.split_divider_build");
+            init_host.build(divider_builder)
+        };
+        match divider_res {
             Ok(wv) => {
                 SPLIT_DIVIDER_WV.with(|c| *c.borrow_mut() = Some(wv));
                 // Clear any earlier failure report so the file's
@@ -2140,7 +2170,10 @@ fn main() {
         .join("extensions");
     let cached_extensions: Arc<RwLock<Vec<platform::BrowserExtensionInfo>>> =
         Arc::new(RwLock::new(Vec::new()));
-    platform::sync_extensions_folder(&chrome_webview, &extensions_dir, proxy.clone());
+    {
+        let _s = perf::span("startup.sync_extensions_call");
+        platform::sync_extensions_folder(&chrome_webview, &extensions_dir, proxy.clone());
+    }
     #[cfg(target_os = "linux")]
     if std::env::var_os("PACBROWSE_DEBUG_CONSOLE").is_some() {
         use webkit2gtk::{SettingsExt, WebViewExt};
@@ -2174,20 +2207,23 @@ fn main() {
         })
         .unwrap_or_else(|| "pacbrowse://newtab".to_string());
 
-    let first_webview = build_tab_webview(
-        &init_host,
-        &mut web_context,
-        first_tab_id,
-        &initial_url,
-        first_rect,
-        &data,
-        &retry_urls,
-        &shared_blocker,
-        &proxy,
-        true,
-        &active_tab_atomic,
-        &cached_extensions,
-    )
+    let first_webview = {
+        let _s = perf::span("startup.first_webview_build");
+        build_tab_webview(
+            &init_host,
+            &mut web_context,
+            first_tab_id,
+            &initial_url,
+            first_rect,
+            &data,
+            &retry_urls,
+            &shared_blocker,
+            &proxy,
+            true,
+            &active_tab_atomic,
+            &cached_extensions,
+        )
+    }
     .expect("Failed to build initial tab WebView");
 
     let mut tabs = vec![Tab {
@@ -2224,7 +2260,10 @@ fn main() {
         layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, init_ch, 0);
         sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
     }
-    save_last_session(&data, &tabs);
+    {
+        let _s = perf::span("startup.save_last_session");
+        save_last_session(&data, &tabs);
+    }
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -2237,6 +2276,7 @@ fn main() {
                 save_last_session(&data, &tabs);
                 window_ipc::cleanup_self();
                 window.set_visible(false);
+                perf::flush_counters();
                 *control_flow = ControlFlow::Exit;
             }
             Event::WindowEvent {
@@ -2397,6 +2437,7 @@ fn main() {
                         && let Some(entry) = g.history.iter_mut().find(|h| &h.url == u)
                     {
                         entry.title = clean_title;
+                        let _sd = perf::save_debounced_clone_span();
                         g.save_debounced();
                     }
                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
@@ -2433,6 +2474,7 @@ fn main() {
                     save_last_session(&data, &tabs);
                 }
                 UserEvent::AdBlocked { tab_id } => {
+                    let _ab_h = perf::adblock_handler_span();
                     let mut active_count = None;
                     if let Some(t) = tabs.iter_mut().find(|t| t.id == tab_id) {
                         t.blocked_count += 1;
@@ -2442,7 +2484,10 @@ fn main() {
                     }
                     let mut g = data.write().unwrap();
                     g.total_ads_blocked += 1;
-                    g.save_debounced();
+                    {
+                        let _sd = perf::save_debounced_clone_span();
+                        g.save_debounced();
+                    }
                     if let Some(cnt) = active_count {
                         let js = format!("window.__onAdblockCount && window.__onAdblockCount({cnt});");
                         let _ = chrome_webview.evaluate_script(&js);
@@ -2461,6 +2506,14 @@ fn main() {
                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                 }
                 UserEvent::OpenNewTab { url } => {
+                    let _s_open = perf::span_with(
+                        "tab.open_new",
+                        if url.starts_with("pacbrowse://") {
+                            url.as_str()
+                        } else {
+                            "external"
+                        },
+                    );
                     let id = next_tab_id;
                     next_tab_id += 1;
                     let ch = {
@@ -2476,20 +2529,23 @@ fn main() {
                         #[cfg(target_os = "linux")]
                         gtk_container: &tab_container,
                     };
-                    let wv = match build_tab_webview(
-                        &tab_host,
-                        &mut web_context,
-                        id,
-                        &url,
-                        rect,
-                        &data,
-                        &retry_urls,
-                        &shared_blocker,
-                        &proxy,
-                        cfg!(target_os = "windows"),
-                        &active_tab_atomic,
-                        &cached_extensions,
-                    ) {
+                    let wv = match {
+                        let _s_bw = perf::span("tab.build_webview");
+                        build_tab_webview(
+                            &tab_host,
+                            &mut web_context,
+                            id,
+                            &url,
+                            rect,
+                            &data,
+                            &retry_urls,
+                            &shared_blocker,
+                            &proxy,
+                            cfg!(target_os = "windows"),
+                            &active_tab_atomic,
+                            &cached_extensions,
+                        )
+                    } {
                         Some(wv) => wv,
                         None => {
                             // Controller creation failed; skip the tab
@@ -2511,14 +2567,23 @@ fn main() {
                     dropdown_extra = 0;
                     CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
                     publish_self_window(ipc_port, &tabs, active_tab_id);
-                    layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
-                    sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                    {
+                        let _s_lv = perf::span("tab.layout_views");
+                        layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
+                    }
+                    {
+                        let _s_sc = perf::span("tab.sync_chrome_ui");
+                        sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                    }
                     drop(g);
                     refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                     if is_newtab {
                         let _ = chrome_webview.evaluate_script("window.focusOmnibox && window.focusOmnibox()");
                     }
-                    save_last_session(&data, &tabs);
+                    {
+                        let _s_ss = perf::span("tab.save_last_session");
+                        save_last_session(&data, &tabs);
+                    }
                 }
                 UserEvent::DownloadStarted {
                     id,
@@ -2603,6 +2668,7 @@ fn main() {
                     if ok {
                         window_ipc::cleanup_self();
                         window.set_visible(false);
+                        perf::flush_counters();
                         *control_flow = ControlFlow::Exit;
                     } else {
                         let msg_json = serde_json::to_string(&message)
@@ -2624,6 +2690,16 @@ fn main() {
                     let _ = chrome_webview.evaluate_script(&js);
                 }
                 UserEvent::ExtensionsUpdated(mut list) => {
+                    static EXT_UPDATED_FIRST: std::sync::atomic::AtomicBool =
+                        std::sync::atomic::AtomicBool::new(false);
+                    if !EXT_UPDATED_FIRST.swap(true, std::sync::atomic::Ordering::Relaxed)
+                        && perf::enabled()
+                    {
+                        perf::mark(
+                            "startup.extensions_updated_first",
+                            &format!("count={}", list.len()),
+                        );
+                    }
                     {
                         let g = data.read().unwrap();
                         merge_extension_pins(&mut list, &g);
@@ -2762,13 +2838,26 @@ fn main() {
                         .iter_mut()
                         .find(|sg| sg.left_id == active_tab_id || sg.right_id == active_tab_id)
                     {
+                        let sr_start = perf::start();
                         sg.ratio = clamped;
-                        persist_split_ratio(&data, clamped);
+                        {
+                            let _s_pr = perf::span("split.persist_ratio");
+                            persist_split_ratio(&data, clamped);
+                        }
                         let g = data.read().unwrap();
                         let ch = chrome_height(&g, find_bar_open, dl_bar_open);
-                        layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                        {
+                            let _s_lv = perf::span("split.layout_views");
+                            layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                        }
                         let js = format!("window.__onSplitRatio && window.__onSplitRatio({clamped});");
                         let _ = chrome_webview.evaluate_script(&js);
+                        if let Some(t) = sr_start {
+                            let dur = t.elapsed();
+                            perf::record("split.resize", dur, "");
+                            perf::inc_split_resize(dur.as_micros().min(u64::MAX as u128) as u64);
+                            perf::maybe_flush_counters();
+                        }
                     }
                 }
                 ue @ (UserEvent::ChromeIpc(_) | UserEvent::PageIpc { .. }) => {
@@ -2796,8 +2885,11 @@ fn main() {
                             }
                         }
                         if accepted {
-                            if let Ok(mut g) = shared_blocker.write() {
-                                g.tab_urls.insert(tid, claimed);
+                            {
+                                let _bw = perf::blocker_write_span();
+                                if let Ok(mut g) = shared_blocker.write() {
+                                    g.tab_urls.insert(tid, claimed);
+                                }
                             }
                             let g = data.read().unwrap();
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
@@ -2851,6 +2943,7 @@ fn main() {
                         }
                         IpcMsg::SwitchTab { id } => {
                             if tabs.iter().any(|t| t.id == id) {
+                                let _s = perf::span("tab.switch");
                                 if !ext_popup_for.is_empty() {
                                     if let Some(wv) = &ext_popup {
                                         let _ = wv.set_visible(false);
@@ -2872,6 +2965,7 @@ fn main() {
                         }
                         IpcMsg::CloseTab { id } => {
                             if let Some(pos) = tabs.iter().position(|t| t.id == id) {
+                                let _s = perf::span("tab.close");
                                 let removed = tabs.remove(pos);
                                 closed_urls.push(removed.url);
                                 split_groups.retain(|sg| sg.left_id != id && sg.right_id != id);
@@ -2879,6 +2973,7 @@ fn main() {
                                     save_last_session(&data, &tabs);
                                     window_ipc::cleanup_self();
                                     window.set_visible(false);
+                                    perf::flush_counters();
                                     *control_flow = ControlFlow::Exit;
                                     return;
                                 } else if active_tab_id == id {
@@ -2929,6 +3024,7 @@ fn main() {
                                 && tabs.iter().any(|t| t.id == source_id)
                                 && tabs.iter().any(|t| t.id == target_id)
                             {
+                                let _s = perf::span("split.tabs");
                                 split_groups.retain(|sg| {
                                     sg.left_id != source_id
                                         && sg.right_id != source_id
@@ -2963,6 +3059,7 @@ fn main() {
                             }
                         }
                         IpcMsg::UnsplitTab { id } => {
+                            let _s = perf::span("split.unsplit");
                             split_groups.retain(|sg| sg.left_id != id && sg.right_id != id);
                             let g = data.read().unwrap();
                             let ch = chrome_height(&g, find_bar_open, dl_bar_open);
@@ -2974,6 +3071,7 @@ fn main() {
                                 .iter_mut()
                                 .find(|sg| sg.left_id == id || sg.right_id == id)
                             {
+                                let _s = perf::span("split.swap");
                                 std::mem::swap(&mut sg.left_id, &mut sg.right_id);
                                 sg.ratio = split_view::clamp_ratio(1.0 - sg.ratio);
                                 persist_split_ratio(&data, sg.ratio);
@@ -2997,11 +3095,24 @@ fn main() {
                                 .iter_mut()
                                 .find(|sg| sg.left_id == active_tab_id || sg.right_id == active_tab_id)
                             {
+                                let sr_start = perf::start();
                                 sg.ratio = clamped;
-                                persist_split_ratio(&data, clamped);
+                                {
+                                    let _s_pr = perf::span("split.persist_ratio");
+                                    persist_split_ratio(&data, clamped);
+                                }
                                 let g = data.read().unwrap();
                                 let ch = chrome_height(&g, find_bar_open, dl_bar_open);
-                                layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                                {
+                                    let _s_lv = perf::span("split.layout_views");
+                                    layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                                }
+                                if let Some(t) = sr_start {
+                                    let dur = t.elapsed();
+                                    perf::record("split.resize", dur, "");
+                                    perf::inc_split_resize(dur.as_micros().min(u64::MAX as u128) as u64);
+                                    perf::maybe_flush_counters();
+                                }
                             }
                         }
                         IpcMsg::ReorderTab { source_id, target_id, after } => {
@@ -3046,6 +3157,7 @@ fn main() {
                                     if tabs.is_empty() {
                                         window_ipc::cleanup_self();
                                         window.set_visible(false);
+                                        perf::flush_counters();
                                         *control_flow = ControlFlow::Exit;
                                         return;
                                     }
@@ -3062,6 +3174,7 @@ fn main() {
                                 } else {
                                     window_ipc::cleanup_self();
                                     window.set_visible(false);
+                                    perf::flush_counters();
                                     *control_flow = ControlFlow::Exit;
                                 }
                             }
@@ -4120,14 +4233,15 @@ fn main() {
                             if added > 0 || added_creds > 0 {
                                 g.save();
                             }
-                            if added_creds > 0
-                                && let Ok(mut sb) = shared_blocker.write()
-                            {
-                                sb.saved_credentials = g
-                                    .saved_credentials
-                                    .iter()
-                                    .map(|c| (c.origin.clone(), c.username.clone(), c.password.clone()))
-                                    .collect();
+                            if added_creds > 0 {
+                                let _bw = perf::blocker_write_span();
+                                if let Ok(mut sb) = shared_blocker.write() {
+                                    sb.saved_credentials = g
+                                        .saved_credentials
+                                        .iter()
+                                        .map(|c| (c.origin.clone(), c.username.clone(), c.password.clone()))
+                                        .collect();
+                                }
                             }
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
@@ -4140,7 +4254,11 @@ fn main() {
                         IpcMsg::SaveCredential { origin, username, password } => {
                             let mut g = data.write().unwrap();
                             g.upsert_credential(origin, username, password);
-                            g.save_debounced();
+                            {
+                                let _sd = perf::save_debounced_clone_span();
+                                g.save_debounced();
+                            }
+                            let _bw = perf::blocker_write_span();
                             if let Ok(mut sb) = shared_blocker.write() {
                                 sb.saved_credentials = g
                                     .saved_credentials
@@ -4152,12 +4270,15 @@ fn main() {
                         IpcMsg::ImportPasswordsCsv { csv } => {
                             let mut g = data.write().unwrap();
                             let added = g.import_credentials_csv(&csv);
-                            if let Ok(mut sb) = shared_blocker.write() {
-                                sb.saved_credentials = g
-                                    .saved_credentials
-                                    .iter()
-                                    .map(|c| (c.origin.clone(), c.username.clone(), c.password.clone()))
-                                    .collect();
+                            {
+                                let _bw = perf::blocker_write_span();
+                                if let Ok(mut sb) = shared_blocker.write() {
+                                    sb.saved_credentials = g
+                                        .saved_credentials
+                                        .iter()
+                                        .map(|c| (c.origin.clone(), c.username.clone(), c.password.clone()))
+                                        .collect();
+                                }
                             }
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                 let js = format!(
@@ -4171,12 +4292,15 @@ fn main() {
                             let mut g = data.write().unwrap();
                             g.delete_credential(&id);
                             g.save();
-                            if let Ok(mut sb) = shared_blocker.write() {
-                                sb.saved_credentials = g
-                                    .saved_credentials
-                                    .iter()
-                                    .map(|c| (c.origin.clone(), c.username.clone(), c.password.clone()))
-                                    .collect();
+                            {
+                                let _bw = perf::blocker_write_span();
+                                if let Ok(mut sb) = shared_blocker.write() {
+                                    sb.saved_credentials = g
+                                        .saved_credentials
+                                        .iter()
+                                        .map(|c| (c.origin.clone(), c.username.clone(), c.password.clone()))
+                                        .collect();
+                                }
                             }
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
                                 && t.url.starts_with("pacbrowse://settings")
@@ -4284,6 +4408,7 @@ fn main() {
                         IpcMsg::CloseWindow => {
                             window_ipc::cleanup_self();
                             window.set_visible(false);
+                            perf::flush_counters();
                             *control_flow = ControlFlow::Exit;
                         }
                         IpcMsg::InstallUpdate { url, is_setup_exe } => {
@@ -4406,6 +4531,11 @@ fn main() {
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             window.set_visible(true);
+                            static CHROME_READY_MARKED: std::sync::atomic::AtomicBool =
+                                std::sync::atomic::AtomicBool::new(false);
+                            if !CHROME_READY_MARKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                                perf::mark("startup.chrome_ready", "");
+                            }
                             refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
                             refresh_other_windows_async(&proxy);
                             std::thread::spawn(window_ipc::broadcast_refresh_windows);

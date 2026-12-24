@@ -255,6 +255,7 @@ impl AdBlocker {
         whitelisted_domains: &HashSet<String>,
         custom_rules: &[String],
     ) -> bool {
+        let _ab_perf = crate::perf::adblock_span();
         if !enabled {
             return false;
         }

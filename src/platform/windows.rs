@@ -232,6 +232,7 @@ pub fn install_tab_hooks(
             .and_then(|c2| c2.Environment().ok());
 
         let handler = WebResourceRequestedEventHandler::create(Box::new(move |_sender, args| {
+            let _req_perf = crate::perf::req_span();
             let Some(args) = args else { return Ok(()) };
             let Ok(req) = args.Request() else { return Ok(()) };
             let mut uri_ptr = PWSTR::null();
@@ -580,6 +581,7 @@ pub fn set_webview_color_scheme(webview: &WebView, mode: &str) {
 }
 
 pub fn bring_to_front(webview: &WebView) {
+    let _btf_perf = crate::perf::bring_to_front_span();
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
@@ -696,6 +698,7 @@ fn extensions_dir() -> PathBuf {
 /// RESOLVED name — the same matching `sync_extensions_folder` uses,
 /// because raw manifest names are often `__MSG_...__` placeholders.
 fn enrich_extension_items(items: &mut [BrowserExtensionInfo], dir: &Path) {
+    let _s = crate::perf::span("ext.enrich_items");
     let mut by_name: std::collections::HashMap<String, PathBuf> =
         std::collections::HashMap::new();
     if let Ok(entries) = std::fs::read_dir(dir) {
@@ -759,6 +762,7 @@ pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopPro
     unsafe {
         let handler = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(
             move |res, list| {
+                let _s = crate::perf::span("ext.sync_callback");
                 let mut existing_names = std::collections::HashSet::new();
                 // (lowercased name, registered ID, extension object) for
                 // every profile extension, so a folder whose extension is
@@ -807,7 +811,13 @@ pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopPro
                         // them. Recover the key (re-downloads the .crx
                         // header for store-ID folders; one-time, the key
                         // persists in the manifest afterwards).
-                        let _ = crate::extensions::repair_extension_key(&path);
+                        {
+                            let _s = crate::perf::span_with(
+                                "ext.repair_key",
+                                path.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+                            );
+                            let _ = crate::extensions::repair_extension_key(&path);
+                        }
                         let expected_id = crate::extensions::expected_extension_id(&path);
                         // The ID the folder will derive on (re)load —
                         // only set when it carries a manifest key.
