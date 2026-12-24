@@ -53,21 +53,21 @@ const SPLIT_DIVIDER_HTML: &str = r##"<!DOCTYPE html>
     }
     body {
         box-sizing: border-box;
-        background: #0b1120;
-        border-left: 1px solid rgba(96, 165, 250, 0.28);
-        border-right: 1px solid rgba(96, 165, 250, 0.28);
+        background: #0e1014;
+        border-left: 1px solid rgba(232, 226, 212, 0.14);
+        border-right: 1px solid rgba(232, 226, 212, 0.14);
         cursor: ew-resize;
         display: flex; align-items: center; justify-content: center;
         -webkit-user-select: none; user-select: none;
         touch-action: none;
     }
-    body:hover, body.drag { background: #131f3d; }
+    body:hover, body.drag { background: #1e222a; }
     .grip { display: flex; flex-direction: column; gap: 5px; align-items: center; }
     .grip i {
         width: 2px; height: 2px; border-radius: 50%;
-        background: #5b6b8c; display: block;
+        background: #999182; display: block;
     }
-    body:hover .grip i, body.drag .grip i { background: #ffd700; }
+    body:hover .grip i, body.drag .grip i { background: #52b8ae; }
 </style>
 </head>
 <body>
@@ -214,7 +214,7 @@ const SHORTCUT_INIT_SCRIPT: &str = r#"
             }
             return;
         }
-        if (!e.ctrlKey && e.key !== 'F5') return;
+        if (!e.ctrlKey && !e.altKey && e.key !== 'F5') return;
         const k = e.key.toLowerCase();
         let action = null;
         if (e.key === 'F5' || (e.ctrlKey && k === 'r')) action = 'reload';
@@ -226,6 +226,10 @@ const SHORTCUT_INIT_SCRIPT: &str = r#"
         else if (e.ctrlKey && k === 'h') action = 'open_history';
         else if (e.ctrlKey && k === 'j') action = 'open_downloads';
         else if (e.ctrlKey && k === 'd') action = 'toggle_bookmark';
+        else if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ',') action = 'open_settings';
+        else if (e.ctrlKey && e.shiftKey && k === 'e') action = 'open_extensions_panel';
+        else if (e.altKey && e.shiftKey && k === 's') action = 'toggle_adblock';
+        else if (e.altKey && !e.ctrlKey && !e.shiftKey && k === 'w') action = 'toggle_work_mode';
         else if (e.ctrlKey && e.key === 'ArrowLeft') action = 'prev_tab';
         else if (e.ctrlKey && e.key === 'ArrowRight') action = 'next_tab';
         else if (e.ctrlKey && (k === '=' || k === '+')) action = 'zoom_in';
@@ -275,22 +279,22 @@ const WEBSTORE_INSTALL_SCRIPT: &str = r#"
         if (!bar) {
             bar = document.createElement('div');
             bar.id = 'pb-cws-bar';
-            bar.style.cssText = 'position:fixed;bottom:18px;right:18px;z-index:2147483647;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:14px;background:rgba(11,17,32,0.95);backdrop-filter:blur(12px);border:1.5px solid rgba(56,189,248,0.55);box-shadow:0 16px 40px rgba(0,0,0,0.55);font-family:Segoe UI,system-ui,sans-serif;color:#f1f5f9;font-size:13px;';
+            bar.style.cssText = 'position:fixed;bottom:18px;right:18px;z-index:2147483647;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:4px;background:rgba(22,25,31,0.97);border:1px solid rgba(82,184,174,0.48);box-shadow:2px 2px 0 rgba(0,0,0,0.6);font-family:Bahnschrift,Trebuchet MS,sans-serif;color:#e8e2d4;font-size:13px;';
             const btn = document.createElement('button');
             btn.id = 'pb-cws-install-btn';
             btn.type = 'button';
             btn.textContent = '🧩 Add to GridCade';
-            btn.style.cssText = 'background:linear-gradient(135deg,#38bdf8,#2563eb);color:#fff;border:none;border-radius:9px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;';
+            btn.style.cssText = 'background:#df7d44;color:#0c0d10;border:none;border-radius:3px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;font-family:Bahnschrift,Trebuchet MS,sans-serif;';
             const msg = document.createElement('span');
             msg.id = 'pb-cws-status';
-            msg.style.cssText = 'max-width:280px;font-size:12px;color:#94a3b8;line-height:1.3;';
+            msg.style.cssText = 'max-width:280px;font-size:12px;color:#999182;line-height:1.3;';
             msg.textContent = 'Install directly via GridCade';
             btn.addEventListener('click', () => {
                 if (installing) return;
                 installing = true;
                 btn.disabled = true;
                 btn.textContent = '⏳ Installing...';
-                msg.style.color = '#7dd3fc';
+                msg.style.color = '#52b8ae';
                 msg.textContent = 'Downloading & unpacking .crx...';
                 window.ipc.postMessage(JSON.stringify({ type: 'install_webstore_extension', input: extId }));
             });
@@ -309,7 +313,7 @@ const WEBSTORE_INSTALL_SCRIPT: &str = r#"
                 const inlineBtn = document.createElement('button');
                 inlineBtn.type = 'button';
                 inlineBtn.textContent = '🧩 Add to GridCade';
-                inlineBtn.style.cssText = 'margin-left:10px;background:linear-gradient(135deg,#38bdf8,#2563eb);color:#fff;border:none;border-radius:999px;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 6px 20px rgba(37,99,235,0.35);';
+                inlineBtn.style.cssText = 'margin-left:10px;background:#df7d44;color:#0c0d10;border:none;border-radius:3px;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer;box-shadow:2px 2px 0 rgba(0,0,0,0.6);font-family:Bahnschrift,Trebuchet MS,sans-serif;';
                 inlineBtn.addEventListener('click', (e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -1025,7 +1029,7 @@ fn build_tab_webview(
 
     let initial_webview_url = to_webview_url(initial_url);
     let mut builder = WebViewBuilder::new_with_web_context(web_context)
-        .with_background_color((7, 11, 20, 255))
+        .with_background_color((12, 13, 16, 255))
         .with_bounds(bounds)
         .with_autoplay(true)
         .with_url(&initial_webview_url)
@@ -2468,7 +2472,7 @@ fn main() {
                 size: LogicalSize::new(split_view::DIVIDER_WIDTH, 200.0).into(),
             })
             .with_visible(false)
-            .with_background_color((11, 17, 32, 255))
+            .with_background_color((14, 16, 20, 255))
             .with_custom_protocol("pacbrowse-divider".to_string(), |_id, _req| {
                 divider_protocol_response()
             })
@@ -3687,9 +3691,16 @@ fn main() {
                             }
                             g.save();
                             let pac_json = serde_json::to_string(&g.pacman).unwrap_or_else(|_| "{}".to_string());
-                            if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
-                                let js = format!("window.__onProfileUpdated && window.__onProfileUpdated({});", pac_json);
-                                let _ = t.webview.evaluate_script(&js);
+                            drop(g);
+                            let js = format!("window.__onProfileUpdated && window.__onProfileUpdated({});", pac_json);
+                            for t in &tabs {
+                                if t.url.starts_with("pacbrowse://newtab")
+                                    || t.url.starts_with("pacbrowse://arcade")
+                                    || t.url.starts_with("pacbrowse://offline")
+                                    || t.url.starts_with("pacbrowse://settings")
+                                {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
                             }
                         }
                         IpcMsg::InvadersScore { score, level } => {
@@ -3712,9 +3723,15 @@ fn main() {
                             }
                             g.save();
                             let inv_json = serde_json::to_string(&g.invaders).unwrap_or_else(|_| "{}".to_string());
-                            if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
-                                let js = format!("window.__onInvadersProfileUpdated && window.__onInvadersProfileUpdated({});", inv_json);
-                                let _ = t.webview.evaluate_script(&js);
+                            drop(g);
+                            let js = format!("window.__onInvadersProfileUpdated && window.__onInvadersProfileUpdated({});", inv_json);
+                            for t in &tabs {
+                                if t.url.starts_with("pacbrowse://newtab")
+                                    || t.url.starts_with("pacbrowse://arcade")
+                                    || t.url.starts_with("pacbrowse://settings")
+                                {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
                             }
                         }
                         IpcMsg::ChessScore { score, level } => {
@@ -3737,9 +3754,15 @@ fn main() {
                             }
                             g.save();
                             let chess_json = serde_json::to_string(&g.chess).unwrap_or_else(|_| "{}".to_string());
-                            if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
-                                let js = format!("window.__onChessProfileUpdated && window.__onChessProfileUpdated({});", chess_json);
-                                let _ = t.webview.evaluate_script(&js);
+                            drop(g);
+                            let js = format!("window.__onChessProfileUpdated && window.__onChessProfileUpdated({});", chess_json);
+                            for t in &tabs {
+                                if t.url.starts_with("pacbrowse://newtab")
+                                    || t.url.starts_with("pacbrowse://arcade")
+                                    || t.url.starts_with("pacbrowse://settings")
+                                {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
                             }
                         }
                         IpcMsg::ClaimUsername { username } => {
@@ -5024,6 +5047,33 @@ fn main() {
                                 let _ = proxy.send_event(UserEvent::OpenNewTab {
                                     url: "pacbrowse://downloads".to_string(),
                                 });
+                            }
+                            "open_settings" => {
+                                if let Some(t) = tabs.iter().find(|t| t.url.starts_with("pacbrowse://settings")) {
+                                    let _ = proxy.send_event(UserEvent::ChromeIpc(
+                                        serde_json::json!({ "type": "switch_tab", "id": t.id })
+                                            .to_string(),
+                                    ));
+                                } else {
+                                    let _ = proxy.send_event(UserEvent::OpenNewTab {
+                                        url: "pacbrowse://settings".to_string(),
+                                    });
+                                }
+                            }
+                            "open_extensions_panel" => {
+                                let _ = chrome_webview.evaluate_script(
+                                    "window.__openExtPanelFromShortcut && window.__openExtPanelFromShortcut();",
+                                );
+                            }
+                            "toggle_adblock" => {
+                                let _ = proxy.send_event(UserEvent::ChromeIpc(
+                                    serde_json::json!({ "type": "toggle_adblock" }).to_string(),
+                                ));
+                            }
+                            "toggle_work_mode" => {
+                                let _ = proxy.send_event(UserEvent::ChromeIpc(
+                                    serde_json::json!({ "type": "toggle_work_mode" }).to_string(),
+                                ));
                             }
                             "toggle_bookmark" => {
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
