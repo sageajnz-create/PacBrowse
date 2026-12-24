@@ -104,7 +104,7 @@ Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/
 
 ## Verify Your Download
 
-Releases that include `SHA256SUMS.txt` carry SHA-256 hashes for the Windows, Linux, and Android downloads (checksum generation is being added to the release workflow; check the release assets for the file). When it is present, compare your file's hash with the matching line before running it:
+Releases that include `SHA256SUMS.txt` carry SHA-256 hashes for the Windows, Linux, and Android downloads. When it is present, compare your file's hash with the matching line before running it:
 
 - Windows (PowerShell): `Get-FileHash .\PacBrowseSetup.exe -Algorithm SHA256`
 - Linux: `sha256sum PacBrowse-linux-x86_64.tar.gz`
