@@ -80,15 +80,16 @@
     // Lightweight Procedural Web Audio Synth (respects PacBrowse Sound Mixer)
     const sfx = {
         ctx: null,
+        outNode: null,
         getGain(channel = 'sfx') {
             const m = window.__pacbrowseGetAudioMixer ? window.__pacbrowseGetAudioMixer() : null;
-            if (!m) return 0.35;
+            if (!m) return 0.24;
             if (m.muted) return 0;
             const chMuted = m.mixer && m.mixer.chMuted && m.mixer.chMuted[channel];
             if (chMuted) return 0;
             const master = m.mixer ? m.mixer.master : 0.85;
             const chVol = m.mixer && typeof m.mixer[channel] === 'number' ? m.mixer[channel] : 0.9;
-            return Math.max(0, Math.min(1, master * chVol)) * 0.35;
+            return Math.max(0, Math.min(1, master * chVol)) * 0.24;
         },
         ensureCtx() {
             if (!this.ctx) {
@@ -100,11 +101,31 @@
             }
             return this.ctx;
         },
+        ensureOut() {
+            const c = this.ensureCtx();
+            if (!c) return null;
+            if (!this.outNode) {
+                if (typeof c.createDynamicsCompressor === 'function') {
+                    const comp = c.createDynamicsCompressor();
+                    comp.threshold.setValueAtTime(-14, c.currentTime);
+                    comp.knee.setValueAtTime(12, c.currentTime);
+                    comp.ratio.setValueAtTime(6, c.currentTime);
+                    comp.attack.setValueAtTime(0.003, c.currentTime);
+                    comp.release.setValueAtTime(0.12, c.currentTime);
+                    comp.connect(c.destination);
+                    this.outNode = comp;
+                } else {
+                    this.outNode = c.destination;
+                }
+            }
+            return this.outNode;
+        },
         tone(freqStart, freqEnd, dur, type = 'square', channel = 'sfx', volMul = 1) {
             const g = this.getGain(channel) * volMul;
             if (g <= 0.002) return;
             const c = this.ensureCtx();
-            if (!c) return;
+            const out = this.ensureOut();
+            if (!c || !out) return;
             const now = c.currentTime;
             const osc = c.createOscillator();
             const gain = c.createGain();
@@ -116,55 +137,55 @@
             gain.gain.setValueAtTime(g, now);
             gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
             osc.connect(gain);
-            gain.connect(c.destination);
+            gain.connect(out);
             osc.start(now);
             osc.stop(now + dur + 0.01);
         },
         shoot(lvl) {
-            if (playSample('shoot', { rate: 1 + Math.min(0.15, (lvl - 1) * 0.03), vol: 0.45, maxDur: 0.18, maxVoices: 2 })) return;
-            this.tone(720 + lvl * 45, 220, 0.08, 'sawtooth', 'sfx', 0.45);
+            if (playSample('shoot', { rate: 1 + Math.min(0.15, (lvl - 1) * 0.03), vol: 0.30, maxDur: 0.16, maxVoices: 2 })) return;
+            this.tone(720 + lvl * 45, 220, 0.08, 'sawtooth', 'sfx', 0.34);
         },
         cluck() {
-            if (playSample('invaderkilled', { vol: 0.5, maxVoices: 3 })) return;
-            this.tone(420 + Math.random() * 160, 180, 0.11, 'triangle', 'sfx', 0.7);
+            if (playSample('invaderkilled', { vol: 0.30, maxVoices: 3 })) return;
+            this.tone(420 + Math.random() * 160, 180, 0.11, 'triangle', 'sfx', 0.45);
         },
         streakChime(streak) {
             const f = Math.min(1320, 440 * Math.pow(1.09, Math.max(0, streak - 2)));
-            this.tone(f, f * 1.25, 0.09, 'triangle', 'sfx', 0.42);
+            this.tone(f, f * 1.25, 0.09, 'triangle', 'sfx', 0.28);
         },
         bossBoom() {
-            this.tone(110, 32, 0.48, 'sawtooth', 'sfx', 0.85);
-            this.tone(68, 26, 0.56, 'sine', 'sfx', 0.9);
+            this.tone(110, 32, 0.48, 'sawtooth', 'sfx', 0.38);
+            this.tone(68, 26, 0.56, 'sine', 'sfx', 0.42);
         },
         hit() {
-            if (playSample('shoot', { rate: 1.25, vol: 0.22, maxDur: 0.1, maxVoices: 2 })) return;
-            this.tone(240, 110, 0.06, 'square', 'sfx', 0.5);
+            if (playSample('shoot', { rate: 1.25, vol: 0.18, maxDur: 0.1, maxVoices: 2 })) return;
+            this.tone(240, 110, 0.06, 'square', 'sfx', 0.32);
         },
         powerup() {
-            if (playSample('ufo_highpitch', { channel: 'jingles', vol: 0.7 })) return;
-            this.tone(520, 1040, 0.16, 'sine', 'jingles', 0.85);
-            setTimeout(() => this.tone(780, 1320, 0.14, 'triangle', 'jingles', 0.7), 65);
+            if (playSample('ufo_highpitch', { channel: 'jingles', vol: 0.34 })) return;
+            this.tone(520, 1040, 0.16, 'sine', 'jingles', 0.50);
+            setTimeout(() => this.tone(780, 1320, 0.14, 'triangle', 'jingles', 0.42), 65);
         },
         playerHit() {
-            if (playSample('explosion', { vol: 0.9, maxVoices: 2 })) return;
-            this.tone(180, 42, 0.34, 'sawtooth', 'sfx', 1.0);
+            if (playSample('explosion', { vol: 0.40, maxVoices: 2 })) return;
+            this.tone(180, 42, 0.34, 'sawtooth', 'sfx', 0.50);
         },
         waveClear() {
-            if (playSample('invaderkilled', { rate: 1.15, vol: 0.6 })) return;
-            this.tone(440, 660, 0.14, 'triangle', 'jingles', 0.8);
-            setTimeout(() => this.tone(660, 990, 0.2, 'triangle', 'jingles', 0.85), 110);
+            if (playSample('invaderkilled', { rate: 1.15, vol: 0.34 })) return;
+            this.tone(440, 660, 0.14, 'triangle', 'jingles', 0.48);
+            setTimeout(() => this.tone(660, 990, 0.2, 'triangle', 'jingles', 0.50), 110);
         },
         bossWarn() {
-            if (playSample('ufo_lowpitch', { channel: 'sirens', vol: 0.75 })) return;
-            this.tone(160, 260, 0.24, 'sawtooth', 'sirens', 0.85);
+            if (playSample('ufo_lowpitch', { channel: 'sirens', vol: 0.36 })) return;
+            this.tone(160, 260, 0.24, 'sawtooth', 'sirens', 0.48);
         },
         warp() {
-            if (playSample('ufo_highpitch', { rate: 1.25, channel: 'sirens', vol: 0.6 })) return;
-            this.tone(140, 880, 0.55, 'sawtooth', 'sirens', 0.45);
+            if (playSample('ufo_highpitch', { rate: 1.25, channel: 'sirens', vol: 0.28 })) return;
+            this.tone(140, 880, 0.55, 'sawtooth', 'sirens', 0.34);
         },
         secondary() {
-            if (playSample('shoot', { rate: 0.55, vol: 0.6, maxVoices: 1 })) return;
-            this.tone(300, 70, 0.22, 'sawtooth', 'sfx', 0.8);
+            if (playSample('shoot', { rate: 0.55, vol: 0.34, maxVoices: 1 })) return;
+            this.tone(300, 70, 0.22, 'sawtooth', 'sfx', 0.48);
         },
     };
 
@@ -229,7 +250,7 @@
             gain.gain.setValueAtTime(level, now + Math.max(0.01, dur - 0.012));
             gain.gain.linearRampToValueAtTime(0.0001, now + dur);
             src.connect(gain);
-            gain.connect(c.destination);
+            gain.connect(sfx.ensureOut() || c.destination);
 
             const voices = sampleVoices[name] || (sampleVoices[name] = []);
             const maxVoices = opts.maxVoices || 3;
@@ -1275,7 +1296,7 @@
             if (++marchTick >= interval) {
                 marchTick = 0;
                 marchStep = (marchStep + 1) % 4;
-                playSample('fastinvader' + (marchStep + 1), { channel: 'sirens', vol: 0.32, maxVoices: 1 });
+                playSample('fastinvader' + (marchStep + 1), { channel: 'sirens', vol: 0.20, maxVoices: 1 });
             }
         } else {
             marchTick = 0;

@@ -353,7 +353,7 @@
         const next = makeMove(st, m);
         const nextMoves = legalMoves(next);
         if (nextMoves.length === 0) {
-            san += inCheck(next) ? '#' : '+';
+            if (inCheck(next)) san += '#';
         } else if (inCheck(next)) {
             san += '+';
         }
@@ -1011,6 +1011,21 @@
             if (relRank === 6) { mg += 20 * sign; eg += 10 * sign; }
         }
 
+        // Endgame mop-up: drive the losing king to the edge/corner and close in with ours.
+        if (phase <= 6 && Math.abs(eg) >= 350) {
+            const winWhite = eg > 0;
+            const lk = s.kingSq[winWhite ? 1 : 0];
+            const wk = s.kingSq[winWhite ? 0 : 1];
+            if (lk >= 0 && wk >= 0) {
+                const lf = lk & 7, lr = lk >> 3;
+                const wf = wk & 7, wr = wk >> 3;
+                const centerDist = Math.max(3 - lf, lf - 4) + Math.max(3 - lr, lr - 4);
+                const kingDist = Math.abs(wf - lf) + Math.abs(wr - lr);
+                const mopUp = centerDist * 16 + (14 - kingDist) * 7;
+                eg += winWhite ? mopUp : -mopUp;
+            }
+        }
+
         mg += (s.turn === 'w' ? 1 : -1) * 8; // tempo
         const score = Math.round((mg * phase + eg * (24 - phase)) / 24);
         return s.turn === 'w' ? score : -score;
@@ -1263,23 +1278,34 @@
                 const m = ordered[i];
                 doMove(s, m);
                 let sc;
+                let exact = !!opts.fullRoot || i === 0;
                 if (opts.fullRoot) {
                     sc = -negamax(s, depth - 1, -MATE * 2, MATE * 2, 1, true);
                 } else if (i === 0) {
                     sc = -negamax(s, depth - 1, -beta, -alpha, 1, true);
                 } else {
                     sc = -negamax(s, depth - 1, -alpha - 1, -alpha, 1, true);
-                    if (sc > alpha) sc = -negamax(s, depth - 1, -beta, -alpha, 1, true);
+                    if (sc > alpha) {
+                        exact = true;
+                        sc = -negamax(s, depth - 1, -beta, -alpha, 1, true);
+                    }
                 }
                 undoMove(s, m);
                 if (searchAbort) break;
-                if (opts.avoid) {
-                    const ui = pmToUi(m, uiMoves);
-                    if (ui && opts.avoid.has(positionKey(makeMove(st, ui)))) sc -= 150;
-                }
                 const ui = pmToUi(m, uiMoves);
-                depthLines.push({ move: ui, pm: m, score: sc });
-                if (sc > localBestScore) {
+                if (ui && (opts.seenCounts || opts.avoid)) {
+                    const nextKey = positionKey(makeMove(st, ui));
+                    const prevCount = opts.seenCounts
+                        ? (opts.seenCounts.get(nextKey) || 0)
+                        : (opts.avoid && opts.avoid.has(nextKey) ? 1 : 0);
+                    if (prevCount >= 2 && sc < MATE - 1000) {
+                        sc = 0; // immediate threefold repetition draw
+                    } else if (prevCount === 1 && sc > 80 && sc < MATE - 1000) {
+                        sc -= 260; // discourage repeating when clearly ahead
+                    }
+                }
+                depthLines.push({ move: ui, pm: m, score: exact ? sc : Math.min(sc, alpha - 1), exact });
+                if (exact && sc > localBestScore) {
                     localBestScore = sc;
                     localBest = m;
                     if (sc > alpha) alpha = sc;
@@ -1305,33 +1331,58 @@
     }
 
     // level: 1 = Easy, 2 = Normal, 3 = Hard.
-    // seenKeys: position keys already reached this game, so the AI does not
-    // shuffle into a threefold repetition when it has something better.
-    function bestMove(st, level = 2, seenKeys = null) {
+    // seenHistory: Array<key>, Map<key, count>, or Set<key> already reached this game
+    // so the AI avoids walking into a threefold repetition draw when ahead.
+    function bestMove(st, level = 2, seenHistory = null) {
         if (level >= 2) {
             const book = openingMove(st);
             if (book) return book;
         }
+        let seenCounts = null;
+        if (seenHistory instanceof Map) {
+            seenCounts = seenHistory;
+        } else if (Array.isArray(seenHistory)) {
+            seenCounts = new Map();
+            for (let i = 0; i < seenHistory.length; i++) {
+                const k = seenHistory[i];
+                seenCounts.set(k, (seenCounts.get(k) || 0) + 1);
+            }
+        } else if (seenHistory instanceof Set) {
+            seenCounts = new Map();
+            for (const k of seenHistory) seenCounts.set(k, 1);
+        }
         const cfg = level >= 3
-            ? { maxDepth: 6, timeMs: 900 }
+            ? { maxDepth: 5, timeMs: 420 }
             : level === 2
-                ? { maxDepth: 4, timeMs: 350 }
-                : { maxDepth: 2, timeMs: 120, fullRoot: true };
-        const res = searchPosition(st, { ...cfg, avoid: seenKeys });
+                ? { maxDepth: 3, timeMs: 240, fullRoot: true }
+                : { maxDepth: 2, timeMs: 110, fullRoot: true };
+        const res = searchPosition(st, { ...cfg, seenCounts });
         if (!res.best) return null;
         if (level >= 3) return res.best;
-        const margin = level === 2 ? 20 : 140;
-        const scored = res.lines && res.lines.length
-            ? res.lines
-            : [{ move: res.best, score: res.score }];
+
+        const scored = (res.lines && res.lines.length
+            ? res.lines.filter(x => x.move && x.exact !== false)
+            : [{ move: res.best, score: res.score }]);
+        if (!scored.length) return res.best;
         const top = Math.max(...scored.map(x => x.score));
-        const pool = scored.filter(x => x.move && x.score >= top - margin).map(x => x.move);
-        if (!pool.length) return res.best;
-        if (level <= 1 && Math.random() < 0.18) {
-            const all = legalMoves(st);
-            return all[Math.floor(Math.random() * all.length)];
+
+        if (level === 2) {
+            if (top >= MATE - 500) return res.best;
+            const pool = scored.filter(x => x.score >= top - 25).map(x => x.move);
+            return pool.length ? pool[Math.floor(Math.random() * pool.length)] : res.best;
         }
-        return pool[Math.floor(Math.random() * pool.length)];
+
+        // Easy (level <= 1): always take mate-in-1, avoid hanging self-mate when alternatives exist,
+        // and mix gentle human-like inaccuracies without pure random Queen-hangs.
+        if (top >= MATE - 4) return res.best;
+        const safe = scored.filter(x => x.score > -MATE + 1000);
+        const base = safe.length ? safe : scored;
+        if (Math.random() < 0.10 && base.length > 1) {
+            const top5 = base.slice(0, Math.min(5, base.length));
+            return top5[Math.floor(Math.random() * top5.length)].move;
+        }
+        const pool = base.filter(x => x.score >= top - 115).slice(0, 4).map(x => x.move);
+        return pool.length ? pool[Math.floor(Math.random() * pool.length)] : res.best;
     }
 
     // Position analysis used by the hint/coach system.
@@ -1418,15 +1469,16 @@
     // ----- Procedural Web Audio (respects the PacBrowse Sound Mixer) -----
     const sfx = {
         ctx: null,
+        outNode: null,
         getGain(channel = 'sfx') {
             const m = window.__pacbrowseGetAudioMixer ? window.__pacbrowseGetAudioMixer() : null;
-            if (!m) return 0.3;
+            if (!m) return 0.26;
             if (m.muted) return 0;
             const chMuted = m.mixer && m.mixer.chMuted && m.mixer.chMuted[channel];
             if (chMuted) return 0;
             const master = m.mixer ? m.mixer.master : 0.85;
             const chVol = m.mixer && typeof m.mixer[channel] === 'number' ? m.mixer[channel] : 0.9;
-            return Math.max(0, Math.min(1, master * chVol)) * 0.3;
+            return Math.max(0, Math.min(1, master * chVol)) * 0.26;
         },
         ensureCtx() {
             if (!this.ctx) {
@@ -1436,11 +1488,31 @@
             if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
             return this.ctx;
         },
+        ensureOut() {
+            const c = this.ensureCtx();
+            if (!c) return null;
+            if (!this.outNode) {
+                if (typeof c.createDynamicsCompressor === 'function') {
+                    const comp = c.createDynamicsCompressor();
+                    comp.threshold.setValueAtTime(-14, c.currentTime);
+                    comp.knee.setValueAtTime(12, c.currentTime);
+                    comp.ratio.setValueAtTime(6, c.currentTime);
+                    comp.attack.setValueAtTime(0.003, c.currentTime);
+                    comp.release.setValueAtTime(0.12, c.currentTime);
+                    comp.connect(c.destination);
+                    this.outNode = comp;
+                } else {
+                    this.outNode = c.destination;
+                }
+            }
+            return this.outNode;
+        },
         tone(f0, f1, dur, type = 'triangle', channel = 'sfx', vol = 1, delay = 0) {
             const g = this.getGain(channel) * vol;
             if (g <= 0.002) return;
             const c = this.ensureCtx();
-            if (!c) return;
+            const out = this.ensureOut();
+            if (!c || !out) return;
             const now = c.currentTime + delay;
             const osc = c.createOscillator();
             const gain = c.createGain();
@@ -1451,7 +1523,7 @@
             gain.gain.exponentialRampToValueAtTime(g, now + 0.008);
             gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
             osc.connect(gain);
-            gain.connect(c.destination);
+            gain.connect(out);
             osc.start(now);
             osc.stop(now + dur + 0.02);
         },
@@ -1460,7 +1532,8 @@
             const g = this.getGain('sfx') * vol;
             if (g <= 0.002) return;
             const c = this.ensureCtx();
-            if (!c) return;
+            const out = this.ensureOut();
+            if (!c || !out) return;
             const now = c.currentTime + delay;
             if (!this.noiseBuf && typeof c.createBuffer === 'function') {
                 const len = Math.floor((c.sampleRate || 22050) * 0.08);
@@ -1477,41 +1550,41 @@
                 bp.frequency.setValueAtTime(freq * 4.2, now);
                 bp.Q.setValueAtTime(2.2, now);
                 const ng = c.createGain();
-                ng.gain.setValueAtTime(g * 0.55, now);
+                ng.gain.setValueAtTime(g * 0.50, now);
                 ng.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-                src.connect(bp); bp.connect(ng); ng.connect(c.destination);
+                src.connect(bp); bp.connect(ng); ng.connect(out);
                 src.start(now); src.stop(now + 0.065);
             }
-            this.tone(freq, freq * 0.52, 0.075, 'triangle', 'sfx', vol * 0.85, delay);
+            this.tone(freq, freq * 0.52, 0.075, 'triangle', 'sfx', vol * 0.78, delay);
         },
-        select() { this.tone(620, 860, 0.04, 'sine', 'sfx', 0.28); },
-        move() { this.thock(210, 0.9); },
+        select() { this.tone(620, 860, 0.04, 'sine', 'sfx', 0.25); },
+        move() { this.thock(210, 0.85); },
         capture() {
-            this.thock(145, 1.05);
-            this.tone(360, 140, 0.13, 'sawtooth', 'sfx', 0.35, 0.012);
+            this.thock(145, 0.88);
+            this.tone(360, 140, 0.13, 'sawtooth', 'sfx', 0.26, 0.012);
         },
         castle() {
-            this.thock(220, 0.72, 0);
-            this.thock(265, 0.82, 0.085);
+            this.thock(220, 0.68, 0);
+            this.thock(265, 0.76, 0.085);
         },
         check() {
-            this.tone(523.25, 523.25, 0.22, 'triangle', 'jingles', 0.42, 0);
-            this.tone(622.25, 622.25, 0.24, 'triangle', 'jingles', 0.42, 0.06);
-            this.tone(783.99, 740, 0.32, 'sawtooth', 'jingles', 0.26, 0.12);
+            this.tone(523.25, 523.25, 0.22, 'triangle', 'jingles', 0.34, 0);
+            this.tone(622.25, 622.25, 0.24, 'triangle', 'jingles', 0.34, 0.06);
+            this.tone(783.99, 740, 0.32, 'sawtooth', 'jingles', 0.20, 0.12);
         },
         promote() {
-            [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.tone(f, f, 0.18, 'triangle', 'jingles', 0.58, i * 0.06));
+            [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.tone(f, f, 0.18, 'triangle', 'jingles', 0.48, i * 0.06));
         },
-        illegal() { this.tone(140, 110, 0.12, 'sawtooth', 'sfx', 0.5); },
+        illegal() { this.tone(140, 110, 0.12, 'sawtooth', 'sfx', 0.38); },
         win() {
-            [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) => this.tone(f, f, 0.28, 'triangle', 'jingles', 0.65, i * 0.085));
+            [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) => this.tone(f, f, 0.28, 'triangle', 'jingles', 0.50, i * 0.085));
         },
         lose() {
-            [392, 330, 262, 196].forEach((f, i) => this.tone(f, f * 0.98, 0.22, 'sawtooth', 'jingles', 0.5, i * 0.13));
+            [392, 330, 262, 196].forEach((f, i) => this.tone(f, f * 0.98, 0.22, 'sawtooth', 'jingles', 0.34, i * 0.13));
         },
         draw() {
-            this.tone(440, 440, 0.18, 'sine', 'jingles', 0.5);
-            this.tone(330, 330, 0.24, 'sine', 'jingles', 0.45, 0.12);
+            this.tone(440, 440, 0.18, 'sine', 'jingles', 0.40);
+            this.tone(330, 330, 0.24, 'sine', 'jingles', 0.36, 0.12);
         },
     };
 
@@ -3192,9 +3265,13 @@
         updateHUD();
         setTimeout(() => {
             if (token !== aiToken || stateName !== 'playing') return;
-            const m = bestMove(game, difficulty, new Set(positionKeys));
+            const m = bestMove(game, difficulty, positionKeys);
             aiThinking = false;
             if (m) applyMove(m, true);
+            else {
+                const st = status(game, repCount());
+                if (st !== 'ongoing') endGame(st);
+            }
         }, 280 + Math.random() * 240);
     }
 
@@ -3689,11 +3766,11 @@
             return;
         }
         if (view.panel) {
-            if (hitRect(view.panel.hit.ai, pt)) { cycleDifficulty(); return; }
-            if (hitRect(view.panel.hit.hint, pt)) { showHint(); return; }
-            if (hitRect(view.panel.hit.undo, pt)) { undo(); return; }
-            if (hitRect(view.panel.hit.pause, pt)) { togglePause(); return; }
-            if (hitRect(view.panel.hit.newGame, pt)) { startNewGame(); return; }
+            if (hitRect(view.panel.hit.ai, pt)) { e.stopPropagation(); cycleDifficulty(); return; }
+            if (hitRect(view.panel.hit.hint, pt)) { e.stopPropagation(); showHint(); return; }
+            if (hitRect(view.panel.hit.undo, pt)) { e.stopPropagation(); undo(); return; }
+            if (hitRect(view.panel.hit.pause, pt)) { e.stopPropagation(); togglePause(); return; }
+            if (hitRect(view.panel.hit.newGame, pt)) { e.stopPropagation(); startNewGame(); return; }
         }
         const sq = squareAt(pt.x, pt.y);
         if (sq < 0) {

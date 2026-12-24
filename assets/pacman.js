@@ -1719,7 +1719,18 @@
             sfx.connect(master);
             sirens.connect(master);
             jingles.connect(master);
-            master.connect(this.ctx.destination);
+            if (typeof this.ctx.createDynamicsCompressor === 'function') {
+                const comp = this.ctx.createDynamicsCompressor();
+                comp.threshold.setValueAtTime(-14, this.ctx.currentTime);
+                comp.knee.setValueAtTime(12, this.ctx.currentTime);
+                comp.ratio.setValueAtTime(6, this.ctx.currentTime);
+                comp.attack.setValueAtTime(0.003, this.ctx.currentTime);
+                comp.release.setValueAtTime(0.12, this.ctx.currentTime);
+                master.connect(comp);
+                comp.connect(this.ctx.destination);
+            } else {
+                master.connect(this.ctx.destination);
+            }
             this.buses = { master, sfx, sirens, jingles };
             this.applyMixerGains();
         }
@@ -1909,7 +1920,7 @@
                     kick.type = 'sine';
                     kick.frequency.setValueAtTime(145, t);
                     kick.frequency.exponentialRampToValueAtTime(38, t + 0.09);
-                    kg.gain.setValueAtTime(0.18, t);
+                    kg.gain.setValueAtTime(0.12, t);
                     kg.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
                     kick.connect(kg);
                     kg.connect(bus);
@@ -1925,7 +1936,7 @@
                     hf.type = 'highpass';
                     hf.frequency.setValueAtTime(7500, t);
                     const hg = ctx.createGain();
-                    hg.gain.setValueAtTime(0.024, t);
+                    hg.gain.setValueAtTime(0.018, t);
                     hg.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
                     h.connect(hf);
                     hf.connect(hg);
@@ -1941,7 +1952,7 @@
                     const bg = ctx.createGain();
                     bo.type = pat.type;
                     bo.frequency.setValueAtTime(bNote, t);
-                    bg.gain.setValueAtTime(0.055, t);
+                    bg.gain.setValueAtTime(0.045, t);
                     bg.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 1.45);
                     if (typeof ctx.createBiquadFilter === 'function') {
                         const lp = ctx.createBiquadFilter();
@@ -1964,7 +1975,7 @@
                     const lg = ctx.createGain();
                     lo.type = pat.leadType;
                     lo.frequency.setValueAtTime(lNote, t);
-                    lg.gain.setValueAtTime(0.028, t);
+                    lg.gain.setValueAtTime(0.022, t);
                     lg.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 1.15);
                     lo.connect(lg);
                     lg.connect(bus);
@@ -2004,7 +2015,7 @@
             }
 
             this.loopKey = desiredKey;
-            const gainVal = desiredKey === 'fright' || desiredKey === 'eyes' ? 0.65 : 0.72;
+            const gainVal = desiredKey === 'fright' ? 0.50 : (desiredKey === 'eyes' ? 0.42 : 0.58);
             const bus = this.getBus('sirens');
             const t0 = ctx.currentTime;
             if (firstBuf) {
@@ -2040,30 +2051,30 @@
                 this.loopNodes.push(s2);
             }
         }
-        credit() { this.preload(); this.playSfx('credit', { gain: 0.72, waitDecode: true, channel: 'sfx' }); }
+        credit() { this.preload(); this.playSfx('credit', { gain: 0.46, waitDecode: true, channel: 'sfx' }); }
         chomp() {
             this.chompFlip = !this.chompFlip;
-            this.playSfx(this.chompFlip ? 'eat_dot_0' : 'eat_dot_1', { gain: 0.72, channel: 'sfx' });
+            this.playSfx(this.chompFlip ? 'eat_dot_0' : 'eat_dot_1', { gain: 0.55, channel: 'sfx' });
         }
         power() {
             this.loadBuffer('fright_firstloop');
             this.loadBuffer('fright');
-            this.playTone(280, 660, 0.16, 'sawtooth', 0.11, 'sfx');
+            this.playTone(280, 660, 0.16, 'sawtooth', 0.075, 'sfx');
         }
-        eatGhost() { this.playSfx('eat_ghost', { gain: 0.80, waitDecode: true, channel: 'sfx' }); }
+        eatGhost() { this.playSfx('eat_ghost', { gain: 0.54, waitDecode: true, channel: 'sfx' }); }
         eatGhostChain(combo = 1) {
             const rate = Math.min(2.1, 1.0 + (Math.max(1, combo) - 1) * 0.085);
-            this.playSfx('eat_ghost', { gain: 0.76, waitDecode: true, channel: 'sfx', playbackRate: rate });
+            this.playSfx('eat_ghost', { gain: 0.50, waitDecode: true, channel: 'sfx', playbackRate: rate });
             const baseFreq = Math.min(1320, 392 * Math.pow(1.075, Math.max(0, combo - 1)));
-            this.playTone(baseFreq, baseFreq * 1.48, 0.15, 'triangle', 0.13, 'sfx');
+            this.playTone(baseFreq, baseFreq * 1.48, 0.15, 'triangle', 0.075, 'sfx');
         }
         wakeGhost(trainLen = 0) {
             const base = Math.min(880, 380 + trainLen * 16);
-            this.playTone(base, base * 1.55, 0.11, 'sine', 0.13, 'sfx');
-            this.playTone(base * 1.25, base * 1.9, 0.09, 'triangle', 0.08, 'sfx', 0.04);
+            this.playTone(base, base * 1.55, 0.11, 'sine', 0.085, 'sfx');
+            this.playTone(base * 1.25, base * 1.9, 0.09, 'triangle', 0.055, 'sfx', 0.04);
         }
         trainJoin() {
-            this.playTone(620, 980, 0.07, 'sine', 0.08, 'sfx');
+            this.playTone(620, 980, 0.07, 'sine', 0.06, 'sfx');
         }
         spark() {
             const now = performance.now ? performance.now() : Date.now();
@@ -2079,7 +2090,7 @@
             filter.frequency.setValueAtTime(3400 + Math.random() * 1600, t0);
             filter.Q.setValueAtTime(2.5, t0);
             const gain = ctx.createGain();
-            gain.gain.setValueAtTime(0.08, t0);
+            gain.gain.setValueAtTime(0.055, t0);
             gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.045);
             src.connect(filter);
             filter.connect(gain);
@@ -2088,14 +2099,14 @@
             src.stop(t0 + 0.055);
         }
         autoSlow() {
-            this.playTone(540, 115, 0.28, 'sine', 0.18, 'sfx');
-            this.playTone(280, 75, 0.34, 'triangle', 0.14, 'sfx');
+            this.playTone(540, 115, 0.28, 'sine', 0.095, 'sfx');
+            this.playTone(280, 75, 0.34, 'triangle', 0.075, 'sfx');
         }
         bomb() {
             const ctx = this.ensure(true);
             if (!ctx || this.muted) return;
-            this.playTone(150, 32, 0.55, 'sawtooth', 0.28, 'sfx');
-            this.playTone(90, 28, 0.62, 'sine', 0.32, 'sfx');
+            this.playTone(150, 32, 0.55, 'sawtooth', 0.11, 'sfx');
+            this.playTone(90, 28, 0.62, 'sine', 0.14, 'sfx');
             if (typeof ctx.createBiquadFilter === 'function') {
                 const t0 = ctx.currentTime;
                 const src = ctx.createBufferSource();
@@ -2105,7 +2116,7 @@
                 filter.frequency.setValueAtTime(2400, t0);
                 filter.frequency.exponentialRampToValueAtTime(140, t0 + 0.52);
                 const gain = ctx.createGain();
-                gain.gain.setValueAtTime(0.28, t0);
+                gain.gain.setValueAtTime(0.13, t0);
                 gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
                 src.connect(filter);
                 filter.connect(gain);
@@ -2115,39 +2126,39 @@
             }
         }
         bombRecharge() {
-            this.playTone(520, 1040, 0.12, 'triangle', 0.10, 'sfx');
-            this.playTone(780, 1560, 0.14, 'sine', 0.08, 'sfx', 0.07);
+            this.playTone(520, 1040, 0.12, 'triangle', 0.075, 'sfx');
+            this.playTone(780, 1560, 0.14, 'sine', 0.06, 'sfx', 0.07);
         }
         mapChange(side = 'both') {
             const pan = side === 'left' ? -0.75 : (side === 'right' ? 0.75 : 0);
-            this.playTone(320, 960, 0.22, 'sine', 0.11, 'sfx', 0, pan);
-            this.playTone(480, 1280, 0.26, 'triangle', 0.09, 'sfx', 0.06, pan);
-            this.playTone(640, 1600, 0.22, 'sine', 0.07, 'sfx', 0.12, pan);
+            this.playTone(320, 960, 0.22, 'sine', 0.075, 'sfx', 0, pan);
+            this.playTone(480, 1280, 0.26, 'triangle', 0.06, 'sfx', 0.06, pan);
+            this.playTone(640, 1600, 0.22, 'sine', 0.05, 'sfx', 0.12, pan);
         }
         splitChime() {
-            this.playTone(660, 990, 0.12, 'triangle', 0.12, 'jingles', 0);
-            this.playTone(990, 1320, 0.18, 'sine', 0.10, 'jingles', 0.08);
+            this.playTone(660, 990, 0.12, 'triangle', 0.08, 'jingles', 0);
+            this.playTone(990, 1320, 0.18, 'sine', 0.07, 'jingles', 0.08);
         }
         speedUp() {
             [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-                this.playTone(f, f * 1.02, 0.12, 'square', 0.07, 'sfx', i * 0.055);
+                this.playTone(f, f * 1.02, 0.12, 'square', 0.055, 'sfx', i * 0.055);
             });
         }
         goChime() {
-            this.playTone(523.25, 1046.5, 0.16, 'triangle', 0.11, 'sfx');
+            this.playTone(523.25, 1046.5, 0.16, 'triangle', 0.08, 'sfx');
         }
         countdownTick(sec) {
             const f = sec <= 3 ? 1046 : 740;
-            this.playTone(f, f * 0.96, 0.08, 'triangle', 0.14, 'sfx');
+            this.playTone(f, f * 0.96, 0.08, 'triangle', 0.09, 'sfx');
         }
         finishFanfare() {
             this.stopLoop();
             [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
-                this.playTone(f, f, 0.48, 'triangle', 0.12, 'jingles', i * 0.08);
+                this.playTone(f, f, 0.48, 'triangle', 0.085, 'jingles', i * 0.08);
             });
         }
-        fruit() { this.playSfx('eat_fruit', { gain: 0.80, waitDecode: true, channel: 'sfx' }); }
-        extend() { this.playSfx('extend', { gain: 0.78, waitDecode: true, channel: 'jingles' }); }
+        fruit() { this.playSfx('eat_fruit', { gain: 0.48, waitDecode: true, channel: 'sfx' }); }
+        extend() { this.playSfx('extend', { gain: 0.48, waitDecode: true, channel: 'jingles' }); }
         intermission() {
             this.stopLoop();
             this.stopJingles();
@@ -2157,7 +2168,7 @@
             this.loadBuffer('intermission').then(buf => {
                 if (!buf || this.muted) return;
                 this.loopUnlockTime = ctx.currentTime + buf.duration;
-                this.playBuffer(buf, 0.74, 0, true, 'jingles');
+                this.playBuffer(buf, 0.36, 0, true, 'jingles');
             });
         }
         death() {
@@ -2169,10 +2180,10 @@
                 if (this.muted) return;
                 const d0Dur = d0 ? d0.duration : 0;
                 this.loopUnlockTime = ctx.currentTime + d0Dur + (d1 ? d1.duration * 2 + 0.05 : 0);
-                if (d0) this.playBuffer(d0, 0.80, 0, true, 'jingles');
+                if (d0) this.playBuffer(d0, 0.36, 0, true, 'jingles');
                 if (d1) {
-                    this.playBuffer(d1, 0.80, d0Dur, true, 'jingles');
-                    this.playBuffer(d1, 0.80, d0Dur + d1.duration + 0.03, true, 'jingles');
+                    this.playBuffer(d1, 0.36, d0Dur, true, 'jingles');
+                    this.playBuffer(d1, 0.36, d0Dur + d1.duration + 0.03, true, 'jingles');
                 }
             });
         }
@@ -2186,13 +2197,13 @@
                 this.loadBuffer('start').then(buf => {
                     if (!buf || this.muted) return;
                     this.loopUnlockTime = ctx.currentTime + delay + buf.duration;
-                    this.playBuffer(buf, 0.74, delay, true, 'jingles');
+                    this.playBuffer(buf, 0.36, delay, true, 'jingles');
                 });
             } else {
                 [392, 523.25, 659.25, 783.99].forEach((f, i) => {
-                    this.playTone(f, f * 1.03, 0.14, 'sawtooth', 0.07, 'jingles', delay + i * 0.065);
+                    this.playTone(f, f * 1.03, 0.14, 'sawtooth', 0.055, 'jingles', delay + i * 0.065);
                 });
-                this.playTone(1046.5, 1046.5, 0.28, 'triangle', 0.10, 'jingles', delay + 0.28);
+                this.playTone(1046.5, 1046.5, 0.28, 'triangle', 0.075, 'jingles', delay + 0.28);
             }
         }
     }
@@ -2343,9 +2354,12 @@
     let hitStopFrames = 0;
     let autoSlowTimer = 0;
     let autoSlowCooldown = 0;
+    let autoSlowThreat = null;
     let timeScale = 1.0;
     let targetTimeScale = 1.0;
     let camZoom = 1.0;
+    let camFocusX = LOGICAL_W / 2;
+    let camFocusY = LOGICAL_H / 2;
     let bombTimer = 0;
     let quakeMag = 0;
     let sparkTicks = 0;
@@ -2820,9 +2834,12 @@
         nextChaserId = 1;
         autoSlowTimer = 0;
         autoSlowCooldown = 40;
+        autoSlowThreat = null;
         timeScale = 1.0;
         targetTimeScale = 1.0;
         camZoom = 1.0;
+        camFocusX = LOGICAL_W / 2;
+        camFocusY = LOGICAL_H / 2;
         hitStopFrames = 0;
         bombTimer = 0;
         sparkTicks = 0;
@@ -3292,9 +3309,9 @@
         quakeMag = 10;
         autoSlowTimer = 0;
         autoSlowCooldown = 60;
+        autoSlowThreat = null;
         timeScale = 1.0;
         targetTimeScale = 1.0;
-        camZoom = 1.0;
         speedRank = Math.max(getModeCfg().startRank || 1, speedRank - 3);
         ghostCombo = 0;
         hsvShiftTimer = Math.max(hsvShiftTimer, 36);
@@ -3872,15 +3889,68 @@
         }
     }
 
+    function isCorridorThreat(g) {
+        const dx = g.x - pacman.x;
+        const dy = g.y - pacman.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist >= TILE * 1.65) return false;
+        const pc = Math.floor(pacman.x / TILE), pr = Math.floor(pacman.y / TILE);
+        const gc = Math.floor(g.x / TILE), gr = Math.floor(g.y / TILE);
+        let clear = false;
+        if (pc === gc && pr === gr) {
+            clear = true;
+        } else if (pr === gr) {
+            const c0 = Math.min(pc, gc), c1 = Math.max(pc, gc);
+            clear = true;
+            for (let c = c0 + 1; c < c1; c++) { if (tileAt(c, pr) === 1) { clear = false; break; } }
+        } else if (pc === gc) {
+            const r0 = Math.min(pr, gr), r1 = Math.max(pr, gr);
+            clear = true;
+            for (let r = r0 + 1; r < r1; r++) { if (tileAt(pc, r) === 1) { clear = false; break; } }
+        } else if (Math.abs(pc - gc) === 1 && Math.abs(pr - gr) === 1) {
+            clear = !isSolid(pc, gr, false) || !isSolid(gc, pr, false);
+        }
+        if (!clear) return false;
+        // Ignore ghosts strictly behind Pac-Man that are farther than 1.25 tiles so running away stays crisp
+        if (pacman.dir && (pacman.dir.x !== 0 || pacman.dir.y !== 0) && dist > TILE * 1.25) {
+            const dot = (dx * pacman.dir.x + dy * pacman.dir.y) / Math.max(1, dist);
+            if (dot < -0.5) return false;
+        }
+        return true;
+    }
+
+    function findNearestCorridorThreat() {
+        let best = null, bestDist = Infinity;
+        for (let i = 0; i < ghosts.length; i++) {
+            const g = ghosts[i];
+            if (g.inHouse || g.eaten || !isCorridorThreat(g)) continue;
+            const d = Math.hypot(g.x - pacman.x, g.y - pacman.y);
+            if (d < bestDist) { bestDist = d; best = g; }
+        }
+        for (let i = 0; i < trainGhosts.length; i++) {
+            const tg = trainGhosts[i];
+            if (tg.grace > 0 || !isCorridorThreat(tg)) continue;
+            const d = Math.hypot(tg.x - pacman.x, tg.y - pacman.y);
+            if (d < bestDist) { bestDist = d; best = tg; }
+        }
+        return best;
+    }
+
     function updateAutoSlow() {
         if (isClassic() || state !== 'playing' || frightTimer > 0 || bombTimer > 0) {
-            autoSlowTimer = 0; targetTimeScale = 1.0; return;
+            autoSlowTimer = 0; autoSlowThreat = null; targetTimeScale = 1.0; return;
         }
-        if (autoSlowCooldown > 0) { autoSlowCooldown--; targetTimeScale = 1.0; return; }
+        if (autoSlowCooldown > 0) { autoSlowCooldown--; autoSlowThreat = null; targetTimeScale = 1.0; return; }
         if (autoSlowTimer > 0) {
             autoSlowTimer--;
             targetTimeScale = 0.26;
-            if (autoSlowTimer <= 0) { targetTimeScale = 1.0; autoSlowCooldown = 70; }
+            const threat = findNearestCorridorThreat();
+            if (threat) autoSlowThreat = threat;
+            else if (!autoSlowThreat || Math.hypot(autoSlowThreat.x - pacman.x, autoSlowThreat.y - pacman.y) > TILE * 2.2) {
+                autoSlowTimer = Math.min(autoSlowTimer, 8);
+                autoSlowThreat = null;
+            }
+            if (autoSlowTimer <= 0) { autoSlowThreat = null; targetTimeScale = 1.0; autoSlowCooldown = 70; }
             return;
         }
         const pacCol = Math.floor(pacman.x / TILE), pacRow = Math.floor(pacman.y / TILE);
@@ -3888,15 +3958,18 @@
             for (let dc = -1; dc <= 1; dc++) {
                 if (tileAt(pacCol + dc, pacRow + dr) === 3) {
                     if (Math.hypot(pacman.x - ((pacCol + dc) * TILE + TILE / 2), pacman.y - ((pacRow + dr) * TILE + TILE / 2)) < TILE * 1.4) {
-                        targetTimeScale = 1.0; return;
+                        autoSlowThreat = null; targetTimeScale = 1.0; return;
                     }
                 }
             }
         }
-        const dangerDist = TILE * 1.55;
-        let threat = ghosts.some(g => !g.inHouse && !g.eaten && Math.hypot(pacman.x - g.x, pacman.y - g.y) < dangerDist);
-        if (!threat) threat = trainGhosts.some(tg => tg.grace <= 0 && Math.hypot(pacman.x - tg.x, pacman.y - tg.y) < dangerDist);
-        if (threat) { autoSlowTimer = 55; targetTimeScale = 0.26; audio.autoSlow(); }
+        const threat = findNearestCorridorThreat();
+        if (threat) {
+            autoSlowThreat = threat;
+            autoSlowTimer = 50;
+            targetTimeScale = 0.26;
+            audio.autoSlow();
+        }
     }
 
     function updateGhosts(dtScale = 1) {
@@ -5038,13 +5111,14 @@
             shakeX = (Math.random() - 0.5) * quakeMag * 2;
             shakeY = (Math.random() - 0.5) * quakeMag * 2;
         }
-        if (camZoom > 1.001) {
-            const cx = LOGICAL_W / 2, cy = LOGICAL_H / 2;
-            const focusX = Math.max(cx - 48, Math.min(cx + 48, pacman.x));
-            const focusY = Math.max(cy - 36, Math.min(cy + 36, pacman.y));
-            ctx.translate(cx + shakeX, cy + shakeY);
+        if (camZoom > 1.0005) {
+            const halfW = (LOGICAL_W * 0.5) / camZoom;
+            const halfH = (LOGICAL_H * 0.5) / camZoom;
+            const viewCx = Math.max(halfW, Math.min(LOGICAL_W - halfW, camFocusX));
+            const viewCy = Math.max(halfH, Math.min(LOGICAL_H - halfH, camFocusY));
+            ctx.translate(LOGICAL_W * 0.5 + shakeX, LOGICAL_H * 0.5 + shakeY);
             ctx.scale(camZoom, camZoom);
-            ctx.translate(-focusX, -focusY);
+            ctx.translate(-viewCx, -viewCy);
         } else if (shakeX !== 0 || shakeY !== 0) {
             ctx.translate(shakeX, shakeY);
         }
@@ -5265,7 +5339,18 @@
 
             updateAutoSlow();
             timeScale += (targetTimeScale - timeScale) * 0.24;
-            camZoom += ((autoSlowTimer > 0 ? 1.065 : 1.0) - camZoom) * 0.14;
+            const targetZoom = autoSlowTimer > 0 ? 1.12 : 1.0;
+            camZoom += (targetZoom - camZoom) * (autoSlowTimer > 0 ? 0.14 : 0.10);
+            if (Math.abs(camZoom - 1.0) < 0.0005 && autoSlowTimer <= 0) camZoom = 1.0;
+            if (autoSlowTimer > 0) {
+                const tx = autoSlowThreat ? (pacman.x * 0.72 + autoSlowThreat.x * 0.28) : pacman.x;
+                const ty = autoSlowThreat ? (pacman.y * 0.72 + autoSlowThreat.y * 0.28) : pacman.y;
+                camFocusX += (tx - camFocusX) * 0.15;
+                camFocusY += (ty - camFocusY) * 0.15;
+            } else {
+                camFocusX += (LOGICAL_W * 0.5 - camFocusX) * 0.10;
+                camFocusY += (LOGICAL_H * 0.5 - camFocusY) * 0.10;
+            }
             const dt = timeScale;
             updatePacman(dt);
             if (state === 'playing' || state === 'attract') updateGhosts(dt);
@@ -5690,6 +5775,7 @@
                 speedRank, maxSpeedRank, timeLeftFrames, elapsedFrames,
                 frightTimer, ghostCombo, maxGhostCombo, totalGhostsEaten,
                 autoSlowTimer, timeScale,
+                camZoom, camFocusX, camFocusY,
                 trainLength: trainGhosts.length,
                 sleepingCount: sleepingGhosts.length,
                 leftDots, rightDots, dotsLeft, fruit,
