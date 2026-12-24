@@ -498,10 +498,11 @@ body.game-active .floating-dpad { display: flex; }
     border-color: rgba(255, 215, 0, 0.55);
 }
 .pac-mixer-lbl {
-    width: 46px;
+    width: 58px;
     font-size: 11px;
     font-weight: 700;
     color: #cbd5e1;
+    white-space: nowrap;
     flex-shrink: 0;
 }
 .pac-mixer-slider {
@@ -887,3 +888,249 @@ body.arcade-only.dpad-hidden .arcade-fire-btn { display: none !important; }
     font-family: inherit;
 }
 .restore-session-dismiss:hover { color: var(--text, #fff); }
+
+/* -------------------------------------------------------------------------
+   PAC-MAN CE DX+ HUD, Mode/Course Switcher & Bomb Button
+   ------------------------------------------------------------------------- */
+.pac-dx-hud {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding-left: 10px;
+    margin-left: 2px;
+    border-left: 1px solid rgba(148, 163, 184, 0.25);
+}
+.dx-hud-stat {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+}
+.dx-hud-label {
+    font-size: 9.5px;
+    color: #7c8db5;
+    text-transform: uppercase;
+    letter-spacing: 0.9px;
+}
+.dx-hud-value {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #38bdf8;
+    text-shadow: 0 0 8px rgba(56, 189, 248, 0.35);
+    white-space: nowrap;
+}
+.dx-hud-value.is-urgent {
+    color: #f87171;
+    text-shadow: 0 0 12px rgba(248, 113, 113, 0.65);
+}
+.pac-mode-pop {
+    width: 320px;
+}
+.pac-options-pop {
+    width: 310px;
+}
+.pac-opt-divider {
+    height: 1px;
+    background: rgba(148, 163, 184, 0.16);
+    margin: 2px 0;
+}
+.pac-ov-results {
+    display: none;
+    grid-template-columns: repeat(4, minmax(64px, 1fr));
+    gap: 6px;
+    width: min(390px, 92%);
+    padding: 8px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(255, 215, 0, 0.34);
+}
+.pac-ov-results.visible {
+    display: grid;
+}
+.pac-res-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 4px 5px;
+    border-radius: 7px;
+    background: rgba(2, 6, 23, 0.55);
+}
+.pac-res-lbl {
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    color: #94a3b8;
+    text-transform: uppercase;
+}
+.pac-res-val {
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-size: 13px;
+    font-weight: 800;
+    color: #f8fafc;
+}
+.pac-mode-section-lbl {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.9px;
+    color: #94a3b8;
+    margin-top: 2px;
+}
+.pac-mode-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+.pac-mode-chip {
+    appearance: none;
+    border: 1px solid rgba(148, 163, 184, 0.26);
+    background: rgba(30, 41, 59, 0.78);
+    color: #cbd5e1;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: 7px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.pac-mode-chip:hover {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: rgba(56, 189, 248, 0.55);
+    color: #f8fafc;
+}
+.pac-mode-chip.active {
+    background: linear-gradient(135deg, rgba(255, 215, 0, 0.24), rgba(251, 146, 60, 0.22));
+    border-color: rgba(255, 215, 0, 0.7);
+    color: #ffd700;
+    box-shadow: 0 0 10px rgba(255, 215, 0, 0.22);
+}
+.pac-bomb-btn.active {
+    border-color: rgba(251, 146, 60, 0.75);
+    color: #fed7aa;
+    background: rgba(234, 88, 12, 0.22);
+}
+.pac-bomb-btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+.pac-ov-mode-bar {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    margin-top: 2px;
+}
+.pac-ov-mode-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+}
+.pac-ov-mode-bar .pac-mode-chip {
+    font-size: 10.5px;
+    padding: 3px 8px;
+}
+
+/* Mobile / Android Bomb pill positioned cleanly above the right joystick */
+.arcade-bomb-btn {
+    display: none;
+}
+body.arcade-only.pac-mode-dx .arcade-bomb-btn {
+    position: fixed;
+    right: calc(var(--pac-safe-x, 0px) + var(--pac-joy-gap, 10px));
+    bottom: calc(max(14px, var(--pac-safe-bottom, 0px) + 12px) + var(--pac-joy-size, 102px) + 10px);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: var(--pac-joy-size, 102px);
+    padding: 7px 12px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(251, 146, 60, 0.7);
+    background: rgba(15, 23, 42, 0.9);
+    color: #fed7aa;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), 0 0 14px rgba(251, 146, 60, 0.25);
+    z-index: 16;
+    touch-action: none;
+    cursor: pointer;
+}
+body.arcade-only .arcade-bomb-btn.is-active {
+    transform: scale(0.94);
+    background: rgba(234, 88, 12, 0.48);
+    border-color: #ffd700;
+    color: #fff;
+}
+body.arcade-only .arcade-bomb-btn.is-empty {
+    opacity: 0.35;
+}
+body.arcade-only.dpad-hidden .arcade-bomb-btn {
+    display: none !important;
+}
+
+/* Hide DX+ Pac-Man elements on Invaders, Chess, or Classic mode */
+body.arcade-game-invaders .pac-dx-hud,
+body.arcade-game-invaders #pac-mode-wrap,
+body.arcade-game-invaders #pac-btn-bomb,
+body.arcade-game-invaders #pac-ov-mode-bar,
+body.arcade-game-invaders .arcade-bomb-btn,
+body.invaders-active .pac-dx-hud,
+body.invaders-active #pac-mode-wrap,
+body.invaders-active #pac-btn-bomb,
+body.invaders-active #pac-ov-mode-bar,
+body.invaders-active .arcade-bomb-btn,
+body.arcade-game-chess .pac-dx-hud,
+body.arcade-game-chess #pac-mode-wrap,
+body.arcade-game-chess #pac-btn-bomb,
+body.arcade-game-chess #pac-ov-mode-bar,
+body.arcade-game-chess .arcade-bomb-btn,
+body.chess-active .pac-dx-hud,
+body.chess-active #pac-mode-wrap,
+body.chess-active #pac-btn-bomb,
+body.chess-active #pac-ov-mode-bar,
+body.chess-active .arcade-bomb-btn {
+    display: none !important;
+}
+body.pac-mode-classic .pac-dx-hud,
+body.pac-mode-classic #pac-btn-bomb,
+body.pac-mode-classic .arcade-bomb-btn {
+    display: none !important;
+}
+
+html[data-mode="light"] .pac-mode-chip {
+    background: #f1f5f9;
+    color: #1e293b;
+    border-color: rgba(148, 163, 184, 0.42);
+}
+html[data-mode="light"] .pac-mode-chip.active {
+    background: rgba(217, 119, 6, 0.18);
+    border-color: #d97706;
+    color: #92400e;
+}
+html[data-mode="light"] .dx-hud-value {
+    color: #0284c7;
+    text-shadow: none;
+}
+html[data-mode="light"] .dx-hud-value.is-urgent {
+    color: #dc2626;
+}
+@media (max-width: 1280px) {
+    .pac-dx-hud {
+        display: none !important;
+    }
+    .active-topbar {
+        gap: 8px;
+        padding: 0 10px;
+    }
+    .topbar-controls .arcade-btn {
+        padding: 4px 7px;
+        font-size: 11px;
+    }
+}
+@media (max-width: 900px) {
+    .dx-hud-label { display: none; }
+    .dx-hud-value { font-size: 11.5px; }
+}

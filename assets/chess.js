@@ -1455,26 +1455,56 @@
             osc.start(now);
             osc.stop(now + dur + 0.02);
         },
-        select() { this.tone(660, 880, 0.045, 'sine', 'sfx', 0.35); },
-        move() { this.tone(240, 150, 0.07, 'triangle', 'sfx', 0.8); },
+        noiseBuf: null,
+        thock(freq = 190, vol = 0.8, delay = 0) {
+            const g = this.getGain('sfx') * vol;
+            if (g <= 0.002) return;
+            const c = this.ensureCtx();
+            if (!c) return;
+            const now = c.currentTime + delay;
+            if (!this.noiseBuf && typeof c.createBuffer === 'function') {
+                const len = Math.floor((c.sampleRate || 22050) * 0.08);
+                const buf = c.createBuffer(1, len, c.sampleRate || 22050);
+                const d = buf.getChannelData(0);
+                for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.18));
+                this.noiseBuf = buf;
+            }
+            if (this.noiseBuf && typeof c.createBiquadFilter === 'function') {
+                const src = c.createBufferSource();
+                src.buffer = this.noiseBuf;
+                const bp = c.createBiquadFilter();
+                bp.type = 'bandpass';
+                bp.frequency.setValueAtTime(freq * 4.2, now);
+                bp.Q.setValueAtTime(2.2, now);
+                const ng = c.createGain();
+                ng.gain.setValueAtTime(g * 0.55, now);
+                ng.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+                src.connect(bp); bp.connect(ng); ng.connect(c.destination);
+                src.start(now); src.stop(now + 0.065);
+            }
+            this.tone(freq, freq * 0.52, 0.075, 'triangle', 'sfx', vol * 0.85, delay);
+        },
+        select() { this.tone(620, 860, 0.04, 'sine', 'sfx', 0.28); },
+        move() { this.thock(210, 0.9); },
         capture() {
-            this.tone(180, 60, 0.16, 'sawtooth', 'sfx', 0.9);
-            this.tone(440, 220, 0.08, 'triangle', 'sfx', 0.5, 0.02);
+            this.thock(145, 1.05);
+            this.tone(360, 140, 0.13, 'sawtooth', 'sfx', 0.35, 0.012);
         },
         castle() {
-            this.tone(300, 220, 0.07, 'triangle', 'sfx', 0.6);
-            this.tone(360, 260, 0.08, 'triangle', 'sfx', 0.6, 0.08);
+            this.thock(220, 0.72, 0);
+            this.thock(265, 0.82, 0.085);
         },
         check() {
-            this.tone(880, 660, 0.12, 'square', 'jingles', 0.45);
-            this.tone(660, 440, 0.16, 'square', 'jingles', 0.4, 0.12);
+            this.tone(523.25, 523.25, 0.22, 'triangle', 'jingles', 0.42, 0);
+            this.tone(622.25, 622.25, 0.24, 'triangle', 'jingles', 0.42, 0.06);
+            this.tone(783.99, 740, 0.32, 'sawtooth', 'jingles', 0.26, 0.12);
         },
         promote() {
-            [523, 659, 784, 1047].forEach((f, i) => this.tone(f, f, 0.12, 'triangle', 'jingles', 0.7, i * 0.07));
+            [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.tone(f, f, 0.18, 'triangle', 'jingles', 0.58, i * 0.06));
         },
         illegal() { this.tone(140, 110, 0.12, 'sawtooth', 'sfx', 0.5); },
         win() {
-            [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, f, 0.2, 'triangle', 'jingles', 0.8, i * 0.11));
+            [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) => this.tone(f, f, 0.28, 'triangle', 'jingles', 0.65, i * 0.085));
         },
         lose() {
             [392, 330, 262, 196].forEach((f, i) => this.tone(f, f * 0.98, 0.22, 'sawtooth', 'jingles', 0.5, i * 0.13));
@@ -1508,6 +1538,8 @@
     let scoreSubmitted = false;
     let finalScore = 0;
     let particles = [];
+    let captureRings = [];
+    let displayAdvantage = 0;
     let bannerT0 = 0;
     let inputLocked = false;
 
@@ -2221,6 +2253,16 @@
             const b = squareCenter(anim.to);
             const x = a.x + (b.x - a.x) * e;
             const y = a.y + (b.y - a.y) * e - Math.sin(e * Math.PI) * view.sq * 0.12;
+            // Subtle motion glow trail beneath gliding piece
+            ctx.save();
+            ctx.strokeStyle = anim.captured ? 'rgba(255, 130, 150, 0.42)' : 'rgba(255, 220, 140, 0.35)';
+            ctx.lineWidth = Math.max(2, view.sq * 0.09);
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(a.x + (x - a.x) * 0.35, a.y + (y - a.y) * 0.35);
+            ctx.lineTo(x, y);
+            ctx.stroke();
+            ctx.restore();
             drawPieceShadow(x, b.y + size * 0.34, size * 0.36, size * 0.12);
             if (anim.captured) {
                 const cap = squareCenter(anim.capturedSquare != null ? anim.capturedSquare : anim.to);
@@ -2278,6 +2320,20 @@
     }
 
     function drawParticles() {
+        for (let i = captureRings.length - 1; i >= 0; i--) {
+            const cr = captureRings[i];
+            cr.r += cr.speed;
+            cr.alpha *= 0.91;
+            if (cr.alpha < 0.03) { captureRings.splice(i, 1); continue; }
+            ctx.save();
+            ctx.globalAlpha = cr.alpha;
+            ctx.strokeStyle = cr.color;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.arc(cr.x, cr.y, cr.r, 0, TAU);
+            ctx.stroke();
+            ctx.restore();
+        }
         for (const p of particles) {
             ctx.save();
             ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
@@ -2548,11 +2604,21 @@
             y += lines.length * lineH + 6;
         }
 
-        // Material advantage meter.
-        if (y + 30 < p.y + p.h - pad) {
+        // Material advantage meter (fixed label spacing so text never touches the bar).
+        if (y + 38 < p.y + p.h - pad) {
             const missing = materialCaptured();
             const advantage = capturedValue(missing.b) - capturedValue(missing.w);
-            const ratio = 0.5 + Math.tanh(advantage / 700) * 0.5;
+            displayAdvantage += (advantage - displayAdvantage) * 0.14;
+            const ratio = 0.5 + Math.tanh(displayAdvantage / 700) * 0.5;
+            ctx.font = `600 ${Math.max(8, p.w * 0.042)}px 'Segoe UI', system-ui, sans-serif`;
+            ctx.textBaseline = 'top';
+            ctx.fillStyle = 'rgba(150, 180, 220, 0.78)';
+            ctx.textAlign = 'left';
+            ctx.fillText('MATERIAL', left, y);
+            ctx.textAlign = 'right';
+            ctx.fillStyle = advantage >= 0 ? '#ffe2a0' : '#9fc2ff';
+            ctx.fillText((advantage > 0 ? '+' : '') + advantage, left + innerW, y);
+            y += 14;
             const barH = 8;
             roundRect(ctx, left, y, innerW, barH, barH / 2);
             ctx.fillStyle = 'rgba(30, 40, 60, 0.9)';
@@ -2572,17 +2638,9 @@
             ctx.lineWidth = 1;
             roundRect(ctx, left, y, innerW, barH, barH / 2);
             ctx.stroke();
-            // marker
             ctx.fillStyle = 'rgba(255,255,255,0.85)';
             ctx.fillRect(left + innerW / 2 - 1, y - 2, 2, barH + 4);
-            ctx.font = `600 ${Math.max(7, p.w * 0.04)}px 'Segoe UI', system-ui, sans-serif`;
-            ctx.fillStyle = 'rgba(150, 180, 220, 0.7)';
-            ctx.textAlign = 'left';
-            ctx.fillText('MATERIAL', left, y - 6 + 1);
-            ctx.textAlign = 'right';
-            ctx.fillStyle = advantage >= 0 ? '#ffe2a0' : '#9fc2ff';
-            ctx.fillText((advantage > 0 ? '+' : '') + advantage, left + innerW, y - 6 + 1);
-            y += 22;
+            y += 18;
         }
 
         // Captured pieces.
@@ -2864,7 +2922,7 @@
             const form = searchInput && searchInput.form;
             if (form) (form.requestSubmit ? form.requestSubmit() : form.submit());
         });
-        ['pac-btn-pause', 'pac-btn-restart', 'pac-btn-mute', 'pac-btn-crt', 'pac-btn-turbo'].forEach(id => {
+        ['pac-btn-pause', 'pac-btn-restart', 'pac-btn-mute'].forEach(id => {
             const el = document.getElementById(id);
             push(el, () => el.click());
         });
@@ -3070,6 +3128,7 @@
             const ks = kingSquare(game.board, game.turn);
             if (ks >= 0) {
                 const c = squareCenter(ks);
+                captureRings.push({ x: c.x, y: c.y, r: view.sq * 0.25, speed: view.sq * 0.05, alpha: 0.95, color: '#fb7185' });
                 spawnParticles(c.x, c.y, ['#ff4d6d', '#ffb3c1', '#ffd166'], 14, 2.6);
             }
         }
@@ -3120,6 +3179,7 @@
         const target = squareCenter(m.to);
         if (m.captured) {
             sfx.capture();
+            captureRings.push({ x: target.x, y: target.y, r: view.sq * 0.18, speed: view.sq * 0.045, alpha: 0.9, color: '#ffd166' });
             spawnParticles(target.x, target.y, ['#ffd166', '#ff8fa3', '#f4f1de', '#8ecae6'], 18, 3.4);
         } else if (m.flags === 'castle-k' || m.flags === 'castle-q') {
             sfx.castle();
