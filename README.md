@@ -62,7 +62,7 @@ Download [`PacBrowse-android.apk`](https://github.com/sageajnz-create/PacBrowse/
 - **Separate global leaderboard** and `.pacbrowse` save support alongside Pac-Man and Invaders.
 
 ### 🌐 Tidy Dropdown-First Chrome-Parity Browsing
-- **Clean Toolbar**: Compact nav bar with Ghost-Shield AdBlock pill (including a live emerald WireGuard VPN dot), Work/Arcade toggle, Downloads dropdown with live progress ring, and the **GridCade Menu** housing Tabs, Bookmarks, History, Find in Page, WireGuard VPN toggle, Extensions, Appearance, and Settings.
+- **Clean Toolbar**: Compact nav bar with Ghost-Shield AdBlock pill (including a live emerald WireGuard VPN dot), pinned extensions & puzzle dropdown, Work/Arcade toggle, Downloads dropdown with live progress ring, and the **GridCade Menu** housing Tabs, Bookmarks, History, Find in Page, WireGuard VPN toggle, Extensions, Appearance, and Settings.
 - **Animated Loading Indicator**: Subtle theme-matched shimmer loading bar along the nav bar edge while pages load.
 - **Tabs, Split View & Window Rejoin**: Drag tabs to reorder, drop onto another tab for resizable side-by-side **Split Screen**, drag out to pop into a new window, or click **Rejoin** to merge windows back together.
 - **Chrome-Style Downloads**: Toolbar downloads dropdown with a live circular progress ring and completion indicator, plus a dismissible **Download Status Bar** with pause, resume, cancel, open file, and show-in-folder actions (`pacbrowse://downloads`, `Ctrl+J`).

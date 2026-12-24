@@ -2678,6 +2678,7 @@
         e.stopPropagation();
         closeOmniDropdown();
         closeSettingsDropdown();
+        if (typeof closeExtPanel === 'function') closeExtPanel();
         const om = document.getElementById('bm-overflow-menu');
         if (om) om.classList.remove('visible');
         const cm = document.getElementById('bm-ctx-menu');
@@ -3038,6 +3039,7 @@
         e.stopPropagation();
         closeOmniDropdown();
         closeDownloadsDropdown();
+        if (typeof closeExtPanel === 'function') closeExtPanel();
         if (POPUP_SETTINGS) return; // already inside the popup
         if (currentPlatform === 'linux') {
             sendIpc({ type: 'open_settings_popup' });
