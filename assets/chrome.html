@@ -2157,13 +2157,13 @@
 
         <form class="omnibox-wrap" id="omnibox-form">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" style="stroke:var(--accent-2)" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input class="omnibox" id="omnibox-input" type="text" placeholder="Search Google or enter URL..." autocomplete="off" />
+            <input class="omnibox" id="omnibox-input" type="text" placeholder="Search or enter a site..." autocomplete="off" />
             <button class="star-btn" id="btn-star" type="button" title="Bookmark this page (Ctrl+D)">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
             </button>
         </form>
 
-        <button class="adblock-btn" id="btn-adblock" title="Ghost-Shield AdBlock (click to toggle)">
+        <button class="adblock-btn" id="btn-adblock" title="AdBlock — click to pause or turn on">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg>
             <span id="adblock-label">ON</span>
             <span class="adblock-badge" id="adblock-count">0</span>
@@ -2176,7 +2176,7 @@
             <span class="ext-count-badge hidden" id="ext-count-badge">0</span>
         </button>
 
-        <button class="workmode-btn to-work" id="btn-workmode" title="Switch to Work Mode (clean focus home screen)">💼 Work</button>
+        <button class="workmode-btn to-work" id="btn-workmode" title="Work Mode — clean focus home">💼 Work</button>
 
         <button class="update-btn hidden" id="btn-update" title="Click to install update & restart">⬆ Update</button>
 
@@ -2193,7 +2193,7 @@
             </svg>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         </button>
-        <button class="icon-btn" id="btn-settings" title="GridCade Menu (Bookmarks, History, VPN, Find, Settings)">
+        <button class="icon-btn" id="btn-settings" title="Menu — Settings & Tools">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
         <div class="nav-load-bar" id="nav-load-bar"></div>
@@ -2371,7 +2371,7 @@
                 <div class="pm-sub-title">Shields & Search</div>
                 <div class="pm-item"><span class="pm-label">AdBlock</span><label class="sd-switch"><input type="checkbox" id="sd-adblock"><span class="sd-slider"></span></label></div>
                 <div class="pm-item"><span class="pm-label">Block Popups</span><label class="sd-switch"><input type="checkbox" id="sd-popups"><span class="sd-slider"></span></label></div>
-                <div class="pm-item"><span class="pm-label">Cosmetic Filtering</span><label class="sd-switch"><input type="checkbox" id="sd-cosmetic"><span class="sd-slider"></span></label></div>
+                <div class="pm-item"><span class="pm-label">Hide empty ad boxes</span><label class="sd-switch"><input type="checkbox" id="sd-cosmetic"><span class="sd-slider"></span></label></div>
                 <div class="pm-sep"></div>
                 <div class="pm-item"><span class="pm-label">WireGuard VPN</span><label class="sd-switch"><input type="checkbox" id="sd-vpn"><span class="sd-slider"></span></label></div>
                 <div class="pm-item" id="pm-vpn-config"><div class="pm-left"><span class="pm-label" id="sd-vpn-status" style="font-size:11.5px;color:var(--ink-3)">Configure VPN...</span></div></div>
@@ -2420,7 +2420,7 @@
                 </div>
                 <div class="pm-sep"></div>
                 <div class="pm-item"><span class="pm-label">CRT Scanlines</span><label class="sd-switch"><input type="checkbox" id="sd-crt" checked><span class="sd-slider"></span></label></div>
-                <div class="pm-item"><span class="pm-label">Work Mode (Hide Arcade)</span><label class="sd-switch"><input type="checkbox" id="sd-workmode"><span class="sd-slider"></span></label></div>
+                <div class="pm-item" title="Hide games on New Tab"><span class="pm-label">Work Mode</span><label class="sd-switch"><input type="checkbox" id="sd-workmode"><span class="sd-slider"></span></label></div>
                 <div class="pm-item" id="pm-appearance-pac"><div class="pm-left"><span>🎨</span><span class="pm-label">Customize Your Pac</span></div></div>
             </div>
         </div>
@@ -2432,13 +2432,20 @@
             </div>
             <div class="pm-right"><span>›</span></div>
             <div class="pm-submenu">
-                <div class="pm-item" id="pm-find"><div class="pm-left"><span class="pm-label">Find in page</span></div><div class="pm-right">Ctrl+F</div></div>
                 <div class="pm-item" id="pm-import-bm"><div class="pm-left"><span class="pm-label">Import bookmarks...</span></div></div>
-                <div class="pm-item" id="pm-pacman"><div class="pm-left"><span class="pm-label">Play Arcade &amp; Chess</span></div></div>
+                <div class="pm-item" id="pm-pacman" title="On New Tab, press 1, 2, or 3 to jump straight into a game"><div class="pm-left"><span class="pm-label">Play Arcade &amp; Chess</span></div></div>
             </div>
         </div>
 
         <div class="pm-sep"></div>
+
+        <div class="pm-item" id="pm-find">
+            <div class="pm-left">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <span class="pm-label">Find in page</span>
+            </div>
+            <div class="pm-right">Ctrl+F</div>
+        </div>
 
         <div class="pm-item" id="pm-extensions">
             <div class="pm-left">
@@ -2459,13 +2466,13 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
                 <span class="pm-label" id="pm-update-label">Check for updates</span>
             </div>
-            <div class="pm-right" id="pm-version-label">v0.1.34</div>
+            <div class="pm-right" id="pm-version-label">v0.5.0</div>
         </div>
 
         <div class="pm-item" id="pm-debug-targets" style="display:none">
             <div class="pm-left">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-                <span class="pm-label">Debugging targets (diagnostics)</span>
+                <span class="pm-label">Debug targets</span>
             </div>
             <div class="pm-right">localhost:9229</div>
         </div>
@@ -2518,10 +2525,10 @@
         let target = el;
         if (!target) {
             const candidates = [
-                '#settings-dropdown.visible', '#downloads-dropdown.visible', '#omnibox-suggestions.visible',
-                '#bm-overflow-menu.visible', '#bm-ctx-menu.visible', '#prompt-backdrop.visible .modal-box',
-                '#osk-backdrop.visible .osk-box', '#cmd-backdrop.visible .cmd-box',
-                '#ext-menu.visible', '#ext-panel.visible', '.ctx-menu.visible'
+                '#settings-dropdown.visible', '#downloads-dropdown.visible', '#omnibox-dropdown.visible',
+                '#bm-overflow-menu.visible', '#bm-ctx-menu.visible', '#pm-prompt-backdrop.visible .pm-prompt-box',
+                '#ctrl-osk-backdrop.visible .ctrl-osk-panel', '#ctrl-cmd-backdrop.visible .ctrl-cmd-panel',
+                '#ext-panel.visible', '#ext-toast.visible'
             ];
             for (const sel of candidates) {
                 const c = document.querySelector(sel);
@@ -2884,11 +2891,60 @@
         downloadsDrop.style.right = rightPx + 'px';
     }
 
-    function closeDownloadsDropdown() {
+    function hasAnyPopupVisible() {
+        const ids = [
+            'ext-panel',
+            'settings-dropdown',
+            'downloads-dropdown',
+            'omnibox-dropdown',
+            'bm-overflow-menu',
+            'bm-ctx-menu',
+            'ctrl-cmd-backdrop',
+            'ctrl-osk-backdrop',
+            'pm-prompt-backdrop',
+        ];
+        return ids.some(id => {
+            const el = document.getElementById(id);
+            return !!(el && el.classList.contains('visible'));
+        });
+    }
+
+    function closeOtherPopups(except) {
+        if (except !== 'ext' && typeof closeExtPanel === 'function') {
+            closeExtPanel(true);
+        }
+        if (except !== 'downloads' && typeof closeDownloadsDropdown === 'function') {
+            closeDownloadsDropdown(true);
+        }
+        if (except !== 'settings' && typeof closeSettingsDropdown === 'function') {
+            closeSettingsDropdown(true);
+        }
+        if (except !== 'omnibox' && typeof closeOmniDropdown === 'function') {
+            closeOmniDropdown(true);
+        }
+        if (except !== 'bm-overflow') {
+            const om = document.getElementById('bm-overflow-menu');
+            if (om && om.classList.contains('visible')) {
+                om.classList.remove('visible');
+                om.dataset.folder = '';
+            }
+        }
+        if (except !== 'bm-ctx') {
+            const cm = document.getElementById('bm-ctx-menu');
+            if (cm && cm.classList.contains('visible')) {
+                cm.classList.remove('visible');
+            }
+        }
+        if (!except && !hasAnyPopupVisible()) {
+            sendDropdown(0);
+        }
+    }
+
+    function closeDownloadsDropdown(skipCollapse) {
         if (POPUP_DOWNLOADS) { sendIpc({ type: 'close_downloads_popup' }); return; }
         if (downloadsDrop.classList.contains('visible')) {
             downloadsDrop.classList.remove('visible');
-            sendDropdown(0);
+            if (skipCollapse !== true) sendDropdown(0);
         }
     }
 
@@ -2901,17 +2957,12 @@
 
     downloadsBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        closeOmniDropdown();
-        closeSettingsDropdown();
-        if (typeof closeExtPanel === 'function') closeExtPanel();
-        const om = document.getElementById('bm-overflow-menu');
-        if (om) om.classList.remove('visible');
-        const cm = document.getElementById('bm-ctx-menu');
-        if (cm) cm.classList.remove('visible');
+        closeOtherPopups('downloads');
         if (POPUP_DOWNLOADS) return; // already inside the popup
         if (POPUP_SETTINGS) return;
         if (currentPlatform === 'linux') {
             // opaque separate popup instead of transparent overlay expansion on Linux/GTK
+            sendDropdown(0);
             sendIpc({ type: 'open_downloads_popup' });
             return;
         }
@@ -3054,31 +3105,38 @@
         extPanel.style.right = Math.max(8, Math.round(window.innerWidth - rect.right)) + 'px';
     }
 
-    function closeExtPanel() {
+    function closeExtPanel(skipCollapse) {
         if (extPanel && extPanel.classList.contains('visible')) {
             extPanel.classList.remove('visible');
             extConfirmId = null;
-            sendDropdown(0);
+            if (skipCollapse !== true) sendDropdown(0);
         }
     }
+
+    function toggleExtPanel() {
+        if (!extPanel) return;
+        const willOpen = !extPanel.classList.contains('visible');
+        closeOtherPopups('ext');
+        if (willOpen) {
+            extPanel.classList.add('visible');
+            extConfirmId = null;
+            renderExtPanel();
+            positionExtPanel();
+            sendIpc({ type: 'get_extensions' });
+            const h = Math.max(200, Math.min(560, extPanel.offsetHeight + 36));
+            sendDropdown(h, extPanel);
+        } else {
+            closeExtPanel();
+        }
+    }
+    window.__openExtPanelFromShortcut = function() {
+        toggleExtPanel();
+    };
 
     if (extBtn) {
         extBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            if (typeof closeDownloadsDropdown === 'function') closeDownloadsDropdown();
-            if (typeof closeSettingsDropdown === 'function') closeSettingsDropdown();
-            if (typeof closeOmniDropdown === 'function') closeOmniDropdown();
-            const open = extPanel.classList.toggle('visible');
-            if (open) {
-                extConfirmId = null;
-                renderExtPanel();
-                positionExtPanel();
-                sendIpc({ type: 'get_extensions' });
-                const h = Math.max(200, Math.min(560, extPanel.offsetHeight + 36));
-                sendDropdown(h, extPanel);
-            } else {
-                sendDropdown(0);
-            }
+            toggleExtPanel();
         });
     }
     if (extPanel) extPanel.addEventListener('click', (e) => e.stopPropagation());
@@ -3135,8 +3193,8 @@
         if (extToastTimer) clearTimeout(extToastTimer);
         extToastTimer = setTimeout(() => {
             toast.classList.remove('visible');
-            // Only collapse the overlay if the panel is not using it.
-            if (!extPanel || !extPanel.classList.contains('visible')) sendDropdown(0);
+            // Only collapse the overlay if no other popup/overlay is using it.
+            if (!hasAnyPopupVisible()) sendDropdown(0);
         }, 4500);
     };
     sendIpc({ type: 'get_extensions' });
@@ -3210,8 +3268,14 @@
         }
         // Re-send dropdown geometry so GTK shaping includes/excludes the submenu.
         if (settingsDrop && settingsDrop.classList.contains('visible')) {
-            requestAnimationFrame(() => sendDropdown(
-                Math.max(240, settingsDrop.getBoundingClientRect().bottom + 16), settingsDrop));
+            requestAnimationFrame(() => {
+                if (settingsDrop.classList.contains('visible')) {
+                    sendDropdown(
+                        Math.max(240, settingsDrop.getBoundingClientRect().bottom + 16),
+                        settingsDrop
+                    );
+                }
+            });
         }
     }
 
@@ -3247,7 +3311,7 @@
         }
     });
 
-    function closeSettingsDropdown() {
+    function closeSettingsDropdown(skipCollapse) {
         clearTimeout(subCloseTimer);
         clearTimeout(subSwitchTimer);
         if (POPUP_SETTINGS) { sendIpc({ type: 'close_settings_popup' }); return; }
@@ -3256,17 +3320,16 @@
         if (sdEng) sdEng.classList.remove('open');
         if (settingsDrop.classList.contains('visible')) {
             settingsDrop.classList.remove('visible');
-            sendDropdown(0);
+            if (skipCollapse !== true) sendDropdown(0);
         }
     }
 
     document.getElementById('btn-settings').addEventListener('click', (e) => {
         e.stopPropagation();
-        closeOmniDropdown();
-        closeDownloadsDropdown();
-        if (typeof closeExtPanel === 'function') closeExtPanel();
+        closeOtherPopups('settings');
         if (POPUP_SETTINGS) return; // already inside the popup
         if (currentPlatform === 'linux') {
+            sendDropdown(0);
             sendIpc({ type: 'open_settings_popup' });
             return;
         }
@@ -3305,8 +3368,8 @@
             adblock_enabled: document.getElementById('sd-adblock').checked,
             cosmetic_filtering: document.getElementById('sd-cosmetic').checked,
             block_popups: document.getElementById('sd-popups').checked,
-            show_bookmarks_bar: cachedSettings.show_bookmarks_bar !== false,
-            search_engine: document.getElementById('sd-engine').value,
+            show_bookmarks_bar: overrides.show_bookmarks_bar !== undefined ? overrides.show_bookmarks_bar : (cachedSettings.show_bookmarks_bar !== false),
+            search_engine: overrides.search_engine !== undefined ? overrides.search_engine : document.getElementById('sd-engine').value,
             theme_accent: overrides.theme_accent !== undefined ? overrides.theme_accent : (cachedSettings.theme_accent || 'arcade'),
             theme_mode: overrides.theme_mode !== undefined ? overrides.theme_mode : (cachedSettings.theme_mode || 'dark'),
             crt_enabled: overrides.crt_enabled !== undefined ? overrides.crt_enabled : document.getElementById('sd-crt').checked,
@@ -3314,7 +3377,10 @@
         });
     }
     ['sd-adblock', 'sd-cosmetic', 'sd-popups', 'sd-engine', 'sd-crt', 'sd-workmode'].forEach(id => {
-        document.getElementById(id).addEventListener('change', () => pushQuickSettings());
+        document.getElementById(id).addEventListener('change', () => {
+            if (id === 'sd-engine') updateOmniboxPlaceholder(document.getElementById(id).value);
+            pushQuickSettings();
+        });
     });
     const sdEngWrap = document.getElementById('sd-engine-custom');
     const sdEngBtn = document.getElementById('sd-engine-btn');
@@ -3333,6 +3399,7 @@
                 document.getElementById('sd-engine-lbl').textContent = opt.textContent;
                 sdEngMenu.querySelectorAll('.pb-sd-opt').forEach(o => o.classList.toggle('active', o === opt));
                 sdEngWrap.classList.remove('open');
+                updateOmniboxPlaceholder(val);
                 pushQuickSettings({ search_engine: val });
             });
         });
@@ -3401,14 +3468,7 @@
         sendIpc({ type: 'toggle_bookmark' });
     });
     document.getElementById('pm-bm-bar-toggle').addEventListener('click', () => {
-        sendIpc({
-            type: 'update_settings',
-            adblock_enabled: document.getElementById('sd-adblock').checked,
-            cosmetic_filtering: document.getElementById('sd-cosmetic').checked,
-            block_popups: document.getElementById('sd-popups').checked,
-            show_bookmarks_bar: cachedSettings.show_bookmarks_bar === false,
-            search_engine: document.getElementById('sd-engine').value,
-        });
+        pushQuickSettings({ show_bookmarks_bar: cachedSettings.show_bookmarks_bar === false });
     });
     document.getElementById('pm-bm-mgr').addEventListener('click', () => {
         closeSettingsDropdown();
@@ -3517,6 +3577,24 @@
         }
     }
 
+    function activeSearchEngineName(overrideEngine) {
+        const map = {
+            google: 'Google',
+            duckduckgo: 'DuckDuckGo',
+            bing: 'Bing',
+            brave: 'Brave',
+        };
+        const raw = overrideEngine !== undefined ? overrideEngine : (cachedSettings && cachedSettings.search_engine);
+        const key = String(raw || '').toLowerCase();
+        return map[key] || '';
+    }
+
+    function updateOmniboxPlaceholder(overrideEngine) {
+        if (!omnibox) return;
+        const eng = activeSearchEngineName(overrideEngine);
+        omnibox.placeholder = eng ? `Search ${eng} or enter a site...` : 'Search or enter a site...';
+    }
+
     function buildOmniSuggestions(q, remoteQueries = []) {
         const ql = q.trim().toLowerCase();
         if (!ql) return [];
@@ -3527,7 +3605,9 @@
             seen.add(key);
             out.push(item);
         };
-        addUnique({ icon: '🔍', title: `Search Google for "${q.trim()}"`, url: q.trim() }, `q:${ql}`);
+        const eng = activeSearchEngineName();
+        const searchLabel = eng ? `Search ${eng} for "${q.trim()}"` : `Search for "${q.trim()}"`;
+        addUnique({ icon: '🔍', title: searchLabel, url: q.trim() }, `q:${ql}`);
         if (!ql.includes(' ') && ql.includes('.')) {
             const u = ql.startsWith('http') ? q.trim() : `https://${q.trim()}`;
             addUnique({ icon: '🌐', title: u, url: u }, canonicalUrlKey(u));
@@ -3560,11 +3640,11 @@
         return out;
     }
 
-    function closeOmniDropdown() {
+    function closeOmniDropdown(skipCollapse) {
         if (omniDrop.classList.contains('visible')) {
             omniDrop.classList.remove('visible');
             omniDrop.innerHTML = '';
-            sendDropdown(0);
+            if (skipCollapse !== true) sendDropdown(0);
         }
     }
 
@@ -3628,10 +3708,12 @@
         omnibox.blur();
     });
     omnibox.addEventListener('focus', () => {
-        closeSettingsDropdown();
-        closeDownloadsDropdown();
+        closeOtherPopups('omnibox');
         omnibox.select();
         renderOmniDropdown();
+        if (!omniDrop.classList.contains('visible') && !hasAnyPopupVisible()) {
+            sendDropdown(0);
+        }
     });
     omnibox.addEventListener('input', onOmniInput);
     omnibox.addEventListener('blur', () => setTimeout(closeOmniDropdown, 120));
@@ -3706,7 +3788,7 @@
         return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="overflow:visible;display:block"><path d="M12 12 L20.5 7.5 A9 9 0 1 0 20.5 16.5 Z" fill="${col}"/>${acc}</svg>`;
     }
 
-    let currentAppVersion = '0.1.34';
+    let currentAppVersion = '0.5.0';
     let currentPlatform = 'linux';
     let pendingUpdate = null;
     let updateCheckStarted = false;
@@ -3909,8 +3991,8 @@
             wmBtn.classList.toggle('to-work', !isWork);
             wmBtn.textContent = isWork ? '🕹️ Arcade' : '💼 Work';
             wmBtn.title = isWork
-                ? 'Switch to Arcade Mode (Pac-Man, Invaders & Chess home)'
-                : 'Switch to Work Mode (clean focus home screen)';
+                ? 'Arcade Mode — games home'
+                : 'Work Mode — clean focus home';
         }
         const uname = state.username || 'Guest';
         document.getElementById('pm-username').textContent = uname;
@@ -3938,6 +4020,7 @@
             if (lbl && sel.options[sel.selectedIndex]) lbl.textContent = sel.options[sel.selectedIndex].textContent;
             document.querySelectorAll('#sd-engine-menu .pb-sd-opt').forEach(o => o.classList.toggle('active', o.dataset.val === sel.value));
         }
+        updateOmniboxPlaceholder();
 
         // Populate Tabs submenu
         const pmTabsList = document.getElementById('pm-tabs-list');
@@ -4343,9 +4426,7 @@
         function openBookmarkCtxMenu(e, opts) {
             e.preventDefault();
             e.stopPropagation();
-            closeOmniDropdown();
-            closeSettingsDropdown();
-            closeDownloadsDropdown();
+            closeOtherPopups('bm-ctx');
             bmCtxMenu.innerHTML = '';
             const addCtxItem = (label, onClick, danger = false) => {
                 const row = document.createElement('div');
@@ -4395,7 +4476,7 @@
             bmCtxMenu.style.left = Math.max(8, Math.min(e.clientX, window.innerWidth - 220)) + 'px';
             bmCtxMenu.style.top = Math.max(86, Math.min(e.clientY, 220)) + 'px';
             bmCtxMenu.classList.add('visible');
-            sendDropdown(overflowMenu.classList.contains('visible') ? 380 : 210);
+            sendDropdown(210, bmCtxMenu);
         }
 
         function attachDropdownItemBehavior(item, b) {
@@ -4476,16 +4557,12 @@
                 btn.title = `${entry.name} (${entry.items.length} bookmarks)`;
                 btn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    closeOmniDropdown();
-                    closeSettingsDropdown();
-                    closeDownloadsDropdown();
                     const wasOpen = overflowMenu.classList.contains('visible') && overflowMenu.dataset.folder === entry.name;
                     if (wasOpen) {
-                        overflowMenu.classList.remove('visible');
-                        overflowMenu.dataset.folder = '';
-                        sendDropdown(0);
+                        closeOtherPopups(null);
                         return;
                     }
+                    closeOtherPopups('bm-overflow');
                     overflowMenu.innerHTML = '';
                     overflowMenu.dataset.folder = entry.name;
                     const rect = btn.getBoundingClientRect();
@@ -4502,7 +4579,7 @@
                         overflowMenu.appendChild(item);
                     });
                     overflowMenu.classList.add('visible');
-                    sendDropdown(380);
+                    sendDropdown(380, overflowMenu);
                 });
                 btn.addEventListener('contextmenu', (e) => openBookmarkCtxMenu(e, { isFolder: true, folderName: entry.name }));
             } else {
@@ -4586,33 +4663,31 @@
 
         overflowBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            closeOmniDropdown();
-            closeSettingsDropdown();
-            closeDownloadsDropdown();
+            const wasOpen = overflowMenu.classList.contains('visible') && !overflowMenu.dataset.folder;
+            closeOtherPopups(wasOpen ? null : 'bm-overflow');
+            if (wasOpen) return;
             overflowMenu.style.left = 'auto';
             overflowMenu.style.right = '10px';
             overflowMenu.dataset.folder = '';
-            const open = overflowMenu.classList.toggle('visible');
-            if (open) {
-                overflowMenu.innerHTML = '';
-                const stripRight = strip.getBoundingClientRect().right;
-                const hiddenEntries = chipEls.filter(({ btn }) => btn.getBoundingClientRect().right > stripRight + 2);
-                const listToShow = hiddenEntries.length > 0 ? hiddenEntries : chipEls;
-                listToShow.forEach(({ entry }) => {
-                    const items = entry.isFolder ? entry.items : [entry.b];
-                    items.forEach(b => {
-                        const item = document.createElement('div');
-                        item.className = 'pm-item';
-                        const fav = faviconUrl(b.url);
-                        const iconHtml = fav ? `<img src="${fav}" width="14" height="14" style="border-radius:3px;flex-shrink:0" onerror="this.style.display='none'">` : '';
-                        item.innerHTML = `<div class="pm-left">${iconHtml}<span class="pm-label"></span></div>`;
-                        item.querySelector('.pm-label').textContent = (entry.isFolder ? `[${entry.name}] ` : '') + displayTitle(b.title, b.url);
-                        attachDropdownItemBehavior(item, b);
-                        overflowMenu.appendChild(item);
-                    });
+            overflowMenu.classList.add('visible');
+            overflowMenu.innerHTML = '';
+            const stripRight = strip.getBoundingClientRect().right;
+            const hiddenEntries = chipEls.filter(({ btn }) => btn.getBoundingClientRect().right > stripRight + 2);
+            const listToShow = hiddenEntries.length > 0 ? hiddenEntries : chipEls;
+            listToShow.forEach(({ entry }) => {
+                const items = entry.isFolder ? entry.items : [entry.b];
+                items.forEach(b => {
+                    const item = document.createElement('div');
+                    item.className = 'pm-item';
+                    const fav = faviconUrl(b.url);
+                    const iconHtml = fav ? `<img src="${fav}" width="14" height="14" style="border-radius:3px;flex-shrink:0" onerror="this.style.display='none'">` : '';
+                    item.innerHTML = `<div class="pm-left">${iconHtml}<span class="pm-label"></span></div>`;
+                    item.querySelector('.pm-label').textContent = (entry.isFolder ? `[${entry.name}] ` : '') + displayTitle(b.title, b.url);
+                    attachDropdownItemBehavior(item, b);
+                    overflowMenu.appendChild(item);
                 });
-            }
-            sendDropdown(open ? 380 : 0);
+            });
+            sendDropdown(380, overflowMenu);
         });
 
         strip.addEventListener('dragover', (e) => {
@@ -4679,13 +4754,7 @@
             document.getElementById('tab-reorder-line')?.classList.add('hidden');
             document.getElementById('tab-drop-tray')?.classList.add('hidden');
         }
-        closeOmniDropdown();
-        closeSettingsDropdown();
-        closeDownloadsDropdown();
-        const om = document.getElementById('bm-overflow-menu');
-        if (om && om.classList.contains('visible')) om.classList.remove('visible');
-        const cm = document.getElementById('bm-ctx-menu');
-        if (cm && cm.classList.contains('visible')) cm.classList.remove('visible');
+        closeOtherPopups(null);
         if (window.__pacChromeCtrl) window.__pacChromeCtrl.closeOverlays(true);
         sendDropdown(0);
     };
@@ -4699,13 +4768,7 @@
     window.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey) return;
         if (document.getElementById('pm-prompt-backdrop').classList.contains('visible')) return;
-        closeOmniDropdown();
-        closeSettingsDropdown();
-        closeDownloadsDropdown();
-        const om = document.getElementById('bm-overflow-menu');
-        if (om && om.classList.contains('visible')) om.classList.remove('visible');
-        const cm = document.getElementById('bm-ctx-menu');
-        if (cm && cm.classList.contains('visible')) cm.classList.remove('visible');
+        closeOtherPopups(null);
         if (window.__pacChromeCtrl) window.__pacChromeCtrl.closeOverlays(true);
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
         sendDropdown(0);
@@ -4764,7 +4827,7 @@
                 { icon: '◀', label: 'Back', run: () => sendIpc({ type: 'nav_back' }) },
                 { icon: '▶', label: 'Forward', run: () => sendIpc({ type: 'nav_forward' }) },
                 { icon: '↻', label: 'Reload', run: () => sendIpc({ type: 'nav_reload' }) },
-                { icon: '⌨️', label: 'Search / OSK', run: () => openOsk({ source: 'omnibox', value: '', placeholder: 'Search Google or enter URL...', input_type: 'url' }) },
+                { icon: '⌨️', label: 'Search / OSK', run: () => openOsk({ source: 'omnibox', value: '', placeholder: activeSearchEngineName() ? `Search ${activeSearchEngineName()} or enter a site...` : 'Search or enter a site...', input_type: 'url' }) },
                 { icon: '＋', label: 'New Tab', run: () => sendIpc({ type: 'new_tab', url: null }) },
                 { icon: '✕', label: 'Close Tab', run: () => sendIpc({ type: 'close_tab', id: cachedActiveTabId }) },
                 { icon: '★', label: 'Bookmark', run: () => sendIpc({ type: 'shortcut', action: 'toggle_bookmark' }) },
@@ -4815,9 +4878,7 @@
         }
 
         function openCommandMenu() {
-            closeOmniDropdown();
-            closeSettingsDropdown();
-            closeDownloadsDropdown();
+            closeOtherPopups('ctrl-cmd');
             oskOpen = false;
             oskBackdrop.classList.remove('visible');
             cmdOpen = true;
@@ -4988,9 +5049,7 @@
         }
 
         function openOsk(opts = {}) {
-            closeOmniDropdown();
-            closeSettingsDropdown();
-            closeDownloadsDropdown();
+            closeOtherPopups('ctrl-osk');
             cmdOpen = false;
             cmdBackdrop.classList.remove('visible');
 
