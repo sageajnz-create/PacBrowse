@@ -1586,7 +1586,30 @@
             this.tone(440, 440, 0.18, 'sine', 'jingles', 0.40);
             this.tone(330, 330, 0.24, 'sine', 'jingles', 0.36, 0.12);
         },
+        newBest(delay = 0) {
+            [587.33, 880, 1174.66].forEach((f, i) => this.tone(f, f, 0.2, 'triangle', 'jingles', 0.44, delay + i * 0.075));
+        },
     };
+
+    let newBestTimer = null;
+    function clearNewBestClasses() {
+        if (newBestTimer) { clearTimeout(newBestTimer); newBestTimer = null; }
+        [highEl, scoreEl].forEach(el => { if (el) el.classList.remove('is-new-best'); });
+    }
+    function triggerNewBestFeedback(delaySec = 0) {
+        if (newBestTimer) { clearTimeout(newBestTimer); newBestTimer = null; }
+        [highEl, scoreEl].forEach(el => {
+            if (!el) return;
+            el.classList.remove('is-new-best');
+            void el.offsetWidth;
+            el.classList.add('is-new-best');
+        });
+        newBestTimer = setTimeout(() => {
+            newBestTimer = null;
+            [highEl, scoreEl].forEach(el => { if (el) el.classList.remove('is-new-best'); });
+        }, 2200);
+        sfx.newBest(delaySec);
+    }
 
     // ----- Game state -----
     let game = initialState();
@@ -3122,6 +3145,7 @@
         resultDetail = '';
         scoreSubmitted = false;
         finalScore = 0;
+        clearNewBestClasses();
         bannerT0 = 0;
         cursor = 12;
         cursorVisible = false;
@@ -3183,7 +3207,7 @@
         if (scoreSubmitted) return;
         const missing = materialCaptured();
         const score = stateName === 'gameover' ? finalScore : capturedValue(missing.b);
-        if (score <= 0) return;
+        if (score < 500) return;
         scoreSubmitted = true;
         if (window.ipc && typeof window.ipc.postMessage === 'function') {
             window.ipc.postMessage(JSON.stringify({ type: 'chess_score', score, level: difficulty }));
@@ -3229,13 +3253,21 @@
         const bonus = playerWon ? 500 + difficulty * 250 : resultKind === 'draw' ? 200 : 0;
         finalScore = points + bonus;
         bannerT0 = performance.now();
+        const isNewBest = finalScore > highScore && (highScore > 0 || resultKind === 'win');
         if (finalScore > highScore) {
             highScore = finalScore;
             try { localStorage.setItem('pacbrowse_chess_high', String(highScore)); } catch (_) {}
         }
-        if (resultKind === 'win') { sfx.win(); spawnConfetti(); }
-        else if (resultKind === 'loss') sfx.lose();
-        else sfx.draw();
+        if (resultKind === 'win') {
+            sfx.win();
+            spawnConfetti();
+            if (isNewBest) triggerNewBestFeedback(0.52);
+        } else if (resultKind === 'loss') {
+            sfx.lose();
+        } else {
+            sfx.draw();
+            if (isNewBest) triggerNewBestFeedback(0.28);
+        }
         submitFinalScore();
         updateHUD();
     }
@@ -3893,8 +3925,12 @@
         exitToLanding,
         resizeCanvas,
         updateHUD,
+        getStateSnapshot() {
+            return { state: stateName, score: finalScore, highScore, difficulty, resultKind };
+        },
         stopForSwitch() {
             document.body.classList.remove('chess-active');
+            clearNewBestClasses();
             aiToken++;
             aiThinking = false;
             resetGame('attract');
@@ -3920,6 +3956,16 @@
 
     resetGame('attract');
     if (isMyGame()) {
-        window.__pacbrowseChessApi.activate();
+        if (hasLanding && !isArcadeOnly()) {
+            // Keep New-Tab hub visible on load; prep canvas & attract state without setting body.game-active.
+            document.body.classList.add('chess-active');
+            setHudLabels(['Score', 'Best', 'AI', 'Turn']);
+            resizeCanvas();
+            updateHUD();
+            if (!window.__pacbrowseWorkMode && !document.hidden) ensureLoop();
+            setTimeout(resizeCanvas, 20);
+        } else {
+            window.__pacbrowseChessApi.activate();
+        }
     }
 })();

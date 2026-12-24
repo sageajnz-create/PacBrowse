@@ -19,10 +19,10 @@
     let nativeControllerActive = false;
 
     function isPacBrowseInternal() {
-        // PacBrowse's own arcade pages (Pac-Man + Space Invaders) implement
+        // PacBrowse's own arcade pages (Pac-Man + Space Invaders + Chess) implement
         // controller support ON TOP of us; they must not trigger the handoff.
-        if (window.__pacbrowsePacApi || window.__pacbrowseInvadersApi) return true;
-        if (document.getElementById('pacman-canvas') || document.getElementById('invaders-canvas')) return true;
+        if (window.__pacbrowsePacApi || window.__pacbrowseInvadersApi || window.__pacbrowseChessApi) return true;
+        if (document.getElementById('pacman-canvas') || document.getElementById('invaders-canvas') || document.getElementById('chess-canvas')) return true;
         if (document.body && document.body.classList && document.body.classList.contains('arcade-only')) return true;
         return false;
     }
@@ -151,9 +151,9 @@
                     'height:22px',
                     'margin:-11px 0 0 -11px',
                     'border-radius:50%',
-                    'border:2.5px solid #38bdf8',
-                    'background:radial-gradient(circle, rgba(255,215,0,0.92) 0 3px, rgba(56,189,248,0.18) 4px, transparent 100%)',
-                    'box-shadow:0 0 12px rgba(56,189,248,0.85), 0 0 4px rgba(0,0,0,0.9)',
+                    'border:2.5px solid #52b8ae',
+                    'background:radial-gradient(circle, rgba(223,125,68,0.92) 0 3px, rgba(82,184,174,0.18) 4px, transparent 100%)',
+                    'box-shadow:0 0 12px rgba(82,184,174,0.85), 0 0 4px rgba(0,0,0,0.9)',
                     'pointer-events:none',
                     'z-index:2147483647',
                     'display:none',
@@ -175,8 +175,8 @@
                     'width:0',
                     'height:0',
                     'border-radius:8px',
-                    'border:2px solid #ffd700',
-                    'box-shadow:0 0 14px rgba(255,215,0,0.55), inset 0 0 8px rgba(255,215,0,0.18)',
+                    'border:2px solid #df7d44',
+                    'box-shadow:0 0 14px rgba(223,125,68,0.55), inset 0 0 8px rgba(223,125,68,0.18)',
                     'pointer-events:none',
                     'z-index:2147483646',
                     'display:none',
@@ -226,23 +226,23 @@
 
         const hit = findInteractiveAt(cx, cy);
         if (hit) {
-            cursorEl.style.borderColor = '#ffd700';
+            cursorEl.style.borderColor = '#df7d44';
             highlightElement(hit);
         } else if (focusedEl && isElementVisible(focusedEl)) {
             const r = focusedEl.getBoundingClientRect();
             const inside = cx >= r.left - 18 && cx <= r.right + 18 && cy >= r.top - 18 && cy <= r.bottom + 18;
             if (inside) {
-                cursorEl.style.borderColor = '#ffd700';
+                cursorEl.style.borderColor = '#df7d44';
                 highlightElement(focusedEl);
             } else {
                 focusedEl = null;
-                cursorEl.style.borderColor = '#38bdf8';
+                cursorEl.style.borderColor = '#52b8ae';
                 focusEl.style.display = 'none';
                 lastFocusGeom = '';
             }
         } else {
             focusedEl = null;
-            cursorEl.style.borderColor = '#38bdf8';
+            cursorEl.style.borderColor = '#52b8ae';
             focusEl.style.display = 'none';
             lastFocusGeom = '';
         }
@@ -379,9 +379,71 @@
         return overlayOpen && !modalOpen && !mixerOpen;
     }
 
+    const ARCADE_GAMES = ['pacman', 'invaders', 'chess'];
+
     function getActiveArcadeGame() {
         const g = window.__PACBROWSE_ACTIVE_GAME;
         return g === 'invaders' || g === 'chess' ? g : 'pacman';
+    }
+
+    function getActiveArcadeApi() {
+        const game = getActiveArcadeGame();
+        return game === 'invaders' ? window.__pacbrowseInvadersApi
+            : game === 'chess' ? window.__pacbrowseChessApi
+            : window.__pacbrowsePacApi;
+    }
+
+    function isOnHubLanding() {
+        return !!(document.body
+            && document.body.classList.contains('has-landing')
+            && !document.body.classList.contains('game-active')
+            && !document.body.classList.contains('arcade-only'));
+    }
+
+    function isPacGameOverActive() {
+        if (!document.body.classList.contains('game-active')) return false;
+        const api = getActiveArcadeApi();
+        if (api && typeof api.getStateSnapshot === 'function') {
+            try {
+                if (api.getStateSnapshot().state === 'gameover') return true;
+            } catch (_) {}
+        }
+        const overlay = document.getElementById('pacman-overlay');
+        const modal = document.getElementById('pac-modal-backdrop');
+        const mixer = document.querySelector('.pac-mixer-pop.visible');
+        const overlayOpen = Boolean(overlay && !overlay.classList.contains('hidden'));
+        if (overlayOpen && !(modal && modal.classList.contains('open')) && !mixer) {
+            const title = (document.getElementById('pacman-overlay-title')?.textContent || '').trim().toUpperCase();
+            const btn = (document.getElementById('pacman-start-btn')?.textContent || '').trim().toUpperCase();
+            if (title.includes('GAME OVER') || title.startsWith('FINISH!') || title.startsWith('CLEAR!') || btn.includes('PLAY AGAIN')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function restartActiveGame() {
+        const api = getActiveArcadeApi();
+        if (api && typeof api.startNewGame === 'function') api.startNewGame();
+        else document.getElementById('pacman-start-btn')?.click();
+        setTimeout(() => positionCursor(true), 0);
+    }
+
+    function exitActiveGame() {
+        const api = getActiveArcadeApi();
+        if (api && typeof api.exitToLanding === 'function') api.exitToLanding();
+        else document.getElementById('pac-btn-exit')?.click();
+        setTimeout(() => positionCursor(true), 0);
+    }
+
+    function cycleArcadeGame(delta) {
+        if (typeof window.__setArcadeGame !== 'function') return false;
+        const cur = getActiveArcadeGame();
+        const idx = ARCADE_GAMES.indexOf(cur);
+        const next = ARCADE_GAMES[((idx < 0 ? 0 : idx) + delta + ARCADE_GAMES.length) % ARCADE_GAMES.length];
+        window.__setArcadeGame(next);
+        setTimeout(() => positionCursor(true), 0);
+        return true;
     }
 
     function toggleArcadePause() {
@@ -661,6 +723,26 @@
         lastNativeInputAt = Date.now();
         setActive(true);
 
+        if (isPacGameOverActive()) {
+            const game = getActiveArcadeGame();
+            if (!pressed) {
+                if (game === 'invaders' && button === 'a') sendGameKey(' ', false);
+                else if (game === 'invaders' && button === 'b') sendGameKey('e', false);
+                return;
+            }
+            if (repeat) return;
+            if (button === 'a' || button === 'start') {
+                restartActiveGame();
+                return;
+            }
+            if (button === 'b') {
+                exitActiveGame();
+                return;
+            }
+            const overlay = document.getElementById('pacman-overlay');
+            if (!overlay || overlay.classList.contains('hidden')) return;
+        }
+
         if (isPacGameplayActive()) {
             const game = getActiveArcadeGame();
             if (button === 'dpad_up' || button === 'dpad_down' || button === 'dpad_left' || button === 'dpad_right') {
@@ -668,9 +750,30 @@
                 sendGameKey(arrow, !!pressed);
                 return;
             }
-            if (game === 'invaders' && button === 'a') {
-                if (!repeat || !pressed) {
-                    sendGameKey(' ', !!pressed);
+            if (game === 'invaders') {
+                if (button === 'a') {
+                    if (!repeat || !pressed) sendGameKey(' ', !!pressed);
+                    return;
+                }
+                if (button === 'b') {
+                    if (!repeat || !pressed) sendGameKey('e', !!pressed);
+                    return;
+                }
+                if (!pressed || repeat) return;
+                if (button === 'start') { toggleArcadePause(); return; }
+                if (button === 'y') {
+                    if (window.__cyclePacTurbo) window.__cyclePacTurbo();
+                    else document.getElementById('pac-btn-turbo')?.click();
+                    return;
+                }
+                if (button === 'x') {
+                    if (window.__cyclePacCrt) window.__cyclePacCrt();
+                    else document.getElementById('pac-btn-crt')?.click();
+                    return;
+                }
+                if (button === 'select') {
+                    window.__togglePacMute?.();
+                    return;
                 }
                 return;
             }
@@ -691,15 +794,17 @@
                 toggleArcadePause();
                 return;
             }
-            if (button === 'a' || button === 'b') {
+            if (button === 'a') {
                 const pacApi = window.__pacbrowsePacApi;
                 const isClassic = pacApi && typeof pacApi.isClassicMode === 'function' && pacApi.isClassicMode();
                 if (!isClassic && pacApi && typeof pacApi.triggerBomb === 'function') {
-                    if (!pacApi.triggerBomb()) {
-                        toggleArcadePause();
-                    }
-                    return;
+                    const snap = typeof pacApi.getStateSnapshot === 'function' ? pacApi.getStateSnapshot() : null;
+                    const bombs = snap ? Number(snap.bombs) || 0 : 0;
+                    if (bombs > 0) pacApi.triggerBomb();
                 }
+                return;
+            }
+            if (button === 'b') {
                 toggleArcadePause();
                 return;
             }
@@ -714,7 +819,7 @@
                 return;
             }
             if (button === 'select') {
-                document.getElementById('pac-btn-mute')?.click();
+                window.__togglePacMute?.();
                 return;
             }
             return;
@@ -753,8 +858,10 @@
         } else if (button === 'y') {
             postHost({ type: 'controller_command_menu' });
         } else if (button === 'lb') {
+            if ((isOnHubLanding() || isPacPausedOverlayOpen()) && cycleArcadeGame(-1)) return;
             postHost({ type: 'prev_tab' });
         } else if (button === 'rb') {
+            if ((isOnHubLanding() || isPacPausedOverlayOpen()) && cycleArcadeGame(1)) return;
             postHost({ type: 'next_tab' });
         } else if (button === 'lt') {
             postHost({ type: 'nav_back' });

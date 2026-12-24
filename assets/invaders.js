@@ -30,14 +30,25 @@
     let pauseMenuIdx = 0;
 
     function getVisiblePauseButtons() {
-        return [overlayBtn, btnExit].filter(b => b && getComputedStyle(b).display !== 'none');
+        const list = [];
+        const pushVisible = (el) => {
+            if (!el || !el.isConnected || list.includes(el)) return;
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || el.offsetParent === null) return;
+            list.push(el);
+        };
+        pushVisible(overlayBtn);
+        pushVisible(btnExit);
+        document.querySelectorAll('#pacman-overlay .arcade-game-tab').forEach(pushVisible);
+        ['pac-btn-pause', 'pac-btn-restart', 'pac-btn-mute', 'pac-btn-crt', 'pac-btn-turbo'].forEach(id => {
+            pushVisible(document.getElementById(id));
+        });
+        return list;
     }
 
     function updatePauseMenuSelection() {
         const btns = getVisiblePauseButtons();
-        [overlayBtn, btnExit].forEach(b => {
-            if (b) b.classList.remove('menu-selected');
-        });
+        document.querySelectorAll('.menu-selected').forEach(el => el.classList.remove('menu-selected'));
         if (state === 'paused' && btns.length > 0) {
             pauseMenuIdx = ((pauseMenuIdx % btns.length) + btns.length) % btns.length;
             btns[pauseMenuIdx].classList.add('menu-selected');
@@ -45,6 +56,10 @@
     }
 
     let highScore = Number(window.__PACBROWSE_INVADERS_HIGH || localStorage.getItem('pacbrowse_invaders_high') || 0);
+    let prevRunHigh = highScore;
+    let newBestTriggered = false;
+    let newBestTimer = null;
+    let lastSecReady = null;
     let renderScale = 1;
     let dpr = window.devicePixelRatio || 1;
 
@@ -120,13 +135,13 @@
             }
             return this.outNode;
         },
-        tone(freqStart, freqEnd, dur, type = 'square', channel = 'sfx', volMul = 1) {
+        tone(freqStart, freqEnd, dur, type = 'square', channel = 'sfx', volMul = 1, delay = 0) {
             const g = this.getGain(channel) * volMul;
             if (g <= 0.002) return;
             const c = this.ensureCtx();
             const out = this.ensureOut();
             if (!c || !out) return;
-            const now = c.currentTime;
+            const now = c.currentTime + delay;
             const osc = c.createOscillator();
             const gain = c.createGain();
             osc.type = type;
@@ -186,6 +201,11 @@
         secondary() {
             if (playSample('shoot', { rate: 0.55, vol: 0.34, maxVoices: 1 })) return;
             this.tone(300, 70, 0.22, 'sawtooth', 'sfx', 0.48);
+        },
+        newBest() {
+            this.tone(587.33, 587.33, 0.14, 'triangle', 'jingles', 0.42, 0);
+            this.tone(880, 880, 0.14, 'triangle', 'jingles', 0.42, 0.075);
+            this.tone(1174.66, 1174.66, 0.22, 'triangle', 'jingles', 0.46, 0.15);
         },
     };
 
@@ -631,12 +651,43 @@
         return /^#[0-9a-fA-F]{3,8}$/.test(s.color || '') ? s.color : '#38bdf8';
     }
 
+    function clearNewBestClasses() {
+        if (newBestTimer) { clearTimeout(newBestTimer); newBestTimer = null; }
+        [highEl, scoreEl].forEach(el => { if (el) el.classList.remove('is-new-best'); });
+    }
+
+    function triggerNewBestFeedback() {
+        newBestTriggered = true;
+        if (newBestTimer) { clearTimeout(newBestTimer); newBestTimer = null; }
+        [highEl, scoreEl].forEach(el => {
+            if (!el) return;
+            el.classList.remove('is-new-best');
+            void el.offsetWidth;
+            el.classList.add('is-new-best');
+        });
+        newBestTimer = setTimeout(() => {
+            newBestTimer = null;
+            [highEl, scoreEl].forEach(el => { if (el) el.classList.remove('is-new-best'); });
+        }, 2200);
+        sfx.newBest();
+    }
+
+    function syncSecondaryReadyClass() {
+        const secReadyNow = isMyGame() && state === 'playing' && player.secondaryCd === 0;
+        if (secReadyNow === lastSecReady) return;
+        lastSecReady = secReadyNow;
+        if (stageWrap) stageWrap.classList.toggle('secondary-ready', secReadyNow);
+        if (canvasFrame) canvasFrame.classList.toggle('secondary-ready', secReadyNow);
+    }
+
     function addScore(pts) {
         score += pts;
         if (score > highScore) {
+            const beatPrev = state === 'playing' && !newBestTriggered && prevRunHigh > 0;
             highScore = score;
             window.__PACBROWSE_INVADERS_HIGH = highScore;
             try { localStorage.setItem('pacbrowse_invaders_high', String(highScore)); } catch (_) {}
+            if (beatPrev) triggerNewBestFeedback();
         }
         updateHUD();
     }
@@ -694,9 +745,9 @@
     function showOverlay(title, sub, btnText, isPaused = false) {
         if (!overlay || !isMyGame()) return;
         const arcadeOnly = isArcadeOnly();
-        overlayTitle.textContent = title;
-        overlaySub.textContent = sub;
-        overlayBtn.textContent = btnText;
+        if (overlayTitle) overlayTitle.textContent = title;
+        if (overlaySub) overlaySub.textContent = sub;
+        if (overlayBtn) overlayBtn.textContent = btnText;
         if (pauseSearchForm) pauseSearchForm.classList.toggle('visible', isPaused && !arcadeOnly);
         if (btnExit) {
             btnExit.textContent = arcadeOnly ? '💼 Work Mode' : 'Exit Game';
@@ -1068,6 +1119,10 @@
         wave = 1;
         lives = 3;
         scoreSubmitted = false;
+        prevRunHigh = highScore;
+        newBestTriggered = false;
+        lastSecReady = null;
+        clearNewBestClasses();
         bullets = [];
         enemyBullets = [];
         pickups = [];
@@ -1092,6 +1147,7 @@
         player.fireCd = 0;
         player.secondaryCd = 0;
         player.invuln = 60;
+        syncSecondaryReadyClass();
         spawnWave(1);
         updateHUD();
     }
@@ -1132,6 +1188,10 @@
         }
         if (!hasLanding) return;
         if (state === 'playing' || state === 'paused') submitFinalScore();
+        clearNewBestClasses();
+        lastSecReady = null;
+        if (stageWrap) stageWrap.classList.remove('secondary-ready');
+        if (canvasFrame) canvasFrame.classList.remove('secondary-ready');
         document.body.classList.remove('game-active');
         hideOverlay();
         resetGame('attract');
@@ -1229,6 +1289,7 @@
             pierce: true,
         });
         if (state === 'playing') sfx.secondary();
+        syncSecondaryReadyClass();
     }
 
     function damagePlayer() {
@@ -1433,6 +1494,7 @@
 
         if (player.fireCd > 0) player.fireCd--;
         if (player.secondaryCd > 0) player.secondaryCd--;
+        syncSecondaryReadyClass();
         if (player.invuln > 0) player.invuln--;
         if (player.overheated) {
             player.heat = Math.max(0, player.heat - 1.35);
@@ -2812,9 +2874,17 @@
                 const btns = getVisiblePauseButtons();
                 const activeBtn = btns[pauseMenuIdx] || overlayBtn;
                 if (activeBtn === btnExit) exitToLanding();
+                else if (activeBtn === overlayBtn) togglePause();
+                else if (activeBtn && typeof activeBtn.click === 'function') activeBtn.click();
                 else togglePause();
                 return;
             }
+        }
+
+        if (state === 'playing' && (e.key === 'e' || e.key === 'E' || e.key === 'Shift')) {
+            e.preventDefault();
+            fireSecondary();
+            return;
         }
 
         keys.add(e.key);
@@ -3002,8 +3072,16 @@
         exitToLanding,
         resizeCanvas,
         updateHUD,
+        fireSecondary,
+        getStateSnapshot() {
+            return { state, score, highScore, wave, lives, secondaryCd: player.secondaryCd };
+        },
         stopForSwitch() {
             document.body.classList.remove('invaders-active');
+            clearNewBestClasses();
+            lastSecReady = null;
+            if (stageWrap) stageWrap.classList.remove('secondary-ready');
+            if (canvasFrame) canvasFrame.classList.remove('secondary-ready');
             if (state === 'playing' || state === 'paused') submitFinalScore();
             resetGame('attract');
             hideOverlay();
@@ -3038,9 +3116,22 @@
 
     resetGame('attract');
     if (isMyGame()) {
-        // First load into Space Invaders (e.g. restored from localStorage) must
-        // run the same activation path as an explicit switch, so game-active is
-        // set and the render loop starts without requiring a reload.
-        window.__pacbrowseInvadersApi.activate();
+        if (hasLanding && !isArcadeOnly()) {
+            // Keep New-Tab hub visible on load; prep canvas & attract loop without adding body.game-active.
+            document.body.classList.add('invaders-active');
+            resizeCanvas();
+            updateHUD();
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+            if (!window.__pacbrowseWorkMode && !document.hidden) {
+                lastTime = 0;
+                rafId = requestAnimationFrame(loop);
+            }
+            setTimeout(resizeCanvas, 20);
+        } else {
+            window.__pacbrowseInvadersApi.activate();
+        }
     }
 })();

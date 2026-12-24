@@ -2157,6 +2157,11 @@
                 this.playTone(f, f, 0.48, 'triangle', 0.085, 'jingles', i * 0.08);
             });
         }
+        newBest() {
+            [587.33, 880, 1174.66].forEach((f, i) => {
+                this.playTone(f, f * 1.01, 0.16, 'triangle', 0.055, 'jingles', i * 0.075);
+            });
+        }
         fruit() { this.playSfx('eat_fruit', { gain: 0.48, waitDecode: true, channel: 'sfx' }); }
         extend() { this.playSfx('extend', { gain: 0.48, waitDecode: true, channel: 'jingles' }); }
         intermission() {
@@ -2248,8 +2253,176 @@
     const isArcadeOnly = () => document.body.classList.contains('arcade-only');
     const isMyGame = () => !hasLanding || (window.__PACBROWSE_ACTIVE_GAME || 'pacman') === 'pacman';
 
+    const DAILY_STORAGE_KEY = 'pacbrowse_daily_v1';
+    const DAILY_MODES = ['dx5', 'dx10', 'trial', 'combo', 'dark'];
+    let dailyRunActive = false;
     let highScore = Number(window.__PACBROWSE_HIGH_SCORE || localStorage.getItem('pacbrowse_pacman_high') || 0);
+    let prevRunHigh = highScore;
+    let newBestTriggered = false;
+    let newBestTimer = null;
     if (highEl) highEl.textContent = highScore;
+
+    function formatLocalDateKey(dateObj = new Date()) {
+        const d = dateObj instanceof Date && !Number.isNaN(dateObj.getTime()) ? dateObj : new Date();
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+    }
+
+    function getPrevLocalDateKey(dateStr) {
+        const parts = String(dateStr || '').split('-').map(Number);
+        if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return '';
+        const d = new Date(parts[0], parts[1] - 1, parts[2] - 1);
+        return formatLocalDateKey(d);
+    }
+
+    function hashDailySeed(str) {
+        let h = 2166136261 >>> 0;
+        for (let i = 0; i < str.length; i++) {
+            h ^= str.charCodeAt(i);
+            h = Math.imul(h, 16777619) >>> 0;
+        }
+        return h >>> 0;
+    }
+
+    function getDailyChallenge(dateObj) {
+        const date = formatLocalDateKey(dateObj);
+        const seed = hashDailySeed(`gridcade-daily:${date}`);
+        const modeId = DAILY_MODES[seed % DAILY_MODES.length];
+        const courseId = COURSE_ORDER[(seed >>> 5) % COURSE_ORDER.length];
+        const skinId = SKIN_ORDER[(seed >>> 10) % SKIN_ORDER.length];
+        const bgmId = BGM_ORDER[(seed >>> 14) % BGM_ORDER.length];
+        const baseTargetByMode = {
+            dx5: 45000,
+            dx10: 85000,
+            trial: 30000,
+            combo: 60000,
+            dark: 40000,
+        };
+        const jitter = ((seed >>> 18) % 5) * 5000;
+        const targetScore = (baseTargetByMode[modeId] || 45000) + jitter;
+        const modeCfg = DX_MODES[modeId];
+        const courseCfg = COURSE_PATTERNS[courseId];
+        const skinCfg = VISUAL_SKINS[skinId];
+        const bgmCfg = BGM_TRACKS[bgmId];
+        return {
+            date,
+            seed,
+            mode: modeId,
+            modeLabel: modeCfg ? modeCfg.label : modeId,
+            course: courseId,
+            courseLabel: courseCfg ? courseCfg.label : courseId,
+            skin: skinId,
+            skinLabel: skinCfg ? skinCfg.label : skinId,
+            bgm: bgmId,
+            bgmLabel: bgmCfg ? bgmCfg.label : bgmId,
+            targetScore,
+        };
+    }
+
+    function readDailyStore() {
+        try {
+            const raw = localStorage.getItem(DAILY_STORAGE_KEY);
+            const parsed = raw ? JSON.parse(raw) : null;
+            if (parsed && typeof parsed === 'object') {
+                return {
+                    date: typeof parsed.date === 'string' ? parsed.date : '',
+                    bestScore: Number(parsed.bestScore) > 0 ? Number(parsed.bestScore) : 0,
+                    completed: !!parsed.completed,
+                    streak: Number(parsed.streak) > 0 ? Math.floor(Number(parsed.streak)) : 0,
+                    lastCompletedDate: typeof parsed.lastCompletedDate === 'string' ? parsed.lastCompletedDate : '',
+                    history: (parsed.history && typeof parsed.history === 'object') ? parsed.history : {},
+                };
+            }
+        } catch (_) {}
+        return { date: '', bestScore: 0, completed: false, streak: 0, lastCompletedDate: '', history: {} };
+    }
+
+    function writeDailyStore(data) {
+        try { localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify(data)); } catch (_) {}
+    }
+
+    function getDailyStatus(dateObj) {
+        const challenge = getDailyChallenge(dateObj);
+        const store = readDailyStore();
+        const todayRec = store.history && store.history[challenge.date]
+            ? store.history[challenge.date]
+            : (store.date === challenge.date ? { bestScore: store.bestScore, completed: store.completed } : null);
+        const bestScore = todayRec && Number(todayRec.bestScore) > 0 ? Number(todayRec.bestScore) : 0;
+        const completed = !!(todayRec && todayRec.completed);
+        const prevDate = getPrevLocalDateKey(challenge.date);
+        const activeStreak = (store.lastCompletedDate === challenge.date || store.lastCompletedDate === prevDate)
+            ? store.streak
+            : 0;
+        return {
+            date: challenge.date,
+            challenge,
+            bestScore,
+            completed,
+            streak: activeStreak,
+        };
+    }
+
+    function recordDailyRunResult(finalScore) {
+        if (!dailyRunActive || state === 'attract' || getModeCfg().isFree) return;
+        const challenge = getDailyChallenge();
+        const store = readDailyStore();
+        const prevRec = (store.history && store.history[challenge.date])
+            || (store.date === challenge.date ? { bestScore: store.bestScore, completed: store.completed } : null);
+        const prevBest = prevRec && Number(prevRec.bestScore) > 0 ? Number(prevRec.bestScore) : 0;
+        const prevCompleted = !!(prevRec && prevRec.completed);
+        const nextBest = Math.max(prevBest, Math.floor(Number(finalScore) || 0));
+        const hitTarget = nextBest >= challenge.targetScore;
+        const nextCompleted = prevCompleted || hitTarget;
+
+        let nextStreak = store.streak || 0;
+        let nextLastCompleted = store.lastCompletedDate || '';
+        if (hitTarget && nextLastCompleted !== challenge.date) {
+            const prevDate = getPrevLocalDateKey(challenge.date);
+            nextStreak = nextLastCompleted === prevDate ? nextStreak + 1 : 1;
+            nextLastCompleted = challenge.date;
+        }
+
+        const nextHistory = { ...(store.history || {}) };
+        nextHistory[challenge.date] = { bestScore: nextBest, completed: nextCompleted };
+        const histKeys = Object.keys(nextHistory).sort();
+        while (histKeys.length > 30) delete nextHistory[histKeys.shift()];
+
+        writeDailyStore({
+            date: challenge.date,
+            bestScore: nextBest,
+            completed: nextCompleted,
+            streak: nextStreak,
+            lastCompletedDate: nextLastCompleted,
+            history: nextHistory,
+        });
+        dailyRunActive = false;
+        if (typeof window.__onDailyUpdated === 'function') {
+            try { window.__onDailyUpdated(getDailyStatus()); } catch (_) {}
+        }
+    }
+
+    function clearNewBestClasses() {
+        if (newBestTimer) { clearTimeout(newBestTimer); newBestTimer = null; }
+        [highEl, scoreEl].forEach(el => { if (el) el.classList.remove('is-new-best'); });
+    }
+
+    function triggerNewBestFeedback() {
+        newBestTriggered = true;
+        if (newBestTimer) { clearTimeout(newBestTimer); newBestTimer = null; }
+        [highEl, scoreEl].forEach(el => {
+            if (!el) return;
+            el.classList.remove('is-new-best');
+            void el.offsetWidth;
+            el.classList.add('is-new-best');
+        });
+        newBestTimer = setTimeout(() => {
+            newBestTimer = null;
+            [highEl, scoreEl].forEach(el => { if (el) el.classList.remove('is-new-best'); });
+        }, 2200);
+        audio.newBest();
+    }
 
     let renderScale = 1;
     let dpr = window.devicePixelRatio || 1;
@@ -2948,9 +3121,11 @@
     function reportHighScore() {
         if (state === 'attract' || getModeCfg().isFree) return;
         if (score > highScore) {
+            const beatPrev = !newBestTriggered && prevRunHigh > 0;
             highScore = score;
             localStorage.setItem('pacbrowse_pacman_high', String(highScore));
             if (highEl) highEl.textContent = highScore;
+            if (beatPrev) triggerNewBestFeedback();
         }
     }
 
@@ -3075,14 +3250,25 @@
     let pauseMenuIdx = 0;
     function getVisiblePauseButtons() {
         const list = [];
-        if (overlayBtn) list.push(overlayBtn);
-        if (btnOverlayCustomize && btnOverlayCustomize.classList.contains('visible')) list.push(btnOverlayCustomize);
-        if (btnExit && btnExit.classList.contains('visible')) list.push(btnExit);
+        const pushVisible = (el) => {
+            if (!el || !el.isConnected || list.includes(el)) return;
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || el.offsetParent === null) return;
+            list.push(el);
+        };
+        pushVisible(overlayBtn);
+        if (btnOverlayCustomize && btnOverlayCustomize.classList.contains('visible')) pushVisible(btnOverlayCustomize);
+        if (btnExit && btnExit.classList.contains('visible')) pushVisible(btnExit);
+        document.querySelectorAll('#pacman-overlay .arcade-game-tab').forEach(pushVisible);
+        document.querySelectorAll('#pac-ov-mode-bar .pac-mode-chip').forEach(pushVisible);
         return list;
     }
 
     function updatePauseMenuSelection() {
         const btns = getVisiblePauseButtons();
+        document.querySelectorAll('#pacman-overlay .kbd-selected').forEach(el => {
+            if (!btns.includes(el)) el.classList.remove('kbd-selected');
+        });
         if (pauseMenuIdx >= btns.length) pauseMenuIdx = 0;
         btns.forEach((btn, idx) => {
             btn.classList.toggle('kbd-selected', state === 'paused' && idx === pauseMenuIdx);
@@ -3092,9 +3278,9 @@
     function showOverlay(title, sub, btnText, isPaused = false, resultItems = null) {
         if (!overlay) return;
         const arcadeOnly = isArcadeOnly();
-        overlayTitle.textContent = title;
-        overlaySub.textContent = sub;
-        overlayBtn.textContent = btnText;
+        if (overlayTitle) overlayTitle.textContent = title;
+        if (overlaySub) overlaySub.textContent = sub;
+        if (overlayBtn) overlayBtn.textContent = btnText;
         renderResultsCard(resultItems);
         if (pauseSearchForm) pauseSearchForm.classList.toggle('visible', isPaused && !arcadeOnly);
         if (btnExit) {
@@ -3140,6 +3326,8 @@
         if (!hasLanding) return;
         closeMixerPop();
         audio.stopAll();
+        dailyRunActive = false;
+        clearNewBestClasses();
         if (state === 'playing' || state === 'ready' || state === 'paused') submitFinalScore();
         document.body.classList.remove('game-active');
         hideOverlay();
@@ -3188,11 +3376,14 @@
         lastFinishGrade = '';
     }
 
-    function startNewGame() {
+    function startNewGameInternal() {
         if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return;
         closeMixerPop();
         if ((state === 'playing' || state === 'ready' || state === 'paused') && score > 0) submitFinalScore();
         scoreSubmitted = false;
+        prevRunHigh = highScore;
+        newBestTriggered = false;
+        clearNewBestClasses();
         enterActiveUi();
         resetRunVars();
         resetMaze();
@@ -3206,6 +3397,26 @@
         if (btnPause) btnPause.textContent = '⏸ Pause';
         audio.credit();
         audio.start(0.10);
+    }
+
+    function startNewGame() {
+        dailyRunActive = false;
+        startNewGameInternal();
+    }
+
+    function startDailyChallenge() {
+        if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return getDailyStatus();
+        const challenge = getDailyChallenge();
+        if (typeof window.__setArcadeGame === 'function' && !isMyGame()) {
+            window.__setArcadeGame('pacman');
+        }
+        setMode(challenge.mode, false);
+        setCourse(challenge.course, false);
+        setSkin(challenge.skin);
+        setBgm(challenge.bgm);
+        dailyRunActive = true;
+        startNewGameInternal();
+        return getDailyStatus();
     }
 
     function buildDxResults(title, bonusPts, clearTimeStr = null) {
@@ -3241,6 +3452,7 @@
         lastFinishSummary = `Grade ${lastFinishGrade} • Chain ${maxGhostCombo} • SPD ${maxSpeedRank} • Mazes ${wavesCleared + 1} • Ghosts ${totalGhostsEaten}`;
         state = 'gameover';
         reportHighScore();
+        recordDailyRunResult(score);
         submitFinalScore();
         audio.finishFanfare();
         updateHUD();
@@ -3257,6 +3469,7 @@
         lastFinishSummary = `Time ${timeStr} • Rank ${lastFinishGrade} • Chain ${maxGhostCombo}`;
         state = 'gameover';
         reportHighScore();
+        recordDailyRunResult(score);
         submitFinalScore();
         audio.finishFanfare();
         updateHUD();
@@ -3730,6 +3943,7 @@
         if (!getModeCfg().isFree && lives <= 0) {
             state = 'gameover';
             reportHighScore();
+            recordDailyRunResult(score);
             submitFinalScore();
             if (isClassic()) {
                 showOverlay('GAME OVER', `Final Score: ${score.toLocaleString()}  •  High Score: ${highScore.toLocaleString()}`, 'Play Again');
@@ -5476,6 +5690,8 @@
                 e.preventDefault(); const btns = getVisiblePauseButtons(); const activeBtn = btns[pauseMenuIdx] || overlayBtn;
                 if (activeBtn === btnExit) exitToLanding();
                 else if (activeBtn === btnOverlayCustomize && window.__openPacModal) window.__openPacModal();
+                else if (activeBtn === overlayBtn) togglePause();
+                else if (activeBtn && typeof activeBtn.click === 'function') activeBtn.click();
                 else togglePause();
                 return;
             }
@@ -5540,6 +5756,7 @@
         if (audio.muted) audio.stopAll(); else audio.preload();
         audio.applyMixerGains(); audio.saveMixer(); syncMixerUI();
     }
+    window.__togglePacMute = toggleMute;
 
     [mixerPop, crtPop, turboPop, modePop].forEach(p => { if (p) p.addEventListener('click', e => e.stopPropagation()); });
     if (btnMode) {
@@ -5783,6 +6000,9 @@
 
     window.__pacbrowsePacApi = {
         startNewGame,
+        startDailyChallenge,
+        getDailyChallenge,
+        getDailyStatus,
         togglePause,
         exitToLanding,
         resizeCanvas,
@@ -5879,6 +6099,8 @@
         },
         stopForSwitch() {
             closeMixerPop(); audio.stopAll();
+            dailyRunActive = false;
+            clearNewBestClasses();
             if (state === 'playing' || state === 'ready' || state === 'paused') submitFinalScore();
             state = 'attract';
             resetRunVars(); resetMaze(); resetPositions(); hideOverlay();
