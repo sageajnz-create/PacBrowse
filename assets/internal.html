@@ -922,6 +922,7 @@
     const DATA = /*BROWSER_DATA_JSON*/{};
     const DETECTED_BROWSERS = /*DETECTED_BROWSERS_JSON*/[];
     const EXTENSIONS_SUPPORTED = /*EXTENSIONS_SUPPORTED_JSON*/false;
+    const IS_DEFAULT_BROWSER = /*IS_DEFAULT_BROWSER_JSON*/false;
     let currentExtensions = /*EXTENSIONS_JSON*/[];
     function resolveColorMode(mode) {
         if (mode === 'system') {
@@ -1047,6 +1048,18 @@
                         <div class="row-desc">Enable retro arcade scanlines over the built-in games screen.</div>
                     </div>
                     <label class="switch"><input type="checkbox" id="set-crt" ${s.crt_enabled !== false ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+                <div class="row row-mobile-stack">
+                    <div>
+                        <div class="row-label">Default Browser</div>
+                        <div class="row-desc">Make GridCade open links from other apps automatically.</div>
+                        <div id="default-browser-status" class="status-line" style="margin-top:4px"></div>
+                    </div>
+                    <div id="default-browser-action">
+                        ${IS_DEFAULT_BROWSER
+                            ? '<span class="stat-badge" style="background:rgba(127,184,122,0.18);color:var(--signal-ok);border-color:var(--signal-ok)">Default Browser</span>'
+                            : '<button type="button" class="btn" id="btn-set-default-browser">Set as Default</button>'}
+                    </div>
                 </div>
             </div>
 
@@ -1550,6 +1563,23 @@
                 st.textContent = msg || '';
             }
         };
+        window.__onDefaultBrowserStatus = (isDefault, msg) => {
+            const st = document.getElementById('default-browser-status');
+            if (st) {
+                st.style.color = isDefault ? 'var(--signal-ok)' : 'var(--accent-2)';
+                st.textContent = msg || '';
+            }
+            const actionEl = document.getElementById('default-browser-action');
+            if (actionEl && isDefault) {
+                actionEl.innerHTML = '<span class="stat-badge" style="background:rgba(127,184,122,0.18);color:var(--signal-ok);border-color:var(--signal-ok)">Default Browser</span>';
+            }
+        };
+        const btnSetDefaultBrowser = document.getElementById('btn-set-default-browser');
+        if (btnSetDefaultBrowser) {
+            btnSetDefaultBrowser.addEventListener('click', () => {
+                sendIpc({ type: 'set_default_browser' });
+            });
+        }
         const vpnConnectBtn = document.getElementById('vpn-connect');
         if (vpnConnectBtn) {
             const vpnStatus = (color, msg) => {

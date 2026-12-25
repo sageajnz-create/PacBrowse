@@ -87,6 +87,10 @@ pub struct Settings {
     /// default: the container default supplies 0.5 from the
     /// `Default` impl (a field-level one would give 0.0).
     pub split_ratio: f64,
+    /// True once the user has dismissed or accepted the first-launch
+    /// "Make GridCade your default browser?" prompt.
+    #[serde(default)]
+    pub default_browser_prompt_dismissed: bool,
 }
 
 impl Settings {
@@ -129,6 +133,7 @@ impl Default for Settings {
             diagnostics_remote_debugging: false,
             diagnostics_chrome_user_agent: false,
             split_ratio: DEFAULT_SPLIT_RATIO,
+            default_browser_prompt_dismissed: false,
         }
     }
 }

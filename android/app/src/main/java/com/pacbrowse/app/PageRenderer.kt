@@ -46,7 +46,8 @@ object PageRenderer {
         url: String,
         assets: AssetManager,
         data: BrowserData,
-        retryUrl: String
+        retryUrl: String,
+        isDefaultBrowser: Boolean = false
     ): WebResourceResponse? {
         val rawPath = when {
             url.startsWith("pacbrowse://") -> url.removePrefix("pacbrowse://").trimStart('/')
@@ -95,7 +96,12 @@ object PageRenderer {
                     return openBinaryAsset(assets, "art/$path", "image/webp")
             }
 
-            val html = renderFromLoader(path.ifEmpty { "newtab" }, data, retryUrl) { name ->
+            val html = renderFromLoader(
+                path.ifEmpty { "newtab" },
+                data,
+                retryUrl,
+                isDefaultBrowser = isDefaultBrowser
+            ) { name ->
                 assets.open(name).bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
             }
             val bytes = html.toByteArray(StandardCharsets.UTF_8)
@@ -141,6 +147,7 @@ object PageRenderer {
         page: String,
         data: BrowserData,
         retryUrl: String,
+        isDefaultBrowser: Boolean = false,
         readAsset: (String) -> String
     ): String {
         val rawHtml = when (page) {
@@ -163,6 +170,7 @@ object PageRenderer {
                     .replace("/*BROWSER_DATA_JSON*/{}", dataJson)
                     .replace("/*DETECTED_BROWSERS_JSON*/[]", "[]")
                     .replace("/*EXTENSIONS_SUPPORTED_JSON*/false", "false")
+                    .replace("/*IS_DEFAULT_BROWSER_JSON*/false", if (isDefaultBrowser) "true" else "false")
                     .replace("/*EXTENSIONS_JSON*/[]", "[]")
             }
             else -> {

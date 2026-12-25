@@ -307,6 +307,7 @@
                 <h1>GridCade is Ready!</h1>
                 <p class="sub" id="done-summary">Installation complete.</p>
                 <div class="card">
+                    <label class="check-row"><input type="checkbox" id="opt-default-browser" checked> Set GridCade as my default browser</label>
                     <label class="check-row"><input type="checkbox" id="opt-launch" checked> Launch GridCade now</label>
                 </div>
             </div>
@@ -413,6 +414,7 @@
             sendIpc({
                 type: 'finish',
                 launch: document.getElementById('opt-launch').checked,
+                set_default: document.getElementById('opt-default-browser').checked,
                 install_dir: document.getElementById('install-dir').value.trim(),
             });
         }

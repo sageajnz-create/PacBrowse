@@ -44,6 +44,26 @@ ensure_runtime_deps() {
 }
 
 INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/PacBrowse"
+APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+
+write_desktop_entry() {
+    mkdir -p "$APP_DIR"
+    cat > "$APP_DIR/pacbrowse.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=GridCade
+GenericName=Web Browser
+Comment=Blazing-fast web browser with Ghost-Shield AdBlock & Built-in Arcade
+Exec=$INSTALL_DIR/pacbrowse %u
+Icon=$INSTALL_DIR/icon.png
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
+StartupWMClass=pacbrowse
+Terminal=false
+EOF
+    update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
+}
 
 if [ -f "$INSTALL_DIR/profiles/browser_data.json" ] && [ -f "$INSTALL_DIR/pacbrowse" ]; then
     TMP_TAR="/tmp/PacBrowse-linux-x86_64.tar.gz"
@@ -53,6 +73,9 @@ if [ -f "$INSTALL_DIR/profiles/browser_data.json" ] && [ -f "$INSTALL_DIR/pacbro
     chmod +x "$INSTALL_DIR/pacbrowse"
     rm -f "$TMP_TAR"
     ensure_runtime_deps "$INSTALL_DIR/pacbrowse"
+    if [ -f "$APP_DIR/pacbrowse.desktop" ]; then
+        write_desktop_entry
+    fi
     echo "Updated GridCade! Your claimed profile and bookmarks were preserved."
 elif [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
     TMP_SETUP="/tmp/PacBrowseSetup-linux-x86_64"
@@ -63,8 +86,6 @@ elif [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
     echo "Launching GridCade Setup..."
     exec "$TMP_SETUP"
 else
-    INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/PacBrowse"
-    APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     TMP_TAR="/tmp/PacBrowse-linux-x86_64.tar.gz"
 
     echo "No display detected; installing headlessly to $INSTALL_DIR..."
@@ -74,15 +95,14 @@ else
     chmod +x "$INSTALL_DIR/pacbrowse"
     rm -f "$TMP_TAR"
     ensure_runtime_deps "$INSTALL_DIR/pacbrowse"
-
-    cat > "$APP_DIR/pacbrowse.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=GridCade
-Exec=$INSTALL_DIR/pacbrowse
-Icon=$INSTALL_DIR/icon.png
-Categories=Network;WebBrowser;
-Terminal=false
-EOF
+    write_desktop_entry
+    if [ -t 0 ]; then
+        read -r -p "Set GridCade as your default browser? [Y/n] " ans
+        if [[ -z "$ans" || "$ans" =~ ^[Yy]$ ]]; then
+            xdg-settings set default-web-browser pacbrowse.desktop >/dev/null 2>&1 || true
+            xdg-mime default pacbrowse.desktop x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml >/dev/null 2>&1 || true
+            echo "Requested GridCade as default browser."
+        fi
+    fi
     echo "Installed GridCade to $INSTALL_DIR"
 fi

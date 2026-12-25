@@ -1756,6 +1756,63 @@
         overflow: hidden;
     }
     .download-bar.hidden { display: none; }
+
+    /* First-launch Default Browser Infobar */
+    .default-browser-bar {
+        height: 38px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 0 12px;
+        background-color: var(--c-chassis);
+        background-image: var(--crosshatch);
+        border-top: 1px solid var(--rule-hi);
+        color: var(--ink-1);
+        font-size: 12.5px;
+    }
+    .default-browser-bar.hidden { display: none; }
+    .db-bar-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .db-bar-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+    .db-bar-btn {
+        height: 24px;
+        padding: 0 10px;
+        border-radius: 3px;
+        border: 1px solid var(--rule);
+        font-family: var(--font-display);
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .db-bar-btn-primary {
+        background: var(--accent);
+        color: var(--c-void);
+        border-color: rgba(0, 0, 0, 0.35);
+    }
+    .db-bar-btn-primary:hover {
+        background: var(--accent-2);
+    }
+    .db-bar-btn-secondary {
+        background: var(--c-panel-hi);
+        color: var(--ink-2);
+    }
+    .db-bar-btn-secondary:hover {
+        border-color: var(--rule-hi);
+        color: var(--ink-1);
+    }
     .dl-shelf {
         flex: 1;
         min-width: 0;
@@ -2216,6 +2273,18 @@
         <div class="dl-bar-actions">
             <button type="button" class="dl-bar-all" id="dl-bar-all" title="Show all downloads (Ctrl+J)">Show all</button>
             <button type="button" class="icon-btn" id="dl-bar-close" title="Close download bar">✕</button>
+        </div>
+    </div>
+
+    <!-- First-launch Default Browser Infobar -->
+    <div class="default-browser-bar hidden" id="default-browser-bar">
+        <div class="db-bar-left">
+            <span style="color:var(--accent);font-weight:700">★</span>
+            <span>Make GridCade your default browser?</span>
+        </div>
+        <div class="db-bar-actions">
+            <button type="button" class="db-bar-btn db-bar-btn-primary" id="db-bar-set">Set as Default</button>
+            <button type="button" class="db-bar-btn db-bar-btn-secondary" id="db-bar-dismiss">Not Now</button>
         </div>
     </div>
 
@@ -3211,6 +3280,18 @@
     document.getElementById('dl-bar-close').addEventListener('click', () => {
         sendIpc({ type: 'download_bar_toggled', open: false });
     });
+    const dbBarSet = document.getElementById('db-bar-set');
+    if (dbBarSet) {
+        dbBarSet.addEventListener('click', () => {
+            sendIpc({ type: 'set_default_browser' });
+        });
+    }
+    const dbBarDismiss = document.getElementById('db-bar-dismiss');
+    if (dbBarDismiss) {
+        dbBarDismiss.addEventListener('click', () => {
+            sendIpc({ type: 'dismiss_default_browser_prompt' });
+        });
+    }
 
     window.__onDownloadsUpdated = function(payload) {
         const prevDoneCount = cachedDownloads.filter(d => d.status === 'Completed').length;
@@ -3966,6 +4047,10 @@
         if (Array.isArray(state.downloads)) {
             cachedDownloads = state.downloads;
             renderDownloadsUI();
+        }
+        const dbBar = document.getElementById('default-browser-bar');
+        if (dbBar) {
+            dbBar.classList.toggle('hidden', !state.defaultBrowserBarOpen);
         }
         cachedSettings = state.settings || {};
         cachedActiveTabId = state.activeTabId || 1;

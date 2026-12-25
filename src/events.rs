@@ -55,6 +55,10 @@ pub enum UserEvent {
         message: String,
         enabled: bool,
     },
+    DefaultBrowserStatus {
+        is_default: bool,
+        message: String,
+    },
     ExtensionUnpacked {
         id: String,
         unpacked_dir: PathBuf,

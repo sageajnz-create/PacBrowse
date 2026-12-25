@@ -3,6 +3,7 @@
 mod adblock;
 mod browser_import;
 mod credential_store;
+mod default_browser;
 mod diagnostics;
 mod events;
 mod extension_id;
@@ -398,6 +399,8 @@ enum IpcMsg {
     },
     RestoreSession,
     DismissRestoreSession,
+    SetDefaultBrowser,
+    DismissDefaultBrowserPrompt,
     ToggleBookmark,
     ToggleAdblock,
     FindBarToggled { open: bool },
@@ -620,7 +623,12 @@ fn switch_relative_tab(
         };
         *active_tab_id = tabs[next_pos].id;
         active_tab_atomic.store(*active_tab_id, std::sync::atomic::Ordering::Relaxed);
-        let ch = chrome_height(data, find_bar_open, dl_bar_open);
+        let ch = chrome_height(
+            data,
+            find_bar_open,
+            dl_bar_open,
+            DEFAULT_BROWSER_BAR_OPEN.load(std::sync::atomic::Ordering::Relaxed),
+        );
         invalidate_divider_z();
         layout_views(window, chrome, tabs, *active_tab_id, split_groups, ch, 0);
         sync_chrome_ui(chrome, tabs, *active_tab_id, split_groups, data);
@@ -921,11 +929,13 @@ fn render_custom_page(
             };
             let ext_supported_json = if platform::extensions_supported() { "true" } else { "false" };
             let ext_json = serde_json::to_string(extensions).unwrap_or_else(|_| "[]".to_string());
+            let is_default_json = if default_browser::is_default_browser() { "true" } else { "false" };
             INTERNAL_HTML
                 .replace("/*PAGE_NAME_JSON*/\"settings\"", &page_json)
                 .replace("/*BROWSER_DATA_JSON*/{}", &data_json)
                 .replace("/*DETECTED_BROWSERS_JSON*/[]", &browsers_json)
                 .replace("/*EXTENSIONS_SUPPORTED_JSON*/false", ext_supported_json)
+                .replace("/*IS_DEFAULT_BROWSER_JSON*/false", is_default_json)
                 .replace("/*EXTENSIONS_JSON*/[]", &ext_json)
         }
         _ => {
@@ -1672,7 +1682,7 @@ fn build_side_panel_webview(
     host.build(builder).map_err(|e| e.to_string())
 }
 
-fn chrome_height(data: &BrowserData, find_open: bool, dl_bar_open: bool) -> u32 {
+fn chrome_height(data: &BrowserData, find_open: bool, dl_bar_open: bool, default_bar_open: bool) -> u32 {
     let mut h = 40 + 44; // custom titlebar + nav bar
     if data.settings.show_bookmarks_bar && !data.bookmarks.is_empty() {
         h += 30;
@@ -1683,11 +1693,15 @@ fn chrome_height(data: &BrowserData, find_open: bool, dl_bar_open: bool) -> u32 
     if dl_bar_open {
         h += 42;
     }
+    if default_bar_open {
+        h += 38;
+    }
     h
 }
 
 static FULLSCREEN_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static CHROME_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DEFAULT_BROWSER_BAR_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 thread_local! {
     static CHROME_DROPDOWN_RECT: std::cell::Cell<Option<(f64, f64, f64, f64)>> = const { std::cell::Cell::new(None) };
 }
@@ -2066,6 +2080,7 @@ fn sync_chrome_ui(
         "bookmarks": data.bookmarks,
         "history": data.history.iter().take(80).collect::<Vec<_>>(),
         "downloads": data.downloads.iter().take(40).collect::<Vec<_>>(),
+        "defaultBrowserBarOpen": DEFAULT_BROWSER_BAR_OPEN.load(std::sync::atomic::Ordering::Relaxed),
     });
 
     let js = format!("window.renderChrome && window.renderChrome({});", payload);
@@ -2313,9 +2328,45 @@ fn perform_self_update(url: &str, is_setup_exe: bool) -> Result<(), String> {
     }
 }
 
+fn resolve_cli_url(arg: &str, search_engine: &str) -> String {
+    let s = arg.trim();
+    if s.starts_with("http://")
+        || s.starts_with("https://")
+        || s.starts_with("pacbrowse://")
+        || s.starts_with("file://")
+    {
+        return s.to_string();
+    }
+    let p = std::path::Path::new(s);
+    if p.exists()
+        && let Ok(abs) = std::fs::canonicalize(p)
+        && let Ok(u) = url::Url::from_file_path(abs)
+    {
+        return u.to_string();
+    }
+    resolve_omnibox_input(s, search_engine)
+}
+
 fn main() {
     perf::mark("startup.begin", "");
+    if let Some(arg) = std::env::args()
+        .skip(1)
+        .find(|a| !a.starts_with("--") && !a.trim().is_empty())
+    {
+        let others = window_ipc::list_other_windows();
+        if let Some(win) = others.first() {
+            let url = resolve_cli_url(&arg, "google");
+            if window_ipc::send_tabs_to_window(win.pid, vec![url]).is_ok() {
+                return;
+            }
+        }
+    }
     std::thread::spawn(cleanup_update_residuals);
+    std::thread::spawn(|| {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = default_browser::register_as_browser(&exe);
+        }
+    });
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     gamepad::start_gamepad_thread(proxy.clone());
@@ -2384,6 +2435,10 @@ fn main() {
             .collect(),
     }));
 
+    let mut default_browser_bar_open = !initial_data.settings.default_browser_prompt_dismissed
+        && !default_browser::is_default_browser();
+    DEFAULT_BROWSER_BAR_OPEN.store(default_browser_bar_open, std::sync::atomic::Ordering::Relaxed);
+
     let data = Arc::new(RwLock::new(initial_data));
     let retry_urls = Arc::new(RwLock::new(HashMap::<u64, String>::new()));
 
@@ -2395,7 +2450,7 @@ fn main() {
 
     let init_ch = {
         let g = data.read().unwrap();
-        chrome_height(&g, false, false)
+        chrome_height(&g, false, false, default_browser_bar_open)
     };
 
     #[cfg(target_os = "linux")]
@@ -2533,16 +2588,11 @@ fn main() {
     };
 
     let initial_url = std::env::args()
-        .nth(1)
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+        .skip(1)
+        .find(|a| !a.starts_with("--") && !a.trim().is_empty())
         .map(|s| {
-            if s.starts_with("http://") || s.starts_with("https://") || s.starts_with("pacbrowse://") {
-                s
-            } else {
-                let g = data.read().unwrap();
-                resolve_omnibox_input(&s, &g.settings.search_engine)
-            }
+            let g = data.read().unwrap();
+            resolve_cli_url(&s, &g.settings.search_engine)
         })
         .unwrap_or_else(|| "pacbrowse://newtab".to_string());
 
@@ -2660,7 +2710,7 @@ fn main() {
                 });
                 let ch = {
                     let g = data.read().unwrap();
-                    chrome_height(&g, find_bar_open, dl_bar_open)
+                    chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open)
                 };
                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
             }
@@ -2683,7 +2733,7 @@ fn main() {
                 if sf_changed {
                     let ch = {
                         let g = data.read().unwrap();
-                        chrome_height(&g, find_bar_open, dl_bar_open)
+                        chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open)
                     };
                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                 }
@@ -2745,7 +2795,7 @@ fn main() {
                 UserEvent::Relayout => {
                     let ch = {
                         let g = data.read().unwrap();
-                        chrome_height(&g, find_bar_open, dl_bar_open)
+                        chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open)
                     };
                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                 }
@@ -2787,7 +2837,7 @@ fn main() {
                         }
                         let ch = {
                             let g = data.read().unwrap();
-                            chrome_height(&g, find_bar_open, dl_bar_open)
+                            chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open)
                         };
                         invalidate_layout_cache();
                         layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
@@ -2891,7 +2941,7 @@ fn main() {
                     next_tab_id += 1;
                     let ch = {
                         let g = data.read().unwrap();
-                        chrome_height(&g, find_bar_open, dl_bar_open)
+                        chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open)
                     };
                     let rect = Rect {
                         position: LogicalPosition::new(0.0, ch as f64).into(),
@@ -2985,7 +3035,7 @@ fn main() {
                     }
                     g.save();
                     dl_bar_open = true;
-                    let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                    let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                     sync_downloads_ui(&chrome_webview, &g, dl_bar_open);
                 }
@@ -3094,7 +3144,7 @@ fn main() {
                     {
                         let rect = {
                             let g = data.read().unwrap();
-                            ext_popup_rect(&window, chrome_height(&g, find_bar_open, dl_bar_open))
+                            ext_popup_rect(&window, chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open))
                         };
                         let popup_host = WebViewHost {
                             window: &window,
@@ -3121,7 +3171,7 @@ fn main() {
                     {
                         let rect = {
                             let g = data.read().unwrap();
-                            side_panel_rect(&window, chrome_height(&g, find_bar_open, dl_bar_open))
+                            side_panel_rect(&window, chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open))
                         };
                         let panel_host = WebViewHost {
                             window: &window,
@@ -3147,6 +3197,17 @@ fn main() {
                     // The chrome webview renders the toolbar pins and the
                     // extensions panel; settings tabs render the manager.
                     let _ = chrome_webview.evaluate_script(&js);
+                    for t in &tabs {
+                        if t.url.starts_with("pacbrowse://settings") {
+                            let _ = t.webview.evaluate_script(&js);
+                        }
+                    }
+                }
+                UserEvent::DefaultBrowserStatus { is_default, message } => {
+                    let msg_json = serde_json::to_string(&message).unwrap_or_else(|_| "\"\"".to_string());
+                    let js = format!(
+                        "window.__onDefaultBrowserStatus && window.__onDefaultBrowserStatus({is_default}, {msg_json});"
+                    );
                     for t in &tabs {
                         if t.url.starts_with("pacbrowse://settings") {
                             let _ = t.webview.evaluate_script(&js);
@@ -3194,6 +3255,17 @@ fn main() {
                         }
                     }
                 }
+                UserEvent::DefaultBrowserStatus { is_default, message } => {
+                    let msg_json = serde_json::to_string(&message).unwrap_or_else(|_| "\"\"".to_string());
+                    let js = format!(
+                        "window.__onDefaultBrowserStatus && window.__onDefaultBrowserStatus({is_default}, {msg_json});"
+                    );
+                    for t in &tabs {
+                        if t.url.starts_with("pacbrowse://settings") {
+                            let _ = t.webview.evaluate_script(&js);
+                        }
+                    }
+                }
                 UserEvent::ExtensionUnpacked {
                     id,
                     unpacked_dir,
@@ -3220,7 +3292,7 @@ fn main() {
                             persist_split_ratio(&data, clamped);
                         }
                         let g = data.read().unwrap();
-                        let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                        let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                         {
                             let _s_lv = perf::span("split.layout_views");
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
@@ -3300,7 +3372,7 @@ fn main() {
                         IpcMsg::NavReload => {
                             dropdown_extra = 0;
                             CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                 let _ = t.webview.evaluate_script("location.reload()");
@@ -3330,7 +3402,7 @@ fn main() {
                                 active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
                                 dropdown_extra = 0;
                                 CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
-                                let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                 invalidate_divider_z();
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
@@ -3361,7 +3433,7 @@ fn main() {
                                 }
                                 dropdown_extra = 0;
                                 CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
-                                let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                 drop(g);
@@ -3388,7 +3460,7 @@ fn main() {
                                         active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
                                     }
                                     let g = data.read().unwrap();
-                                    let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                    let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                     refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
@@ -3431,7 +3503,7 @@ fn main() {
                                 active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
                                 dropdown_extra = 0;
                                 CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
-                                let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                 invalidate_divider_z();
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
@@ -3442,7 +3514,7 @@ fn main() {
                             let _s = perf::span("split.unsplit");
                             split_groups.retain(|sg| sg.left_id != id && sg.right_id != id);
                             let g = data.read().unwrap();
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                         }
@@ -3464,7 +3536,7 @@ fn main() {
                                     tabs.swap(l_pos, r_pos);
                                 }
                                 let g = data.read().unwrap();
-                                let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                 invalidate_divider_z();
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
@@ -3483,7 +3555,7 @@ fn main() {
                                     persist_split_ratio(&data, clamped);
                                 }
                                 let g = data.read().unwrap();
-                                let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                 {
                                     let _s_lv = perf::span("split.layout_views");
                                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
@@ -3516,7 +3588,7 @@ fn main() {
                                     tabs.push(moved);
                                 }
                                 let g = data.read().unwrap();
-                                let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                 invalidate_divider_z();
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
@@ -3550,7 +3622,7 @@ fn main() {
                                     }
                                     publish_self_window(ipc_port, &tabs, active_tab_id);
                                     let g = data.read().unwrap();
-                                    let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                    let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                     refresh_controller_focus(&window, &tabs, active_tab_id, &mut ctrl_host_focused);
@@ -3591,11 +3663,51 @@ fn main() {
                             g.last_session.clear();
                             g.save();
                         }
+                        IpcMsg::SetDefaultBrowser => {
+                            default_browser_bar_open = false;
+                            DEFAULT_BROWSER_BAR_OPEN
+                                .store(false, std::sync::atomic::Ordering::Relaxed);
+                            let mut g = data.write().unwrap();
+                            if !g.settings.default_browser_prompt_dismissed {
+                                g.settings.default_browser_prompt_dismissed = true;
+                                g.save();
+                            }
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
+                            layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                            sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                            drop(g);
+                            let proxy_db = proxy.clone();
+                            std::thread::spawn(move || {
+                                let message = match std::env::current_exe() {
+                                    Ok(exe) => match default_browser::request_set_default_browser(&exe) {
+                                        Ok(m) => m,
+                                        Err(e) => e,
+                                    },
+                                    Err(e) => format!("Could not locate executable: {e}"),
+                                };
+                                let is_default = default_browser::is_default_browser();
+                                let _ = proxy_db.send_event(UserEvent::DefaultBrowserStatus {
+                                    is_default,
+                                    message,
+                                });
+                            });
+                        }
+                        IpcMsg::DismissDefaultBrowserPrompt => {
+                            default_browser_bar_open = false;
+                            DEFAULT_BROWSER_BAR_OPEN
+                                .store(false, std::sync::atomic::Ordering::Relaxed);
+                            let mut g = data.write().unwrap();
+                            g.settings.default_browser_prompt_dismissed = true;
+                            g.save();
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
+                            layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                            sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                        }
                         IpcMsg::ToggleBookmark => {
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                 let mut g = data.write().unwrap();
                                 g.toggle_bookmark(t.title.clone(), t.url.clone());
-                                let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             }
@@ -3622,7 +3734,7 @@ fn main() {
                         IpcMsg::FindBarToggled { open } => {
                             find_bar_open = open;
                             let g = data.read().unwrap();
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                         }
                         IpcMsg::OpenSettingsPopup => {
@@ -3654,7 +3766,7 @@ fn main() {
                                 _ => None,
                             };
                             let g = data.read().unwrap();
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             if let Some((_, ry, _, rh)) = rect {
                                 let needed = ((ry + rh + 8.0) as u32).saturating_sub(ch);
                                 dropdown_extra = dropdown_extra.max(needed).min(4000);
@@ -3791,7 +3903,7 @@ fn main() {
                         IpcMsg::FocusTab => {
                             dropdown_extra = 0;
                             CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                 let _ = t.webview.focus();
@@ -3847,7 +3959,7 @@ fn main() {
                                         let mut g = data.write().unwrap();
                                         let r = g.import_save_json(&raw_json);
                                         if r.is_ok() {
-                                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                         }
@@ -3959,7 +4071,7 @@ fn main() {
                                 side_panel_for.clear();
                                 let ch = {
                                     let g = data.read().unwrap();
-                                    chrome_height(&g, find_bar_open, dl_bar_open)
+                                    chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open)
                                 };
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             }
@@ -4020,7 +4132,7 @@ fn main() {
                                 side_panel_for.clear();
                                 let ch = {
                                     let g = data.read().unwrap();
-                                    chrome_height(&g, find_bar_open, dl_bar_open)
+                                    chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open)
                                 };
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             } else if ext_popup_for == id {
@@ -4115,7 +4227,7 @@ fn main() {
                                                     side_panel_for = info.id.clone();
                                                     let ch = {
                                                         let g = data.read().unwrap();
-                                                        chrome_height(&g, find_bar_open, dl_bar_open)
+                                                        chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open)
                                                     };
                                                     invalidate_layout_cache();
                                                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
@@ -4170,7 +4282,7 @@ fn main() {
                                                 let url = format!("chrome-extension://{}/{rel}", info.id);
                                                 let ch = {
                                                     let g = data.read().unwrap();
-                                                    chrome_height(&g, find_bar_open, dl_bar_open)
+                                                    chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open)
                                                 };
                                                 let rect = ext_popup_rect(&window, ch);
                                                 if let Some(wv) = &ext_popup {
@@ -4348,7 +4460,7 @@ fn main() {
                             }
                             g.save();
                             sync_shared_blocker(&shared_blocker, &g);
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             let theme_json = serde_json::json!({
@@ -4458,7 +4570,7 @@ fn main() {
                                 created_at: Utc::now(),
                             });
                             g.save();
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
@@ -4469,7 +4581,7 @@ fn main() {
                             let mut g = data.write().unwrap();
                             g.bookmarks.retain(|b| b.id != id);
                             g.save();
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
@@ -4738,7 +4850,7 @@ fn main() {
                             if g.downloads.is_empty() {
                                 dl_bar_open = false;
                             }
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_downloads_ui(&chrome_webview, &g, dl_bar_open);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
@@ -4750,7 +4862,7 @@ fn main() {
                         IpcMsg::DownloadBarToggled { open } => {
                             dl_bar_open = open;
                             let g = data.read().unwrap();
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_downloads_ui(&chrome_webview, &g, dl_bar_open);
                         }
@@ -4782,7 +4894,7 @@ fn main() {
                             if g.downloads.is_empty() {
                                 dl_bar_open = false;
                             }
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_downloads_ui(&chrome_webview, &g, dl_bar_open);
                             let dl_json = serde_json::to_string(&g.downloads).unwrap_or_else(|_| "[]".to_string());
@@ -4863,7 +4975,7 @@ fn main() {
                         } => {
                             dropdown_extra = 3200;
                             let g = data.read().unwrap();
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             let _ = chrome_webview.focus();
                             let payload = serde_json::json!({
@@ -4880,7 +4992,7 @@ fn main() {
                             if submit {
                                 dropdown_extra = 0;
                                 CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
-                                let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                             }
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
@@ -4896,7 +5008,7 @@ fn main() {
                         IpcMsg::ControllerCommandMenu => {
                             dropdown_extra = 3200;
                             let g = data.read().unwrap();
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             let _ = chrome_webview.focus();
                             let _ = chrome_webview.evaluate_script(
@@ -4943,7 +5055,7 @@ fn main() {
                             LAST_CHROME_UI_JS.with(|last| *last.borrow_mut() = None);
                             invalidate_layout_cache();
                             let g = data.read().unwrap();
-                            let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             window.set_visible(true);
@@ -5032,7 +5144,7 @@ fn main() {
                             "reload" => {
                                 dropdown_extra = 0;
                                 CHROME_DROPDOWN_RECT.with(|c| c.set(None));let g = data.read().unwrap();
-                                let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                     let _ = t.webview.evaluate_script("location.reload()");
@@ -5079,7 +5191,7 @@ fn main() {
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
                                     let mut g = data.write().unwrap();
                                     g.toggle_bookmark(t.title.clone(), t.url.clone());
-                                    let ch = chrome_height(&g, find_bar_open, dl_bar_open);
+                                    let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
                                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                 }
@@ -5190,9 +5302,10 @@ mod tests {
     fn test_default_bookmarks_empty_and_bar_collapsed() {
         let data = BrowserData::default();
         assert!(data.bookmarks.is_empty());
-        assert_eq!(chrome_height(&data, false, false), 84);
-        assert_eq!(chrome_height(&data, true, false), 120);
-        assert_eq!(chrome_height(&data, false, true), 126);
+        assert_eq!(chrome_height(&data, false, false, false), 84);
+        assert_eq!(chrome_height(&data, true, false, false), 120);
+        assert_eq!(chrome_height(&data, false, true, false), 126);
+        assert_eq!(chrome_height(&data, false, false, true), 122);
     }
 
     #[test]

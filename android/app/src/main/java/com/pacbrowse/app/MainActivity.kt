@@ -3,6 +3,7 @@ package com.pacbrowse.app
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.app.UiModeManager
+import android.app.role.RoleManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -189,6 +190,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val defaultBrowserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val isDef = isDefaultBrowser()
+        if (isDef) {
+            toast("GridCade is now your default browser!")
+        }
+        refreshInternalPages()
+        pushDefaultBrowserStatusToPages(isDef)
+    }
+
     private val installPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -300,6 +312,86 @@ class MainActivity : AppCompatActivity() {
         if (isTvDevice()) {
             currentTab()?.webView?.requestFocus()
         }
+        if (externalLaunchUrl == null) {
+            mainHandler.postDelayed({ maybePromptDefaultBrowser() }, 700L)
+        }
+    }
+
+    private fun isDefaultBrowser(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = getSystemService(RoleManager::class.java)
+                if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_BROWSER)) {
+                    return roleManager.isRoleHeld(RoleManager.ROLE_BROWSER)
+                }
+            }
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+            val resolved = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            resolved?.activityInfo?.packageName == packageName
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun requestSetDefaultBrowser() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = getSystemService(RoleManager::class.java)
+                if (roleManager != null &&
+                    roleManager.isRoleAvailable(RoleManager.ROLE_BROWSER) &&
+                    !roleManager.isRoleHeld(RoleManager.ROLE_BROWSER)
+                ) {
+                    defaultBrowserLauncher.launch(
+                        roleManager.createRequestRoleIntent(RoleManager.ROLE_BROWSER)
+                    )
+                    return
+                }
+            }
+            val settingsIntent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+            defaultBrowserLauncher.launch(settingsIntent)
+        } catch (_: Throwable) {
+            try {
+                val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                }
+                defaultBrowserLauncher.launch(fallback)
+            } catch (_: Throwable) {
+                toast("Open Android Settings → Apps → Default apps to choose GridCade")
+            }
+        }
+    }
+
+    private fun pushDefaultBrowserStatusToPages(isDefault: Boolean) {
+        val msg = if (isDefault) {
+            "GridCade is your default browser!"
+        } else {
+            "Select GridCade in Default browser apps to make it your default."
+        }
+        val js = "window.__onDefaultBrowserStatus && window.__onDefaultBrowserStatus($isDefault, ${JSONObject.quote(msg)});"
+        tabs.forEach { tab ->
+            if (tab.url.startsWith("pacbrowse://settings")) {
+                tab.webView.evaluateJavascript(js, null)
+            }
+        }
+    }
+
+    private fun maybePromptDefaultBrowser() {
+        if (isFinishing || isDestroyed) return
+        if (data.settings.defaultBrowserPromptDismissed || isDefaultBrowser()) return
+        AlertDialog.Builder(this)
+            .setTitle("Make GridCade your default browser?")
+            .setMessage("Open web links from other apps directly in GridCade with Ghost-Shield AdBlock.")
+            .setPositiveButton("Set as Default") { _, _ ->
+                data.settings.defaultBrowserPromptDismissed = true
+                saveData()
+                requestSetDefaultBrowser()
+            }
+            .setNegativeButton("Not Now") { _, _ ->
+                data.settings.defaultBrowserPromptDismissed = true
+                saveData()
+            }
+            .setCancelable(true)
+            .show()
     }
 
     private fun isTvDevice(): Boolean {
@@ -992,7 +1084,13 @@ class MainActivity : AppCompatActivity() {
             ): WebResourceResponse? {
                 return try {
                     val reqUrl = request?.url?.toString() ?: return null
-                    PageRenderer.interceptInternalRequest(reqUrl, assets, data, lastFailedUrl)?.let {
+                    PageRenderer.interceptInternalRequest(
+                        reqUrl,
+                        assets,
+                        data,
+                        lastFailedUrl,
+                        isDefaultBrowser = isDefaultBrowser()
+                    )?.let {
                         return it
                     }
 
@@ -1714,7 +1812,13 @@ class MainActivity : AppCompatActivity() {
             ): WebResourceResponse? {
                 return try {
                     val reqUrl = request?.url?.toString() ?: return null
-                    PageRenderer.interceptInternalRequest(reqUrl, assets, data, lastFailedUrl)
+                    PageRenderer.interceptInternalRequest(
+                        reqUrl,
+                        assets,
+                        data,
+                        lastFailedUrl,
+                        isDefaultBrowser = isDefaultBrowser()
+                    )
                 } catch (_: Throwable) {
                     null
                 }
@@ -2696,6 +2800,11 @@ class MainActivity : AppCompatActivity() {
                     setWorkMode(true, showToast = false)
                 }
                 createTab(url, select = true)
+            }
+            "set_default_browser" -> {
+                data.settings.defaultBrowserPromptDismissed = true
+                saveData()
+                requestSetDefaultBrowser()
             }
             "pacman_score" -> {
                 val score = obj.optLong("score", 0L)

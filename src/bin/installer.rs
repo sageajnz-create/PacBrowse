@@ -4,6 +4,10 @@
 #[allow(dead_code)]
 mod credential_store;
 
+#[path = "../default_browser.rs"]
+#[allow(dead_code)]
+mod default_browser;
+
 #[path = "../state.rs"]
 #[allow(dead_code)]
 mod state;
@@ -56,6 +60,8 @@ enum SetupIpc {
     Finish {
         launch: bool,
         install_dir: String,
+        #[serde(default)]
+        set_default: bool,
     },
 }
 
@@ -281,10 +287,9 @@ fn main() {
                                     create_shortcut(&exe_path, &desk.join("GridCade.lnk"));
                                     #[cfg(not(target_os = "windows"))]
                                     {
-                                        let desktop_entry = format!(
-                                            "[Desktop Entry]\nType=Application\nName=GridCade\nExec={}\nIcon={}\nCategories=Network;WebBrowser;\nTerminal=false\n",
-                                            exe_path.display(),
-                                            target_dir.join("icon.png").display()
+                                        let desktop_entry = default_browser::format_linux_desktop_entry(
+                                            &exe_path,
+                                            &target_dir.join("icon.png"),
                                         );
                                         let p = desk.join("GridCade.desktop");
                                         let _ = fs::write(&p, &desktop_entry);
@@ -305,14 +310,14 @@ fn main() {
                                     {
                                         let app_dir = roaming.join("applications");
                                         let _ = fs::create_dir_all(&app_dir);
-                                        let desktop_entry = format!(
-                                            "[Desktop Entry]\nType=Application\nName=GridCade\nExec={}\nIcon={}\nCategories=Network;WebBrowser;\nTerminal=false\n",
-                                            exe_path.display(),
-                                            target_dir.join("icon.png").display()
+                                        let desktop_entry = default_browser::format_linux_desktop_entry(
+                                            &exe_path,
+                                            &target_dir.join("icon.png"),
                                         );
-                                        let _ = fs::write(app_dir.join("pacbrowse.desktop"), desktop_entry);
+                                        let _ = fs::write(app_dir.join(default_browser::LINUX_DESKTOP_ID), desktop_entry);
                                     }
                                 }
+                                let _ = default_browser::register_as_browser(&exe_path);
                                 Ok(imported_count)
                             })();
 
@@ -330,17 +335,35 @@ fn main() {
                             let js = format!("window.__onInstallDone && window.__onInstallDone({});", payload);
                             let _ = webview.evaluate_script(&js);
                         }
-                        SetupIpc::Finish { launch, install_dir } => {
-                            if launch {
-                                let target_dir = if install_dir.trim().is_empty() {
-                                    default_dir.clone()
-                                } else {
-                                    PathBuf::from(install_dir.trim())
-                                };
-                                let exe_path = target_dir.join(BIN_NAME);
-                                if exe_path.exists() {
-                                    let _ = Command::new(exe_path).spawn();
+                        SetupIpc::Finish {
+                            launch,
+                            install_dir,
+                            set_default,
+                        } => {
+                            let target_dir = if install_dir.trim().is_empty() {
+                                default_dir.clone()
+                            } else {
+                                PathBuf::from(install_dir.trim())
+                            };
+                            let exe_path = target_dir.join(BIN_NAME);
+                            if set_default && exe_path.exists() {
+                                let _ = default_browser::request_set_default_browser(&exe_path);
+                                let data_path = target_dir.join("profiles").join("browser_data.json");
+                                if let Ok(raw) = fs::read_to_string(&data_path)
+                                    && let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw)
+                                    && let Some(settings) = val.get_mut("settings").and_then(|v| v.as_object_mut())
+                                {
+                                    settings.insert(
+                                        "default_browser_prompt_dismissed".to_string(),
+                                        serde_json::Value::Bool(true),
+                                    );
+                                    if let Ok(updated) = serde_json::to_string_pretty(&val) {
+                                        let _ = fs::write(&data_path, updated);
+                                    }
                                 }
+                            }
+                            if launch && exe_path.exists() {
+                                let _ = Command::new(exe_path).spawn();
                             }
                             *control_flow = ControlFlow::Exit;
                         }
